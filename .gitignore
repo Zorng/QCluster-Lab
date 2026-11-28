@@ -35,3 +35,6 @@ Thumbs.db
 # Raw and private data
 /data/raw/
 /data/private/
+
+# Notebook checkpoints
+.ipynb_checkpoints/
