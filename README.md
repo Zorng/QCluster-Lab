@@ -57,3 +57,11 @@ Create focused branches from an updated `main` using `<work-area>/<GitHub issue 
 | `docs/`, `app/` | Technical documentation and future application interface. |
 
 Future run artifacts should record a run ID, development commit, configuration, random seeds, dataset provenance, preprocessing, and software versions so that both reports can trace their results. The application and broader experimental pipeline are planned, not yet implemented.
+
+Proposed shared Python contracts and deterministic handoff fixtures are described in
+[docs/pipeline_interfaces.md](docs/pipeline_interfaces.md). They reuse the existing
+data formats and define graph, objective, optimizer, solver, and versioned run-record
+boundaries for integration. The fixture examples run without the raw dataset or a
+quantum dependency; the experiment runner remains a separate task.
+Open `notebooks/04_pipeline_interfaces.ipynb` for a step-by-step view of sample,
+graph, objective, optimizer, solver, and run-record inputs and outputs.
