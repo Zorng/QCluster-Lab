@@ -1,17 +1,58 @@
 # Quantum Assisted Clustering: development
 
-This directory is the implementation workspace for the shared Quantum Assisted Clustering project. The separate machine learning and quantum computing reports and their literature reviews live in the sibling `QC-ML_project` repository. This scaffold does not yet provide a runnable implementation.
+This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The first implemented stage loads and selects WDBC samples; scaling, PCA, graph construction, and clustering remain subsequent work.
 
-The project scope includes classical and quantum PCA, similarity graphs, QAOA-based two-cluster assignments, and evaluation. The application, experiments, and both reports are intended to use the same implementation and results. Keep reusable algorithms in `src/quantum_clustering/` independent of the application interface.
+## Set up the repository
+
+Clone the repository and enter its root directory:
+
+```sh
+git clone https://github.com/Zorng/QCluster-Lab.git
+cd QCluster-Lab
+```
+
+`QCluster-Lab` is the default local folder name; another name, such as `dev_imp`, also works. No particular location or sibling-directory arrangement is required. All paths and commands below are relative to the repository root. Open that root as your editor workspace, rather than opening only the notebooks directory or the reports repository.
+
+Python 3.10 or newer is required. The shell commands below are for macOS/Linux; Windows environments use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. From the repository root, create an isolated environment, install the package and notebook tools, and register its kernel:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[notebook]'
+.venv/bin/python -m ipykernel install --user --name qcluster-lab --display-name 'Python (QCluster Lab)'
+```
+
+Installing dependencies requires internet access. Kernel registration is per user and machine and is not stored in Git. Virtual environments are not portable. If the checkout moves, recreate `.venv` at the new location, reinstall the dependencies, and re-register the kernel using the commands above; re-registering alone does not repair old executable paths. In the editor, select **Python (QCluster Lab)** as the notebook kernel; reload the editor if it does not appear. In a notebook cell, run `import sys; print(sys.executable)` and check that the path points to this repository's `.venv/bin/python`.
+
+## Prepare the dataset
+
+Download the public UCI file once into the ignored raw-data directory and compare its checksum with [data/README.md](data/README.md):
+
+```sh
+mkdir -p data/raw
+curl -fL https://archive.ics.uci.edu/ml/machine-learning-databases/breast-cancer-wisconsin/wdbc.data -o data/raw/wdbc.data
+shasum -a 256 data/raw/wdbc.data
+```
+
+Run the offline tests and open the notebook using the project environment:
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/jupyter lab notebooks/01_data_preparation.ipynb
+```
+
+After the download, the notebook reads the local file and can run offline. The data guide records source attribution, the expected checksum, schema, inspection, and the proposed label-free handoff. Dataset files under `data/raw/` and `data/private/` are ignored. Add only intentional small fixtures with documented provenance.
+
+## Contributing
+
+Create focused branches from an updated `main` using `<work-area>/<GitHub issue number>`, for example `data-and-preprocessing/1`. Use the issue number from the repository where the work is tracked; qualify cross-repository issue links with the repository name.
 
 | Directory | Purpose |
 | --- | --- |
-| `app/` | Interactive application and presentation layer. |
-| `src/quantum_clustering/` | Reusable data processing, algorithms, and evaluation code. |
-| `configs/` | Experiment and application configurations. |
-| `data/` | Data metadata and intentional small fixtures with documented provenance. Raw and private data stay out of version control. |
-| `tests/` | Correctness and integration checks. |
-| `results/` | Generated run artifacts, excluded from version control. |
-| `docs/` | Technical design and reproduction instructions; report and literature prose belongs in `QC-ML_project`. |
+| `src/quantum_clustering/` | Reusable data processing and future algorithms. |
+| `notebooks/` | Reproducible exploration using reusable package functions. |
+| `data/` | Provenance and small documented fixtures; raw data remains untracked. |
+| `tests/` | Offline correctness checks. |
+| `configs/`, `results/` | Experiment configurations and ignored generated run artifacts. |
+| `docs/`, `app/` | Technical documentation and future application interface. |
 
-When experiments are implemented, record each run's identifier, development commit, configuration, and random seeds with its artifacts so that results used in both reports can be traced and reproduced. Record dataset provenance, preprocessing, software versions, and execution conditions as applicable. Add only small, intentional fixtures with documented provenance; keep raw and private datasets in the ignored `data/raw/` and `data/private/` directories.
+Future run artifacts should record a run ID, development commit, configuration, random seeds, dataset provenance, preprocessing, and software versions so that both reports can trace their results. The application and broader experimental pipeline are planned, not yet implemented.
