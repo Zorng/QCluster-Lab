@@ -1,6 +1,6 @@
 # Quantum Assisted Clustering: development
 
-This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; quantum PCA, graph construction, and clustering remain subsequent work.
+This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; a limited two-feature quantum PCA simulator is also available; graph construction and clustering remain subsequent work.
 
 ## Set up the repository
 
@@ -72,3 +72,6 @@ Its example configuration is `configs/fixture_experiment.json`; fresh run artifa
 and summary plots are written under ignored `results/`. The plotting dependency is
 included in the `notebook` extra. All outcomes, including invalid and failed attempts,
 are retained; caching is disabled initially.
+## Two-feature quantum PCA demonstration
+
+Install the optional simulator dependency in the project environment with `.venv/bin/python -m pip install -e '.[notebook,quantum]'`. Open `notebooks/04_quantum_pca.ipynb` after setup. It uses a classically constructed covariance operator and ideal finite-shot simulation, not density-matrix exponentiation or hardware. It reconstructs an axis from measured tomography and records unresolved cases; it does not establish quantum advantage. See [the design](docs/quantum_pca_design.md) for assumptions, resource accounting, and limitations. A real graph builder and end-to-end clustering integration remain future work.
