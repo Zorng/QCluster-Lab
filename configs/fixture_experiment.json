@@ -1,0 +1,25 @@
+{
+  "config_version": 1,
+  "name": "fixture_handoff_v1",
+  "kind": "fixture",
+  "representation": {"kind": "identity_fixture", "fit": null},
+  "graph": {"method": "fixed_fixture_graph", "fixture_version": 1},
+  "objective": {
+    "name": "fixture_squared_parameters_v1",
+    "parameter_names": ["theta_0", "theta_1"],
+    "direction": "minimize",
+    "configuration": {"kind": "fixture", "offset": 0.0}
+  },
+  "optimizer": {"name": "fixture_no_search", "initial_parameters": [1.0, -1.0]},
+  "solver": {"name": "fixture", "n_clusters": 2, "outcome": "valid"},
+  "budget": {"max_objective_evaluations": 1, "max_shots": 0},
+  "execution": {"mode": "classical_fixture", "backend": null, "noise": null},
+  "seeds": {
+    "subset": null,
+    "initialization": null,
+    "optimizer": null,
+    "compilation": null,
+    "training_shots": null,
+    "final_shots": null
+  }
+}

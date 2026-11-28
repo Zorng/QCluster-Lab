@@ -56,12 +56,19 @@ Create focused branches from an updated `main` using `<work-area>/<GitHub issue 
 | `configs/`, `results/` | Experiment configurations and ignored generated run artifacts. |
 | `docs/`, `app/` | Technical documentation and future application interface. |
 
-Future run artifacts should record a run ID, development commit, configuration, random seeds, dataset provenance, preprocessing, and software versions so that both reports can trace their results. The application and broader experimental pipeline are planned, not yet implemented.
+Run artifacts record a run ID, development commit/dirty state, configuration, random seeds, dataset provenance, outputs, resources, timing, and software versions so that both reports can trace their results. The initial runner executes deterministic fixtures; actual clustering/quantum integration and the application remain subsequent work.
 
 Proposed shared Python contracts and deterministic handoff fixtures are described in
 [docs/pipeline_interfaces.md](docs/pipeline_interfaces.md). They reuse the existing
 data formats and define graph, objective, optimizer, solver, and versioned run-record
 boundaries for integration. The fixture examples run without the raw dataset or a
-quantum dependency; the experiment runner remains a separate task.
+quantum dependency.
 Open `notebooks/04_pipeline_interfaces.ipynb` for a step-by-step view of sample,
 graph, objective, optimizer, solver, and run-record inputs and outputs.
+
+For actual record collection and JSON/CSV exports, open
+`notebooks/14_experiment_runner.ipynb` and read [docs/run_records.md](docs/run_records.md).
+Its example configuration is `configs/fixture_experiment.json`; fresh run artifacts
+and summary plots are written under ignored `results/`. The plotting dependency is
+included in the `notebook` extra. All outcomes, including invalid and failed attempts,
+are retained; caching is disabled initially.

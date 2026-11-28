@@ -160,12 +160,12 @@ only when their own conditions hold; retain null values and reasons otherwise.
 
 ## Proposed run-record v1 for Issue #11
 
-`RunRecord` is a shared `TypedDict` specifying the JSON shape. It is **not a runtime
-validator, artifact writer, or completed experiment runner**. The fixtures provide
-strict-JSON examples for valid, invalid, and failed outcomes. Issue #11 should use
-this single schema, add collection/validation and export, and reference it from
-`docs/run_records.md` rather than invent a competing record. Neither issue depends
-on finished optimizers or metrics. Coordinate any incompatible schema change by
+`RunRecord` is a shared `TypedDict` specifying the JSON shape; the type declaration
+itself performs no runtime validation or file writing. The fixtures provide
+strict-JSON examples for valid, invalid, and failed outcomes. Issue #11's
+`experiments.py` and `run_records.py` now collect, validate, and export this same
+schema; see [run_records.md](run_records.md). Neither issue depends on finished
+optimizers or metrics. Coordinate any incompatible schema change by
 incrementing `schema_version` and updating fixtures and consumers together.
 
 | Required key | Content |
