@@ -1,6 +1,6 @@
 # Quantum Assisted Clustering: development
 
-This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The first implemented stage loads and selects WDBC samples; scaling, PCA, graph construction, and clustering remain subsequent work.
+This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, and scale WDBC samples; PCA, graph construction, and clustering remain subsequent work.
 
 ## Set up the repository
 
@@ -38,9 +38,10 @@ Run the offline tests and open the notebook using the project environment:
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/jupyter lab notebooks/01_data_preparation.ipynb
+# Then open notebooks/02_preprocessing.ipynb for the scaling demonstration.
 ```
 
-After the download, the notebook reads the local file and can run offline. The data guide records source attribution, the expected checksum, schema, inspection, and the proposed label-free handoff. Dataset files under `data/raw/` and `data/private/` are ignored. Add only intentional small fixtures with documented provenance.
+After the download, the notebooks read the local file and can run offline. Notebook 01 includes an optional active-kernel installation cell; leave it disabled for offline reruns. Both notebooks use pandas for label-free exploratory summaries, and notebook 02 compares fit-population and selected-subset statistics. The data guide records source attribution, the expected checksum, schema, scaling policies, and the proposed label-free handoff. The preprocessing notebook exports its fitted settings and scaled coordinates to the ignored results directory. Dataset files under `data/raw/` and `data/private/` are ignored. Add only intentional small fixtures with documented provenance.
 
 ## Contributing
 
