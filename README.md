@@ -75,3 +75,7 @@ are retained; caching is disabled initially.
 ## Two-feature quantum PCA demonstration
 
 Install the optional simulator dependency in the project environment with `.venv/bin/python -m pip install -e '.[notebook,quantum]'`. Open `notebooks/04_quantum_pca.ipynb` after setup. It uses a classically constructed covariance operator and ideal finite-shot simulation, not density-matrix exponentiation or hardware. It reconstructs an axis from measured tomography and records unresolved cases; it does not establish quantum advantage. See [the design](docs/quantum_pca_design.md) for assumptions, resource accounting, and limitations. A real graph builder and end-to-end clustering integration remain future work.
+
+## Compare PCA representations
+
+After installing the notebook and quantum extras, open `notebooks/05_pca_comparison.ipynb`. It runs a small, label-free synthetic comparison and optionally the downloaded WDBC subset using `configs/pca_comparison.json`. Both methods use the same two features, fit population, and scaler; per-seed results, timings, provenance, descriptive summaries, and a static comparison figure are written to ignored `results/pca_comparison/`. The quantum timings are classical simulator timings, not hardware measurements; graph construction and clustering comparisons are not yet implemented.
