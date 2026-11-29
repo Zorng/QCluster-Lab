@@ -1,0 +1,10 @@
+{
+  "feature_names": ["mean_radius", "mean_texture"],
+  "subset_size": 64,
+  "subset_seed": 42,
+  "scaling_methods": ["zscore", "range"],
+  "retained_components": 1,
+  "phase_bits": 8,
+  "shots_per_setting": 8192,
+  "quantum_seeds": [7, 42, 101]
+}
