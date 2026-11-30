@@ -1,6 +1,6 @@
 # Quantum Assisted Clustering: development
 
-This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; a limited two-feature quantum PCA simulator is also available; graph construction and clustering remain subsequent work.
+This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; a limited two-feature quantum PCA simulator and a direct K-Means baseline are also available. Graph construction and quantum clustering integration remain subsequent work.
 
 ## Set up the repository
 
@@ -56,7 +56,7 @@ Create focused branches from an updated `main` using `<work-area>/<GitHub issue 
 | `configs/`, `results/` | Experiment configurations and ignored generated run artifacts. |
 | `docs/`, `app/` | Technical documentation and future application interface. |
 
-Run artifacts record a run ID, development commit/dirty state, configuration, random seeds, dataset provenance, outputs, resources, timing, and software versions so that both reports can trace their results. The initial runner executes deterministic fixtures; actual clustering/quantum integration and the application remain subsequent work.
+Run artifacts record a run ID, development commit/dirty state, configuration, random seeds, dataset provenance, outputs, resources, timing, and software versions so that both reports can trace their results. The runner supports deterministic fixtures and actual direct K-Means fits; quantum clustering integration and the application remain subsequent work.
 
 Proposed shared Python contracts and deterministic handoff fixtures are described in
 [docs/pipeline_interfaces.md](docs/pipeline_interfaces.md). They reuse the existing
@@ -79,3 +79,16 @@ Install the optional simulator dependency in the project environment with `.venv
 ## Compare PCA representations
 
 After installing the notebook and quantum extras, open `notebooks/05_pca_comparison.ipynb`. It runs a small, label-free synthetic comparison and optionally the downloaded WDBC subset using `configs/pca_comparison.json`. Both methods use the same two features, fit population, and scaler; per-seed results, timings, provenance, descriptive summaries, and a static comparison figure are written to ignored `results/pca_comparison/`. The quantum timings are classical simulator timings, not hardware measurements; graph construction and clustering comparisons are not yet implemented.
+
+## Direct K-Means baseline
+
+Open [notebooks/11_kmeans_baseline.ipynb](notebooks/11_kmeans_baseline.ipynb) for a
+step-by-step example using actual K-Means on four synthetic points and optionally
+the local WDBC data. The core installation includes scikit-learn; reinstall the
+editable package after pulling dependency changes. Settings are explicit in
+[configs/kmeans_baseline.json](configs/kmeans_baseline.json). The baseline accepts
+feature coordinates or PCA scores, records actual cluster sizes and timings,
+and saves valid, invalid, and failed attempts through the shared runner.
+Read [docs/kmeans_baseline.md](docs/kmeans_baseline.md) for input/output contracts,
+cost interpretation, seed/repetition policy, and label separation. This notebook
+requires the notebook extra, but no quantum dependency.

@@ -41,8 +41,10 @@ class RunTracker:
         self.budget = budget
         self.outputs: dict[str, Any] = {"optimizer": None, "solver": None}
         self.components_seconds: dict[str, float] = {}
-        self._usage: dict[str, ResourceUsage | None] = {"training": None, "final": None,
-                                                     "diagnostic": ResourceUsage()}
+        self._usage: dict[str, dict[str, int | None] | None] = {
+            "training": None, "final": None, "diagnostic": asdict(ResourceUsage()),
+        }
+        self._usage_reasons: dict[str, str] = {}
         self._optimizer_objects: list[OptimizerResult] = []
         self._active_stage: str | None = None
         self.failure_phase = "training"
@@ -67,10 +69,32 @@ class RunTracker:
     def record_usage(self, phase: str, usage: ResourceUsage) -> None:
         if phase not in ("training", "final") or not isinstance(usage, ResourceUsage):
             raise ValueError("report training/final usage using ResourceUsage")
+        self.record_partial_usage(phase, asdict(usage))
+
+    def record_partial_usage(
+        self, phase: str, usage: Mapping[str, int | None], *, reason: str | None = None,
+    ) -> None:
+        """Record known counters without inventing values for unexposed work."""
+        if phase not in ("training", "final") or not isinstance(usage, Mapping) or set(usage) != set(RESOURCE_FIELDS):
+            raise ValueError("partial usage needs all resource fields and a training/final phase")
+        for value in usage.values():
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError("resource counts must be nonnegative integers or None")
+        if any(value is None for value in usage.values()) and (not isinstance(reason, str) or not reason):
+            raise ValueError("unknown counters need an explicit reason")
         previous = self._usage[phase]
-        self._usage[phase] = usage if previous is None else previous + usage
-        if phase == "training" and self.budget is not None and not self.budget.allows(self._usage[phase]):
-            raise ValueError("reported training usage exceeds the configured budget")
+        counts = dict(usage) if previous is None else {
+            key: None if previous[key] is None or usage[key] is None else previous[key] + usage[key]
+            for key in RESOURCE_FIELDS
+        }
+        self._usage[phase] = counts
+        if reason is not None:
+            self._usage_reasons[phase] = reason
+        if phase == "training" and self.budget is not None:
+            for key, cap in (("objective_evaluations", self.budget.max_objective_evaluations),
+                             ("shots", self.budget.max_shots)):
+                if counts[key] is not None and counts[key] > cap:
+                    raise ValueError("reported training usage exceeds the configured budget")
 
     def record_optimizer(self, result: OptimizerResult) -> None:
         if not isinstance(result, OptimizerResult) or any(result is previous for previous in self._optimizer_objects):
@@ -91,15 +115,16 @@ class RunTracker:
                                  "construction": _json_copy(checked.construction)}
 
     def resource_record(self) -> dict[str, Any]:
-        phases = {phase: {key: None for key in RESOURCE_FIELDS} if usage is None else asdict(usage)
+        phases = {phase: {key: None for key in RESOURCE_FIELDS} if usage is None else dict(usage)
                   for phase, usage in self._usage.items()}
         total = {}
         for key in RESOURCE_FIELDS:
             values = [phases[phase][key] for phase in RESOURCE_PHASES]
             total[key] = None if any(value is None for value in values) else sum(values)
         return {**phases, "total": total,
-                "unavailable": {phase: "adapter_did_not_report_usage" for phase, usage in self._usage.items()
-                                if usage is None}}
+                "unavailable": {phase: self._usage_reasons.get(phase, "adapter_did_not_report_usage")
+                                for phase, usage in self._usage.items()
+                                if usage is None or any(value is None for value in usage.values())}}
 
 
 Pipeline = Callable[[FeatureData, RunTracker], SolverResult]

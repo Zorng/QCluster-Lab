@@ -135,6 +135,14 @@ work or adapters without an optimizer result. Explicit zero means measured/known
 zero usage; unreported training/final phases remain null with an explanation, and
 totals involving unknown stages remain null.
 
+Adapters with partially exposed counters can use
+`record_partial_usage(phase, counters, reason=...)`, supplying all four counter
+keys and an explanation for any null value. For direct K-Means, internal SSE
+evaluation counts are unavailable, while shots, circuits, and gradients are
+known zero. Unknown counters remain unknown when additional usage is added.
+The K-Means adapter and its recorded fits are described in
+[kmeans_baseline.md](kmeans_baseline.md).
+
 Every Adam derivative setting, SPSA perturbation, calibration, monitoring call,
 and restart belongs to the adapter's usage totals. A Python call is not a quantum
 execution. The adapter must preflight the remaining budget before a complete
