@@ -143,6 +143,7 @@ def run_experiment(
     kind: str = "experiment", seeds: dict[str, int | None] | None = None,
     metrics: Mapping[str, Metric] | None = None, evaluation_features: FeatureData | None = None,
     evaluation_labels: EvaluationLabels | None = None, shared_setup_seconds: float = 0.,
+    evaluation_metadata: dict[str, Any] | None = None,
 ) -> RunRecord:
     """Execute a pipeline, preserve regular execution errors, and save a fresh run.
 
@@ -179,6 +180,7 @@ def run_experiment(
     if type(n_clusters) is not int or not 2 <= n_clusters <= len(original.sample_ids):
         raise ValueError("configured cluster count is incompatible with the observations")
     callbacks = dict(metrics or {})
+    scoring_metadata = None if evaluation_metadata is None else _json_copy(evaluation_metadata)
     if any(not isinstance(name, str) or not name or not callable(callback) for name, callback in callbacks.items()):
         raise ValueError("metrics must map nonempty names to callables")
     tracker = RunTracker(original.sample_ids, budget)
@@ -222,38 +224,53 @@ def run_experiment(
                          "components_seconds": tracker.components_seconds,
                          "metrics_seconds": None, "diagnostic_seconds": None}
     metric_begin = perf_counter()
+    from .evaluation import align_features, align_reference_labels, partition_diagnostics
+
+    tracker.outputs["partition"] = partition_diagnostics(solver)
     scoring = None
     aligned_labels = None
     evaluation_error = None
+    reference_error = None
+    evaluation_output = {"space": scoring_metadata, "reference_labels": None}
     if evaluation_features is not None:
         try:
-            scoring = validate_representation(evaluation_features, expected_ids=original.sample_ids)
-            aligned_labels = None if evaluation_labels is None else evaluation_labels.for_ids(original.sample_ids)
-            # Keep the actual scoring geometry/reference for later reproduction.
-            tracker.outputs["evaluation"] = {
-                **feature_identity(scoring), "X": scoring.X.tolist(),
-                "reference_labels": None if aligned_labels is None else {
-                    "sample_ids": list(aligned_labels.sample_ids), "diagnosis": list(aligned_labels.diagnosis)},
-            }
+            scoring = align_features(evaluation_features, original.sample_ids)
+            evaluation_output.update({**feature_identity(scoring), "X": scoring.X.tolist()})
         except Exception as exc:
             evaluation_error = f"{type(exc).__name__}: {exc}"
             tracker.outputs["evaluation_error"] = evaluation_error
+    if evaluation_labels is not None:
+        try:
+            aligned_labels = align_reference_labels(evaluation_labels, original.sample_ids)
+            evaluation_output["reference_labels"] = {
+                "sample_ids": list(aligned_labels.sample_ids), "diagnosis": list(aligned_labels.diagnosis)}
+        except Exception as exc:
+            reference_error = f"{type(exc).__name__}: {exc}"
+            tracker.outputs["evaluation_reference_error"] = reference_error
+    if evaluation_features is not None or evaluation_labels is not None:
+        tracker.outputs["evaluation"] = evaluation_output
     metric_names = sorted({"silhouette", "ari", *callbacks})
     for name in metric_names:
         result = {"value": None, "reason": "not_configured"}
         if name in callbacks:
             if solver is None or not solver.valid:
                 result["reason"] = "invalid_or_failed_partition"
-            elif evaluation_features is None:
+            elif name != "ari" and evaluation_features is None:
                 result["reason"] = "evaluation_features_not_supplied"
-            elif evaluation_error is not None:
+            elif name != "ari" and evaluation_error is not None:
                 result["reason"] = evaluation_error
+            elif name == "ari" and reference_error is not None:
+                result["reason"] = reference_error
             else:
                 try:
-                    score = callbacks[name](validate_representation(scoring), solver, aligned_labels)
+                    # ARI only consumes labels and remains independent of geometry.
+                    callback_features = original if name == "ari" and scoring is None else scoring
+                    score = callbacks[name](validate_representation(callback_features), solver, aligned_labels)
                     if isinstance(score, (bool, np.bool_)) or not isinstance(score, Real) or not np.isfinite(score):
                         raise ValueError("metric returned a nonfinite or nonnumeric score")
                     result = {"value": float(score), "reason": None}
+                except MetricUnavailable as exc:
+                    result["reason"] = str(exc)
                 except Exception as exc:
                     result["reason"] = f"{type(exc).__name__}: {exc}"
         record["metrics"][name] = result

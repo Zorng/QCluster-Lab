@@ -169,19 +169,25 @@ If setup was performed once and reused, supply its measured
 declared cost once per method; both quantities remain separately visible. Do not
 add setup again if it already ran inside the callback's timer.
 
-Metric implementations are optional callbacks, not new implementations in this
-task. Supply `metrics={name: callback}`, shared scaled original `evaluation_features`,
+Metric implementations are optional callbacks. Issue #22 provides primary
+Silhouette/ARI adapters in [clustering_evaluation.md](clustering_evaluation.md).
+Supply `metrics={name: callback}`, shared scaled original `evaluation_features`,
 and separate `evaluation_labels` when needed. A callback receives the checked
 scoring representation, the valid solver result, and ID-aligned labels or `None`.
 It must calculate only the requested evaluation score and must not tune the solver.
+Scoring coordinates and references are independently checked and aligned by ID.
+External `ari` does not require geometry; a reference error does not block internal
+metrics. `evaluation_metadata` describes a supplied scoring space; the recommended
+`run_evaluated_experiment` wrapper records its prepared shared space automatically.
 
 Invalid/failed partitions skip callbacks. `MetricUnavailable(reason)` describes an
 expected limitation, such as a valid two-observation partition lacking a defined
 Silhouette. Other callback errors and nonfinite/nonnumeric scores also become null
 values with explanations. They do not erase the completed clustering attempt.
 Metric time includes scoring-data checks/alignment and remains separate from the
-pipeline timer. Until actual metric implementations are integrated, no Silhouette
-or ARI values are fabricated.
+pipeline timer. With no callbacks supplied, Silhouette and ARI remain unconfigured.
+Partition diagnostics are saved separately from solver-contract validity, and the
+summary CSV includes quality validity, actual observed sizes, and metric time.
 
 ## Tables, plots, and fresh execution
 

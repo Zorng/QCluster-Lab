@@ -92,3 +92,15 @@ and saves valid, invalid, and failed attempts through the shared runner.
 Read [docs/kmeans_baseline.md](docs/kmeans_baseline.md) for input/output contracts,
 cost interpretation, seed/repetition policy, and label separation. This notebook
 requires the notebook extra, but no quantum dependency.
+
+## Clustering evaluation
+
+Open [notebooks/12_clustering_evaluation.ipynb](notebooks/12_clustering_evaluation.ipynb)
+to calculate primary Silhouette in shared scaled original features and external
+ARI using separate diagnosis labels. The functions align IDs, explain unavailable
+scores, report actual cluster sizes, and retain invalid/failed attempts. The same
+evaluation space can score unreduced and PCA-based K-Means runs. Runtime comes
+from the existing runner, with metric time kept separate. Read
+[docs/clustering_evaluation.md](docs/clustering_evaluation.md) for conventions and
+the explicit handling of degenerate partitions/reference populations. DBI and
+resampling stability remain deferred.
