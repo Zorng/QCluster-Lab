@@ -112,8 +112,10 @@ shared setup; loading, provenance, metrics, exports, and plotting remain outside
 that timer. See [run_records.md](run_records.md). The record includes IDs, input
 checksum, ordered features, fitted preprocessing metadata, complete settings,
 actual output, code identity, and backend versions. JSON and CSV are written to a
-fresh ignored results directory. Silhouette/ARI hooks remain unconfigured here;
-no diagnosis is accepted by the fitting function or used for tuning.
+fresh ignored results directory. Silhouette/ARI remain unconfigured by default.
+Issue #22 adds optional `evaluation_space` and `evaluation_labels` to the runner
+wrapper; see [clustering_evaluation.md](clustering_evaluation.md). These are used
+after fitting; no diagnosis is accepted by the fitting function or used for tuning.
 
 The notebook's eight-sample WDBC subset is a smoke demonstration, not a final
 sample-size decision, repeated benchmark, or comparison with quantum clustering.

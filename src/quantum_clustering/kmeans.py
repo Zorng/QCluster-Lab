@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from numbers import Integral, Real
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Any, TYPE_CHECKING
 import warnings
 
 import numpy as np
@@ -15,9 +15,12 @@ import sklearn
 from sklearn.cluster import KMeans
 from threadpoolctl import threadpool_limits
 
-from .data import FeatureData
+from .data import EvaluationLabels, FeatureData
 from .experiments import RunTracker, run_experiment
 from .interfaces import ResourceUsage, RunRecord, SolverResult, _json_copy, validate_representation
+
+if TYPE_CHECKING:
+    from .evaluation import EvaluationSpace
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,7 @@ def run_kmeans_experiment(
     features: FeatureData, *, dataset: dict[str, Any], config: KMeansConfig | None = None,
     scaling: str | None = None, pca_components: int | None = None,
     representation_metadata: dict[str, Any] | None = None,
+    evaluation_space: EvaluationSpace | None = None, evaluation_labels: EvaluationLabels | None = None,
     project_root: str | Path = ".", output_dir: str | Path | None = None,
     run_id: str | None = None, kind: str = "experiment", shared_setup_seconds: float = 0.,
 ) -> RunRecord:
@@ -172,6 +176,15 @@ def run_kmeans_experiment(
     config = KMeansConfig() if config is None else config
     if not isinstance(config, KMeansConfig):
         raise ValueError("config must be KMeansConfig")
+    runner = run_experiment
+    evaluation_options = {}
+    if evaluation_space is not None:
+        from .evaluation import run_evaluated_experiment
+
+        runner = run_evaluated_experiment
+        evaluation_options = {"evaluation_space": evaluation_space, "evaluation_labels": evaluation_labels}
+    elif evaluation_labels is not None:
+        raise ValueError("evaluation_labels require a shared evaluation_space")
     if scaling not in (None, "zscore", "range"):
         raise ValueError("scaling must be None, zscore, or range")
     if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
@@ -212,7 +225,7 @@ def run_kmeans_experiment(
             tracker.record_usage("final", ResourceUsage())
             return fitted.solver_result
 
-    return run_experiment(pipeline, features, dataset=dataset, configuration=configuration,
+    return runner(pipeline, features, dataset=dataset, configuration=configuration,
                           seeds={"kmeans_initialization": config.random_state}, kind=kind,
                           project_root=project_root, output_dir=output_dir, run_id=run_id,
-                          shared_setup_seconds=shared_setup_seconds)
+                          shared_setup_seconds=shared_setup_seconds, **evaluation_options)

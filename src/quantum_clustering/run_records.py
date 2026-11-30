@@ -193,10 +193,15 @@ def summary_rows(records: Iterable[RunRecord]) -> list[dict[str, Any]]:
         record = validate_run_record(original)
         optimizer = record["outputs"].get("optimizer") or {}
         solver = record["outputs"].get("solver") or {}
+        partition = record["outputs"].get("partition") or {}
         row = {"run_id": record["run_id"], "kind": record["kind"], "dataset": record["dataset"]["id"],
                "status": record["status"], "valid": record["validity"].get("valid"),
                "reason": record["failure_reason"] or record["validity"].get("reason"),
                "end_to_end_seconds": record["timing"].get("end_to_end_seconds"),
+               "metrics_seconds": record["timing"].get("metrics_seconds"),
+               "quality_valid": partition.get("valid"), "quality_reason": partition.get("reason"),
+               "cluster_sizes": None if partition.get("cluster_sizes") is None else json.dumps(partition["cluster_sizes"], sort_keys=True),
+               "observed_clusters": partition.get("observed_clusters"), "singleton_count": partition.get("singleton_count"),
                "optimizer_loss": optimizer.get("loss"), "assignment_cost": solver.get("objective_value"),
                "termination_reason": optimizer.get("termination_reason"),
                "code_commit": record["code"].get("commit"), "code_dirty": record["code"].get("dirty"),
