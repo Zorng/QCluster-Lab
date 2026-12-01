@@ -21,8 +21,8 @@ Conventions (shared with Issue #15):
 * Wire ``i`` is graph vertex ``i`` and ``sample_ids[i]``. PennyLane's probability vector
   index ``k`` lists wire 0 as the most significant bit, which is the display convention:
   ``format(k, f"0{n}b")`` is the assignment string. A test checks this.
-* Finite-shot estimates draw computational-basis outcomes from the device's output
-  distribution with a seeded NumPy generator (ideal sampling on a statevector device).
+* Finite-shot estimates draw computational-basis outcomes from the simulator's
+  distribution with a seeded NumPy generator, after any configured readout errors.
 * An assignment's reported cost is recomputed from the original definition, separately
   from the expected cost. See ``decode_counts`` for the selection policy.
 """
@@ -43,9 +43,10 @@ from .data import EvaluationLabels, FeatureData
 from .experiments import RunTracker, prepare_representation, run_experiment
 from .graphs import GraphConfig, build_similarity_graph
 from .interfaces import (
-    ObjectiveEvaluation, ObjectiveSpec, OptimizationBudget, ResourceUsage, RunRecord, SolverResult,
+    ObjectiveEvaluation, ObjectiveFailure, ObjectiveSpec, OptimizationBudget, ResourceUsage, RunRecord, SolverResult,
     WeightedGraph, _json_copy, validate_representation,
 )
+from .noise import GATE_NOISE_BASIS, GateNoise, QAOANoise
 from .objective import (
     EXACT_MAX_VERTICES, TIE_TOLERANCE, IsingHamiltonian, is_valid_partition, objective_configuration,
     original_cost, to_ising,
@@ -144,17 +145,28 @@ class QAOACircuit:
             raise ValueError(f"theta must be a finite vector of length {2 * self.p}")
         return self.parameter_map @ theta
 
-    def apply(self, gate_angles: Sequence[float]) -> None:
+    def apply(self, gate_angles: Sequence[float], gate_noise: GateNoise | None = None) -> None:
         """Queue the circuit's operations (inside a PennyLane QNode or tape)."""
         for wire in range(self.n):
             qml.Hadamard(wires=wire)
+            if gate_noise is not None:
+                gate_noise.apply((wire,))
         for kind, wires, angle in zip(self.gate_types, self.gate_wires, gate_angles):
-            if kind == "RZZ":
+            if kind == "RZZ" and gate_noise is not None:
+                # default.mixed decomposes IsingZZ. Attach noise to each primitive.
+                qml.CNOT(wires=wires)
+                gate_noise.apply(wires)
+                qml.RZ(angle, wires=wires[1])
+                gate_noise.apply((wires[1],))
+                qml.CNOT(wires=wires)
+            elif kind == "RZZ":
                 qml.IsingZZ(angle, wires=list(wires))
             elif kind == "RZ":
                 qml.RZ(angle, wires=wires[0])
             else:
                 qml.RX(angle, wires=wires[0])
+            if gate_noise is not None:
+                gate_noise.apply(wires)
 
     def resources(self) -> dict[str, Any]:
         """Logical (uncompiled) counts. Compiled depth and gate counts are backend-specific."""
@@ -202,19 +214,53 @@ def _check_size(n: int) -> None:
         raise ValueError(f"statevector QAOA here supports at most {EXACT_MAX_VERTICES} qubits")
 
 
+def _check_noise(noise: QAOANoise | None, n: int) -> None:
+    if noise is not None:
+        if not isinstance(noise, QAOANoise):
+            raise TypeError("noise must be a QAOANoise")
+        noise.validate_wires(n)
+
+
+def _execution_metadata(n: int, noise: QAOANoise | None) -> dict[str, Any]:
+    gate_noise = noise is not None and noise.gate is not None
+    return {
+        "mode": "simulation", "hardware": False, "qubits": n,
+        "backend": f"pennylane {qml.__version__} {noise.backend if noise else 'default.qubit'}",
+        "noise": None if noise is None else noise.to_dict(),
+        "gate_basis": list(GATE_NOISE_BASIS) if gate_noise else ["Hadamard", "RZ", "RX", "IsingZZ"],
+        "decomposition": "IsingZZ to CNOT-RZ-CNOT" if gate_noise else None,
+        "compiled": False,
+        "final_sampling": "seeded NumPy draws from simulator probabilities after any configured readout errors",
+    }
+
+
+def _expectation_fields(expectation: float, noise: QAOANoise | None) -> dict[str, Any]:
+    return {
+        "ideal_expected_cost": expectation if noise is None else None,
+        "ideal_expected_cost_note": (
+            "statevector expectation from the same execution used for final sampling" if noise is None
+            else "unavailable for this noise-configured execution"
+        ),
+        "exact_probability_expectation": {
+            "value": expectation, "distribution": "ideal" if noise is None else "noise_configured",
+            "additional_circuit_executions": 0, "additional_shots": 0,
+        },
+    }
+
+
 class QAOAObjective:
     """``ObjectiveCallback`` returning the expected original cost at shared angles.
 
-    ``shots=0`` returns the exact expectation from the output distribution (an ideal
-    reference). ``shots > 0`` returns the sample mean of the costs of ``shots`` measured
+    ``shots=0`` returns the exact expectation from the configured output distribution.
+    ``shots > 0`` returns the sample mean of the costs of ``shots`` measured
     assignments. Each call reports one objective evaluation, one circuit execution and
     its shots. Create a fresh instance for each independent run: the sampling generator
-    is stateful. Pass ``device`` to run on another PennyLane device (for example a
-    noisy one); the cost definition does not change.
+    is stateful. Explicit noise selects the simulator and uses the same channel
+    placement for shared and expanded gate angles.
     """
 
     def __init__(self, graph: WeightedGraph, penalty: float, *, p: int = 1, shots: int = 0,
-                 seed: int = 0, device: Any = None) -> None:
+                 seed: int = 0, device: Any = None, noise: QAOANoise | None = None) -> None:
         if not isinstance(graph, WeightedGraph):
             raise TypeError("graph must be a WeightedGraph")
         self.graph = graph
@@ -226,17 +272,24 @@ class QAOAObjective:
         self.seed = _seed(seed)
         self.rng = np.random.default_rng(self.seed)
         n = self.hamiltonian.n
+        _check_noise(noise, n)
+        if noise is not None and device is not None:
+            raise ValueError("explicit noise selects the simulator; omit device")
+        self.noise = noise
         self.costs = self.hamiltonian.diagonal()
-        self.device = device if device is not None else qml.device("default.qubit", wires=n)
+        backend = noise.backend if noise is not None else "default.qubit"
+        self.device = device if device is not None else qml.device(backend, wires=n)
+        gate_noise = None if noise is None else noise.gate
 
         def circuit(angles):
-            self.circuit.apply(angles)
+            self.circuit.apply(angles, gate_noise)
             return qml.probs(wires=range(n))
 
         self._qnode = qml.QNode(circuit, self.device)
         config = {"objective": objective_configuration(self.penalty), "circuit": self.circuit.to_dict(),
                   "estimator": "exact_expectation" if self.shots == 0 else "sample_mean_of_measured_costs",
                   "shots": self.shots, "sampling_seed": self.seed, "device": self.device.name,
+                  "noise": None if noise is None else noise.to_dict(),
                   "raw_value": "expected original cost E[C(x)], constant included"}
         self.spec = ObjectiveSpec("qaoa_expected_similarity_cut_cost", self.circuit.parameter_names,
                                   "minimize", config)
@@ -253,13 +306,15 @@ class QAOAObjective:
         angles = self.expanded_spec.validate_parameters(gate_angles)
         probs = np.asarray(self._qnode(angles), dtype=np.float64)
         probs = np.clip(probs, 0.0, None)
+        if self.noise is not None:
+            probs = self.noise.apply_readout(probs)
         return probs / probs.sum()
 
     def probabilities(self, theta: NDArray[Any]) -> NDArray[np.float64]:
         return self.probabilities_at(self.circuit.gate_angles(self.spec.validate_parameters(theta)))
 
     def exact_expectation(self, theta: NDArray[Any]) -> float:
-        """Uncharged simulator reference ``<H_C>``; never a free value inside a sampled comparison."""
+        """Calculate the exact simulator expectation. This call executes a circuit."""
         return float(self.probabilities(theta) @ self.costs)
 
     def sample(self, probabilities: NDArray[np.float64], shots: int,
@@ -291,7 +346,8 @@ class QAOAObjective:
             "mode": "exact_expectation" if self.shots == 0 else "finite_shots",
             "shots_per_circuit": self.shots, "sampling_seed": self.seed,
             "execution_unit": "one PennyLane circuit execution returning computational-basis probabilities",
-            "circuit_resources": self.circuit.resources()})
+            "circuit_resources": self.circuit.resources(),
+            "noise": None if self.noise is None else self.noise.to_dict()})
 
 
 # --------------------------------------------------------------------------- decoding
@@ -440,6 +496,7 @@ class QAOARun:
     ideal_expected_cost: float | None
     circuit: dict[str, Any]
     solver_result: SolverResult
+    exact_probability_expectation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"config": self.config.to_dict(), "circuit": self.circuit,
@@ -448,7 +505,11 @@ class QAOARun:
                 "final_sampling": None if self.decoding is None else self.decoding.to_dict(),
                 "final_sampling_resources": asdict(self.final_resources),
                 "ideal_expected_cost": self.ideal_expected_cost,
-                "ideal_expected_cost_note": "uncharged statevector diagnostic at the returned parameters",
+                "ideal_expected_cost_note": (
+                    "statevector expectation from the final-sampling execution" if self.ideal_expected_cost is not None
+                    else "unavailable"
+                ),
+                "exact_probability_expectation": self.exact_probability_expectation,
                 "solver_result": self.solver_result.to_dict()}
 
 
@@ -474,6 +535,8 @@ def train_qaoa(trainer: QAOAObjective, *, parameters: NDArray[Any] | None = None
     _check_parameter_source(parameters, optimizer, budget, initial_parameters)
     if optimizer is None:
         return trainer.spec.validate_parameters(parameters), None, None
+    if trainer.noise is not None:
+        raise ValueError("noise experiments require fixed parameters")
     run = run_optimizer(trainer.problem(), initial_parameters, config=optimizer, budget=budget)
     if run.result.status != "completed" or run.result.parameters is None:
         return None, run, f"optimizer_failed: {run.result.termination_reason}"
@@ -484,19 +547,25 @@ def sample_and_decode(trainer: QAOAObjective, theta: NDArray[Any], config: QAOAC
                       ) -> tuple[Decoding, ResourceUsage, float]:
     """Fresh final samples at ``theta`` (seeded separately from training), then the selection policy.
 
-    Returns the decoding, the final-sampling resources and the uncharged ideal expected cost.
+    Returns the decoding, resources and exact expectation from the same probability vector.
     """
     probabilities = trainer.probabilities(theta)
     rng = np.random.default_rng(config.seeds()["final_sampling"])
-    indices = trainer.sample(probabilities, config.final_shots, rng)
-    decoding = decode_counts(indices_to_counts(indices, trainer.n), trainer.graph, config.penalty)
-    return decoding, ResourceUsage(circuit_executions=1, shots=config.final_shots), float(probabilities @ trainer.costs)
+    usage = ResourceUsage(circuit_executions=1)
+    try:
+        indices = trainer.sample(probabilities, config.final_shots, rng)
+        usage = ResourceUsage(circuit_executions=1, shots=config.final_shots)
+        decoding = decode_counts(indices_to_counts(indices, trainer.n), trainer.graph, config.penalty)
+        expectation = float(probabilities @ trainer.costs)
+    except Exception as exc:
+        raise ObjectiveFailure(f"{type(exc).__name__}: {exc}", usage) from exc
+    return decoding, usage, expectation
 
 
 def run_qaoa(graph: WeightedGraph, config: QAOAConfig = QAOAConfig(), *,
              parameters: NDArray[Any] | None = None, optimizer: OptimizerConfig | None = None,
              budget: OptimizationBudget | None = None, initial_parameters: NDArray[Any] | None = None,
-             device: Any = None) -> QAOARun:
+             device: Any = None, noise: QAOANoise | None = None) -> QAOARun:
     """Fixed parameters (``parameters``) or Issue #23 optimization, then final sampling + decoding.
 
     Final samples use a fresh generator, so training samples never choose the answer.
@@ -505,15 +574,19 @@ def run_qaoa(graph: WeightedGraph, config: QAOAConfig = QAOAConfig(), *,
         raise TypeError("config must be a QAOAConfig")
     _check_parameter_source(parameters, optimizer, budget, initial_parameters)
     trainer = QAOAObjective(graph, config.penalty, p=config.p, shots=config.optimization_shots,
-                            seed=config.seeds()["optimization_sampling"], device=device)
+                            seed=config.seeds()["optimization_sampling"], device=device, noise=noise)
     circuit = trainer.circuit.to_dict()
+    if noise is not None:
+        circuit["execution"] = _execution_metadata(trainer.n, noise)
     theta, run, failure = train_qaoa(trainer, parameters=parameters, optimizer=optimizer, budget=budget,
                                      initial_parameters=initial_parameters)
     if failure is not None:
         failed = SolverResult(graph.sample_ids, None, "failed", reason=failure)
         return QAOARun(config, None, run, None, ResourceUsage(), None, circuit, failed)
-    decoding, final, ideal = sample_and_decode(trainer, theta, config)
-    return QAOARun(config, theta, run, decoding, final, ideal, circuit, decoding.solver_result(graph.sample_ids))
+    decoding, final, expectation = sample_and_decode(trainer, theta, config)
+    fields = _expectation_fields(expectation, noise)
+    return QAOARun(config, theta, run, decoding, final, fields["ideal_expected_cost"], circuit,
+                   decoding.solver_result(graph.sample_ids), fields["exact_probability_expectation"])
 
 
 @dataclass(frozen=True)
@@ -547,6 +620,7 @@ def run_qaoa_experiment(
     evaluation_space: EvaluationSpace | None = None, evaluation_labels: EvaluationLabels | None = None,
     project_root: str | Path = ".", output_dir: str | Path | None = None, run_id: str | None = None,
     kind: str = "experiment", shared_setup_seconds: float = 0.,
+    noise: QAOANoise | None = None, parameter_source_run_id: str | None = None,
 ) -> RunRecord:
     """Record preprocessing -> similarity graph -> QAOA training -> final sampling as one v1 run.
 
@@ -561,12 +635,19 @@ def run_qaoa_experiment(
     if not isinstance(config, QAOAConfig) or not isinstance(graph_config, GraphConfig):
         raise ValueError("config must be QAOAConfig and graph_config GraphConfig")
     _check_parameter_source(parameters, optimizer, budget, initial_parameters)
+    if noise is not None and parameters is None:
+        raise ValueError("noise experiments require fixed parameters")
+    if parameter_source_run_id is not None and (
+        parameters is None or not isinstance(parameter_source_run_id, str) or not parameter_source_run_id.strip()
+    ):
+        raise ValueError("parameter_source_run_id needs fixed parameters and a nonempty run ID")
     names = parameter_names(config.p)
     fixed = None if parameters is None else ObjectiveSpec("qaoa", names).validate_parameters(parameters)
     initial = None if initial_parameters is None else ObjectiveSpec("qaoa", names).validate_parameters(initial_parameters)
     n = len(validate_representation(features).sample_ids)
     if n > EXACT_MAX_VERTICES:
         raise ValueError(f"QAOA uses one qubit per sample: at most {EXACT_MAX_VERTICES} samples, got {n}")
+    _check_noise(noise, n)
     if scaling not in (None, "zscore", "range"):
         raise ValueError("scaling must be None, zscore, or range")
     if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
@@ -594,12 +675,11 @@ def run_qaoa_experiment(
         "objective": {**objective_configuration(config.penalty), "optimizes_qaoa_objective": True},
         "parameters": {"names": list(names), "mode": "fixed" if fixed is not None else "optimized",
                        "fixed": None if fixed is None else fixed.tolist(),
-                       "initial": None if initial is None else initial.tolist()},
+                       "initial": None if initial is None else initial.tolist(),
+                       "source_run_id": parameter_source_run_id},
         "optimizer": None if optimizer is None else optimizer.to_dict(),
         "budget": None if budget is None else asdict(budget),
-        "execution": {"mode": "simulation", "hardware": False, "noise": None,
-                      "backend": f"pennylane {qml.__version__} default.qubit",
-                      "qubits": n, "final_sampling": "ideal: outcomes drawn from the output distribution, seeded NumPy"},
+        "execution": _execution_metadata(n, noise),
     }
 
     def pipeline(data: FeatureData, tracker: RunTracker) -> SolverResult:
@@ -613,7 +693,7 @@ def run_qaoa_experiment(
             tracker.record_graph(graph)
         with tracker.stage("qaoa_training"):
             trainer = QAOAObjective(graph, config.penalty, p=config.p, shots=config.optimization_shots,
-                                    seed=seeds["optimization_sampling"])
+                                    seed=seeds["optimization_sampling"], noise=noise)
             details: dict[str, Any] = {"circuit": trainer.circuit.to_dict()}
             tracker.outputs["qaoa"] = details
             theta, run, failure = train_qaoa(trainer, parameters=fixed, optimizer=optimizer, budget=budget,
@@ -631,11 +711,10 @@ def run_qaoa_experiment(
                 tracker.record_usage("final", ResourceUsage())
                 return SolverResult(graph.sample_ids, None, "failed", reason=failure)
         with tracker.stage("final_sampling", phase="final"):
-            decoding, final, ideal = sample_and_decode(trainer, theta, config)
+            details["parameters"] = theta.tolist()
+            decoding, final, expectation = sample_and_decode(trainer, theta, config)
             tracker.record_usage("final", final)
-            details.update(parameters=theta.tolist(), final_sampling=decoding.to_dict(),
-                           ideal_expected_cost=ideal,
-                           ideal_expected_cost_note="uncharged statevector diagnostic at the returned parameters")
+            details.update(final_sampling=decoding.to_dict(), **_expectation_fields(expectation, noise))
             return decoding.solver_result(graph.sample_ids)
 
     return runner(pipeline, features, dataset=dataset, configuration=configuration,
