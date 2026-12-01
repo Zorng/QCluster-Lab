@@ -1,0 +1,34 @@
+{
+  "graphs": {
+    "full_rbf_median": {
+      "kind": "full_rbf",
+      "sigma": "median_pairwise_distance",
+      "n_neighbors": null,
+      "symmetrization": null,
+      "on_isolated": "record",
+      "on_disconnected": "record"
+    },
+    "knn_union_median": {
+      "kind": "knn_rbf",
+      "sigma": "median_pairwise_distance",
+      "n_neighbors": 3,
+      "symmetrization": "union",
+      "on_isolated": "record",
+      "on_disconnected": "record"
+    },
+    "knn_mutual_median": {
+      "kind": "knn_rbf",
+      "sigma": "median_pairwise_distance",
+      "n_neighbors": 3,
+      "symmetrization": "mutual",
+      "on_isolated": "record",
+      "on_disconnected": "record"
+    }
+  },
+  "wdbc_demo": {
+    "n_samples": 12,
+    "subset_seed": 42,
+    "scaling": "zscore",
+    "pca_components": 2
+  }
+}

@@ -1,6 +1,6 @@
 # Quantum Assisted Clustering: development
 
-This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; a limited two-feature quantum PCA simulator and a direct K-Means baseline are also available. Graph construction and quantum clustering integration remain subsequent work.
+This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; a limited two-feature quantum PCA simulator, a direct K-Means baseline, and label-free similarity graph construction are also available. Quantum clustering integration remains subsequent work.
 
 ## Set up the repository
 
@@ -104,6 +104,32 @@ from the existing runner, with metric time kept separate. Read
 [docs/clustering_evaluation.md](docs/clustering_evaluation.md) for conventions and
 the explicit handling of degenerate partitions/reference populations. DBI and
 resampling stability remain deferred.
+
+## Similarity graphs
+
+Open [notebooks/06_similarity_graphs.ipynb](notebooks/06_similarity_graphs.ipynb)
+to turn scaled features or PCA scores into a weighted similarity graph for the
+spectral baseline and the QAOA objective. Three reviewed constructions are
+available: a full RBF graph and k-nearest-neighbour RBF graphs symmetrized by
+union or mutual neighbourhood. The kernel width is fixed or set by the label-free
+median-distance rule and is always recorded. Candidate settings are in
+[configs/similarity_graphs.json](configs/similarity_graphs.json). Read
+[docs/similarity_graphs.md](docs/similarity_graphs.md) for the contract,
+diagonal/tie/duplicate rules, and the isolated-vertex and disconnected-graph policy.
+No diagnosis labels enter construction or tuning.
+
+## Spectral clustering baseline
+
+Open [notebooks/07_spectral_clustering.ipynb](notebooks/07_spectral_clustering.ipynb)
+to cluster a similarity graph with the Ng-Jordan-Weiss method: degree-normalized
+affinity, the leading eigenvectors, unit-length rows, then the direct K-Means step.
+It agrees with scikit-learn's spectral clustering on controlled graphs and returns the
+shared `SolverResult` with sample IDs preserved. Isolated vertices and zero embedding
+rows return an explained unlabeled result; disconnected graphs and ambiguous
+eigenspaces are recorded. Settings are in
+[configs/spectral_baseline.json](configs/spectral_baseline.json). Read
+[docs/spectral_baseline.md](docs/spectral_baseline.md) for how it differs from PCA and
+direct K-Means. It is a comparison baseline and does not optimize the QAOA objective.
 
 ## QAOA optimizer adapter checks
 
