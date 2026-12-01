@@ -60,11 +60,11 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Preprocessing | Quantum PCA | **demonstration only** | Two original features, *k* = 1, simulator; not a clustering input (#5, #6). Offered as a separate comparison view, disabled as a preprocessing step |
 | Method | Direct K-Means | supported | `run_kmeans_experiment` (#21) |
 | Method | Spectral clustering on a similarity graph | supported | `run_spectral_experiment` (#13, #14) |
-| Method | QAOA on the graph objective | **implemented, not yet runnable as an experiment** | `run_qaoa` exists (#16) but has no run-record wrapper; see open decision 2 |
+| Method | QAOA on the graph objective (ideal simulation) | supported | `run_qaoa_experiment` (#16, #37); at most 20 samples |
 | Graph | Full RBF, k-NN union, k-NN mutual; σ fixed or median | supported | `GraphConfig` (#13) |
 | Metrics | Silhouette (shared scaled original space), ARI | supported | #22 |
 | Metrics | Davies–Bouldin, resampling stability | **planned** | Deferred in #22 |
-| Execution | Ideal simulation | supported (QAOA once wrapped) | PennyLane `default.qubit` |
+| Execution | Ideal simulation | supported | PennyLane `default.qubit` |
 | Execution | Noise models, ZNE, hardware | **planned** | Not implemented |
 | Mode | Classification | **later, separate mode** | Out of scope for this interface |
 | Export | `record.json`, `record.csv`, `summary.csv`, `input_features.csv` | supported | #11 runner |
@@ -137,17 +137,18 @@ samples"); scaling that drops constant columns is reported, not hidden.
 ```text
 │ Preset                                                                       │
 │  [■ Classical baselines]  K-Means + spectral · 40 samples · seed 42          │
-│  [□ Small QAOA]           planned: QAOA is not runnable as an experiment yet │
+│  [□ Small QAOA]           QAOA p = 1 + K-Means + spectral · 12 samples       │
 │ Subset   size [40]  seed [42]        (label-free random rows)                │
-│ Methods  ☑ K-Means   ☑ Spectral   ☐ QAOA [disabled, planned]                 │
+│ Methods  ☑ K-Means   ☑ Spectral   ☑ QAOA                                     │
 │ Evaluation ☑ Silhouette ☑ ARI (uses diagnoses after clustering only)        │
 │ ▸ Advanced                                                                   │
 │    Graph: kind [k-NN RBF ▾] σ [median ▾] neighbours [10] symmetrize [union]  │
 │    K-Means: init k-means++ · n_init 10 · seed 42 · max_iter 300              │
-│    QAOA (disabled): p [1] λ [1.0] training shots [0] final shots [1024]      │
-│                     optimizer [COBYLA ▾] budget [80 evaluations]             │
-│ ⚠ QAOA needs ≤ 20 samples (one qubit per sample). Current: 40.               │
-│                                              [ Run 2 experiments ]           │
+│    QAOA: p [1] λ [1.0] training shots [0] final shots [1024]                 │
+│          optimizer [COBYLA ▾] budget [80 evaluations] start [0.2, 0.2]       │
+│ ⚠ QAOA needs ≤ 20 samples (one qubit per sample). Current: 40. Reduce the    │
+│   subset or untick QAOA to run.                                              │
+│                                    [ Run 3 experiments ] (disabled: limit)   │
 ```
 
 The button states how many runs (one per method) a submission creates. It is disabled
@@ -193,6 +194,13 @@ A comparison view lists several runs side by side, one column per run, using the
 rows. It never averages runs or adds a combined score. Costs from different methods
 are shown in separate rows with a "not comparable" note.
 
+**QAOA runs** add, from `outputs.qaoa`: the selected assignment's cost, the sampled
+mean cost (an estimate of the expectation, not the answer's cost), the most frequent
+string for contrast, valid shots out of total shots, the answer-selection policy name,
+qubits and two-qubit gates per layer, and training versus final-sampling circuits and
+shots. A completed run with no two-group sample is shown as invalid with reason
+`no_two_group_assignment_sampled`; a failed optimizer shows `optimizer_failed: …`.
+
 **Empty states:** no runs yet ("Run an experiment to see results"); a metric that is
 not configured; an invalid partition (metrics hidden, reason shown); a failed run
 (failure reason, partial timing and resources, no cluster sizes).
@@ -223,9 +231,10 @@ Base path `/api/v1`, JSON over HTTP. Field names follow the Python records
   "options": [
     {"area": "method", "id": "kmeans", "status": "supported"},
     {"area": "method", "id": "spectral", "status": "supported"},
-    {"area": "method", "id": "qaoa", "status": "planned",
-     "reason": "run_qaoa has no run-record wrapper yet",
-     "limits": {"n_samples": {"min": 2, "max": 20}, "p": {"min": 1}}},
+    {"area": "method", "id": "qaoa", "status": "supported",
+     "limits": {"n_samples": {"min": 2, "max": 20}, "p": {"min": 1},
+                "final_shots": {"min": 1}, "optimization_shots": {"min": 0}},
+     "optimizers": ["cobyla", "spsa", "adam"]},
     {"area": "preprocessing", "id": "quantum_pca", "status": "demonstration_only",
      "reason": "two original features, k = 1; not a clustering input"},
     {"area": "dataset", "id": "csv_upload", "status": "planned",
@@ -290,6 +299,20 @@ original response instead of starting new runs.
 }
 ```
 
+A QAOA method entry, accepted only when `subset.n_samples` ≤ 20. Its fields map to
+`QAOAConfig`, `OptimizerConfig`, `OptimizationBudget` and `initial_parameters` of
+`run_qaoa_experiment`. Send `"parameters": [γ₀, β₀, …]` instead of `optimizer`, `budget`
+and `initial_parameters` to run fixed angles:
+
+```json
+{"method": "qaoa",
+ "graph": {"kind": "full_rbf", "sigma": "median_pairwise_distance"},
+ "config": {"p": 1, "penalty": 1.0, "optimization_shots": 0, "final_shots": 1024, "seed": 1234},
+ "optimizer": {"method": "cobyla", "seed": 42},
+ "budget": {"max_objective_evaluations": 80, "max_shots": 0},
+ "initial_parameters": [0.2, 0.2]}
+```
+
 Response `202`:
 
 ```json
@@ -314,7 +337,7 @@ Errors use one shape:
 |---|---|
 | `422` | `invalid_field`, `limit_exceeded`, `reference_column_as_feature`, `unknown_feature` |
 | `409` | `idempotency_conflict` (same key, different body) |
-| `501` | `capability_planned` (for example `method: "qaoa"` today) |
+| `501` | `capability_planned` (for example a CSV upload or a noise model today) |
 | `404` | `dataset_not_found`, `run_not_found` |
 
 Run IDs are reserved at submission, so the IDs shown while queued are the IDs of the
@@ -436,10 +459,10 @@ them as working.
 
 1. **Backend owner and issue.** #26 needs FastAPI endpoints, but no issue covers
    building them. FastAPI is not yet a dependency.
-2. **QAOA as an experiment.** `run_qaoa` (#16) has no `run_qaoa_experiment` wrapper
-   that produces a v1 record with tracker stages, optimizer resources and final
-   sampling resources. Until it exists, QAOA is shown as planned. Its record should
-   also carry the decoding summary (selected cost, expected cost, most frequent string).
+2. **QAOA as an experiment: resolved by #37.** `run_qaoa_experiment` saves QAOA runs
+   as v1 records with timed stages, optimizer (training) and final-sampling resources,
+   and the decoding summary under `outputs.qaoa`. Still open: the default QAOA subset
+   size and settings (decision 6).
 3. **Display projection.** Records store the representation's metadata, not its
    coordinates. Proposal: the backend computes a 2-D PCA of the shared evaluation
    space, labelled "display projection", as a separate field or endpoint. The
