@@ -179,3 +179,16 @@ reuses the v1 run record and its exports, separates supported, planned, and
 demonstration-only options, and lists simulation limits and open decisions. Nothing
 in it is implemented yet; it is for team review before the interface work in Issues
 #25 and #26.
+
+## End-to-end comparison
+
+Open [notebooks/15_end_to_end_comparison.ipynb](notebooks/15_end_to_end_comparison.ipynb)
+after downloading the dataset. It runs direct K-Means, spectral clustering, and QAOA on
+the same label-free 12-sample WDBC subsets, with the same representation and shared
+evaluation space, using the settings in
+[configs/end_to_end_comparison.json](configs/end_to_end_comparison.json). Every attempt
+is saved as a v1 run record under ignored `results/end_to_end_comparison/`, and QAOA's
+selected cost is compared with the exact optimum of its objective. The settings are
+untuned and the quantum runs are ideal simulations on small subsets, so the results are
+descriptive, not evidence of quantum advantage. Read
+[docs/end_to_end_comparison.md](docs/end_to_end_comparison.md) for the design.
