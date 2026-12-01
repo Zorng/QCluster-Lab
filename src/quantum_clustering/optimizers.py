@@ -61,8 +61,7 @@ class OptimizerConfig:
     def to_dict(self) -> dict[str, Any]:
         return {"adapter_version": ADAPTER_VERSION, "method": self.method, "settings": dict(self.settings),
                 "seed": self.seed, "calibration": "disabled", "monitoring": "initial_and_each_spsa_adam_update",
-                "selection": "best_evaluated" if self.method == "cobyla" else "last_monitored_iterate",
-                "production_qaoa_status": "pending_issue_16_integration"}
+                "selection": "best_evaluated" if self.method == "cobyla" else "last_monitored_iterate"}
 
 
 def _bound(value: ResourceUsage) -> None:
