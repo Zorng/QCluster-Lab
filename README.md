@@ -1,6 +1,6 @@
 # Quantum Assisted Clustering: development
 
-This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The implemented data stages load, select, scale, and apply classical PCA to WDBC samples; a limited two-feature quantum PCA simulator, a direct K-Means baseline, and label-free similarity graph construction are also available. Quantum clustering integration remains subsequent work.
+This repository contains the shared implementation for Quantum Assisted Clustering. The separate project reports and literature reviews are maintained in the [reports repository](https://github.com/Zorng/QC-ML_QuantumAssistedClustering). Reusable algorithms belong in `src/quantum_clustering/`, independently of the interface and notebooks. The [end-to-end WDBC comparison](docs/end_to_end_comparison.md) runs direct K-Means, spectral clustering, and simulated QAOA.
 
 ## Set up the repository
 
@@ -56,29 +56,24 @@ Create focused branches from an updated `main` using `<work-area>/<GitHub issue 
 | `configs/`, `results/` | Experiment configurations and ignored generated run artifacts. |
 | `docs/`, `app/` | Technical documentation and future application interface. |
 
-Run artifacts record a run ID, development commit/dirty state, configuration, random seeds, dataset provenance, outputs, resources, timing, and software versions so that both reports can trace their results. The runner supports deterministic fixtures and actual direct K-Means fits; quantum clustering integration and the application remain subsequent work.
+The [pipeline interfaces](docs/pipeline_interfaces.md) define the inputs and
+outputs shared by graph builders, objectives, optimizers, and solvers. Open
+[notebook 10](notebooks/10_pipeline_interfaces.ipynb) for a walkthrough using
+synthetic data.
 
-Proposed shared Python contracts and deterministic handoff fixtures are described in
-[docs/pipeline_interfaces.md](docs/pipeline_interfaces.md). They reuse the existing
-data formats and define graph, objective, optimizer, solver, and versioned run-record
-boundaries for integration. The fixture examples run without the raw dataset or a
-quantum dependency.
-Open `notebooks/04_pipeline_interfaces.ipynb` for a step-by-step view of sample,
-graph, objective, optimizer, solver, and run-record inputs and outputs.
+The experiment runner saves v1 records for fixtures, K-Means, spectral
+clustering, and QAOA. Open [notebook 14](notebooks/14_experiment_runner.ipynb)
+to see the synthetic runner demo and JSON/CSV exports. The
+[run-record guide](docs/run_records.md) explains file contents, timing, resource
+counts, and how failed and invalid attempts are recorded.
 
-For actual record collection and JSON/CSV exports, open
-`notebooks/14_experiment_runner.ipynb` and read [docs/run_records.md](docs/run_records.md).
-Its example configuration is `configs/fixture_experiment.json`; fresh run artifacts
-and summary plots are written under ignored `results/`. The plotting dependency is
-included in the `notebook` extra. All outcomes, including invalid and failed attempts,
-are retained; caching is disabled initially.
 ## Two-feature quantum PCA demonstration
 
-Install the optional simulator dependency in the project environment with `.venv/bin/python -m pip install -e '.[notebook,quantum]'`. Open `notebooks/04_quantum_pca.ipynb` after setup. It uses a classically constructed covariance operator and ideal finite-shot simulation, not density-matrix exponentiation or hardware. It reconstructs an axis from measured tomography and records unresolved cases; it does not establish quantum advantage. See [the design](docs/quantum_pca_design.md) for assumptions, resource accounting, and limitations. A real graph builder and end-to-end clustering integration remain future work.
+Install the optional simulator dependency in the project environment with `.venv/bin/python -m pip install -e '.[notebook,quantum]'`. Open `notebooks/04_quantum_pca.ipynb` after setup. It uses a classically constructed covariance operator and ideal finite-shot simulation, not density-matrix exponentiation or hardware. It reconstructs an axis from measured tomography and records unresolved cases; it does not establish quantum advantage. See [the design](docs/quantum_pca_design.md) for assumptions, resource accounting, and limitations. The end-to-end WDBC comparison uses classical PCA.
 
 ## Compare PCA representations
 
-After installing the notebook and quantum extras, open `notebooks/05_pca_comparison.ipynb`. It runs a small, label-free synthetic comparison and optionally the downloaded WDBC subset using `configs/pca_comparison.json`. Both methods use the same two features, fit population, and scaler; per-seed results, timings, provenance, descriptive summaries, and a static comparison figure are written to ignored `results/pca_comparison/`. The quantum timings are classical simulator timings, not hardware measurements; graph construction and clustering comparisons are not yet implemented.
+After installing the notebook and quantum extras, open `notebooks/05_pca_comparison.ipynb`. It runs a small, label-free synthetic comparison and optionally the downloaded WDBC subset using `configs/pca_comparison.json`. Both methods use the same two features, fit population, and scaler; per-seed results, timings, provenance, descriptive summaries, and a static comparison figure are written to ignored `results/pca_comparison/`. This walkthrough compares PCA representations and records classical simulator timing.
 
 ## Direct K-Means baseline
 
