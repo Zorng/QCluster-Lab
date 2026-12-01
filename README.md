@@ -155,3 +155,16 @@ every assignment of tiny graphs. Exact enumeration (at most 20 vertices) reports
 unconstrained optimum, including single-group answers, separately from the best
 two-group partition. Read [docs/graph_objective.md](docs/graph_objective.md) for the
 bit, spin, and pair conventions. No penalty value is chosen here.
+
+## QAOA circuit and decoding
+
+Open [notebooks/09_qaoa_circuit.ipynb](notebooks/09_qaoa_circuit.ipynb) to see the QAOA
+circuit for the graph objective: Hadamards, then per layer `IsingZZ(2γJ_ij)` cost gates
+and `RX(2β)` mixer gates. The notebook checks the circuit against a direct matrix
+calculation, connects it to the COBYLA, SPSA, and Adam adapters, and turns measured
+bit strings into a clustering. The selected answer is the lowest-cost sampled
+partition with two nonempty groups; if none is sampled, the result is reported as
+invalid. Expected cost, selected cost, and the most frequent string are reported
+separately, and so are training and final-sampling resources. Read
+[docs/qaoa_circuit.md](docs/qaoa_circuit.md) for the conventions and policy. Results
+are ideal simulations, not noise or hardware runs.
