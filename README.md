@@ -144,3 +144,14 @@ after pulling the SciPy dependency change. Read
 [configs/optimizer_checks.json](configs/optimizer_checks.json) before changing
 settings. These are correctness demonstrations; production QAOA integration and
 comparative clustering experiments follow Issue #16.
+
+## Graph objective and Ising mapping
+
+Open [notebooks/08_graph_objective.ipynb](notebooks/08_graph_objective.ipynb) to see
+the clustering cost that QAOA minimizes: the similarity cut (each edge counted once)
+plus a soft group-size penalty. The notebook expands it into a QUBO and a Pauli-Z
+Ising Hamiltonian with the constants retained, and checks that all three agree for
+every assignment of tiny graphs. Exact enumeration (at most 20 vertices) reports the
+unconstrained optimum, including single-group answers, separately from the best
+two-group partition. Read [docs/graph_objective.md](docs/graph_objective.md) for the
+bit, spin, and pair conventions. No penalty value is chosen here.
