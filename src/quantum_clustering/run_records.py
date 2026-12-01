@@ -66,7 +66,7 @@ def code_provenance(project_root: str | Path) -> dict[str, Any]:
 
 def software_versions() -> dict[str, str | None]:
     versions: dict[str, str | None] = {"python": platform.python_version(), "numpy": np.__version__}
-    for package in ("quantum-clustering", "scikit-learn", "scipy", "threadpoolctl", "pandas", "matplotlib"):
+    for package in ("quantum-clustering", "scikit-learn", "scipy", "threadpoolctl", "pandas", "matplotlib", "pennylane"):
         try:
             versions[package] = metadata.version(package)
         except metadata.PackageNotFoundError:

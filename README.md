@@ -137,9 +137,9 @@ Open [notebooks/13_optimizer_checks.ipynb](notebooks/13_optimizer_checks.ipynb) 
 COBYLA, first-order SPSA, and Adam development checks. Adapters use the shared
 objective/result contracts with explicit settings, fresh state, strict work-unit
 budgets, and recorded evaluations/circuits/shots. A small NumPy three-qubit fixture
-verifies Adam's gate-wise parameter-shift gradient for shared angles; no Qiskit or
-PennyLane installation is required for these checks. Reinstall the core package
-after pulling the SciPy dependency change. Read
+verifies Adam's gate-wise parameter-shift gradient for shared angles. The core
+installation includes SciPy and PennyLane's built-in Adam. Reinstall the core
+package after pulling dependency changes. Read
 [docs/optimizer_protocol.md](docs/optimizer_protocol.md) and
 [configs/optimizer_checks.json](configs/optimizer_checks.json) before changing
 settings. These are correctness demonstrations; production QAOA integration and

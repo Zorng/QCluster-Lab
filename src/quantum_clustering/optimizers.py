@@ -9,6 +9,7 @@ from typing import Any, Callable, Sequence
 import warnings
 
 import numpy as np
+import pennylane as qml
 from scipy.optimize import minimize
 
 from .interfaces import (
@@ -17,7 +18,7 @@ from .interfaces import (
 )
 from .run_records import software_versions
 
-ADAPTER_VERSION = 1
+ADAPTER_VERSION = 2
 DEFAULT_SETTINGS = {
     "cobyla": {"rhobeg": .5, "tol": 1e-6, "max_evaluations": 80},
     "spsa": {"a": .1, "c": .1, "A": 5., "alpha": .602, "gamma": .101, "pairs": 1, "max_updates": 30},
@@ -353,9 +354,12 @@ def run_optimizer(
                               "message": str(backend.message), "nfev": int(backend.nfev)}
             termination = "backend_success" if backend.success else "backend_stopped_without_success"
         else:
+            if config.method == "adam":
+                adam = qml.AdamOptimizer(
+                    stepsize=settings["learning_rate"], beta1=settings["beta1"],
+                    beta2=settings["beta2"], eps=settings["epsilon"],
+                )
             loss = ledger.evaluate(request(theta), "monitoring")
-            first_moment = np.zeros(len(theta))
-            second_moment = np.zeros(len(theta))
             for t in range(1, settings["max_updates"] + 1):
                 if config.method == "spsa":
                     pairs = settings["pairs"]
@@ -379,12 +383,10 @@ def run_optimizer(
                     gradient_plans.append({"update": t, **plan.metadata, "weights": plan.weights.tolist(),
                                            "resource_bound": asdict(plan.bound)})
                     gradient = ledger.gradient(plan)
-                    first_moment = settings["beta1"] * first_moment + (1 - settings["beta1"]) * gradient
-                    second_moment = settings["beta2"] * second_moment + (1 - settings["beta2"]) * gradient**2
-                    corrected_first = first_moment / (1 - settings["beta1"]**t)
-                    corrected_second = second_moment / (1 - settings["beta2"]**t)
-                    candidate = problem.spec.validate_parameters(theta - settings["learning_rate"] * corrected_first /
-                                                                 (np.sqrt(corrected_second) + settings["epsilon"]))
+                    # The gradient is already accounted for. Apply it without evaluating the objective again.
+                    trainable = qml.numpy.array(theta, requires_grad=True)
+                    (updated,) = adam.apply_grad((gradient,), (trainable,))
+                    candidate = problem.spec.validate_parameters(updated)
                 # Only replace the returned iterate after its matching cost is known.
                 candidate_loss = ledger.evaluate(request(candidate), "monitoring")
                 theta, loss = candidate, candidate_loss

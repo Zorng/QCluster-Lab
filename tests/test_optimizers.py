@@ -39,12 +39,17 @@ class OptimizerTests(unittest.TestCase):
                 json.dumps(run.to_dict(), allow_nan=False)
         np.testing.assert_array_equal(initial, [1.5, -1.])
 
-    def test_exact_one_step_adam_update_and_complete_accounting(self):
+    def test_one_step_pennylane_adam_and_complete_accounting(self):
         initial = np.array([1., -2.])
+        # A visible epsilon distinguishes PennyLane's update from the previous NumPy formula.
+        epsilon = .01
         run = run_optimizer(quadratic_problem(), initial,
-                            config=OptimizerConfig("adam", {"max_updates": 1}), budget=OptimizationBudget(6, 0))
-        expected = initial - .05 * (2 * initial) / (np.abs(2 * initial) + 1e-8)
-        np.testing.assert_allclose(run.result.parameters, expected, atol=1e-10)
+                            config=OptimizerConfig("adam", {"max_updates": 1, "epsilon": epsilon}),
+                            budget=OptimizationBudget(6, 0))
+        gradient = 2 * initial
+        expected = initial - .05 * gradient / (np.abs(gradient) + epsilon / np.sqrt(1 - .999))
+        np.testing.assert_allclose(run.result.parameters, expected, rtol=0, atol=1e-10)
+        self.assertIsNotNone(run.metadata["versions"]["pennylane"])
         self.assertEqual(run.result.resources, ResourceUsage(6, 0, 0, 1))
         self.assertEqual(run.metadata["usage_by_purpose"]["monitoring"]["objective_evaluations"], 2)
         self.assertEqual(run.metadata["usage_by_purpose"]["gradient"]["objective_evaluations"], 4)
