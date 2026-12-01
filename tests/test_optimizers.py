@@ -168,6 +168,11 @@ class OptimizerTests(unittest.TestCase):
         for field, value in asdict(run.result.resources).items():
             self.assertEqual(sum(entry["resources"][field] for entry in run.trace), value)
             self.assertEqual(sum(usage[field] for usage in run.metadata["usage_by_purpose"].values()), value)
+        times = run.to_dict()["trace_elapsed_seconds"]
+        self.assertEqual(len(times), len(run.trace))
+        self.assertEqual(times, sorted(times))
+        self.assertGreaterEqual(times[0], 0)
+        self.assertLessEqual(times[-1], run.metadata["elapsed_seconds"])
 
     def test_partial_failed_gradient_retains_consumed_work_without_completed_gradient(self):
         fixture = SharedAngleQAOAFixture(shots=16)
