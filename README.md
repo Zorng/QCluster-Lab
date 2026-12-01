@@ -170,3 +170,16 @@ separately, and so are training and final-sampling resources. Read
 are ideal simulations, not noise or hardware runs. `run_qaoa_experiment` saves a QAOA
 run as the same v1 run record as the K-Means and spectral baselines, with training and
 final-sampling resources and the decoding summary.
+
+## End-to-end comparison
+
+Open [notebooks/15_end_to_end_comparison.ipynb](notebooks/15_end_to_end_comparison.ipynb)
+after downloading the dataset. It runs direct K-Means, spectral clustering, and QAOA on
+the same label-free 12-sample WDBC subsets, with the same representation and shared
+evaluation space, using the settings in
+[configs/end_to_end_comparison.json](configs/end_to_end_comparison.json). Every attempt
+is saved as a v1 run record under ignored `results/end_to_end_comparison/`, and QAOA's
+selected cost is compared with the exact optimum of its objective. The settings are
+untuned and the quantum runs are ideal simulations on small subsets, so the results are
+descriptive, not evidence of quantum advantage. Read
+[docs/end_to_end_comparison.md](docs/end_to_end_comparison.md) for the design.
