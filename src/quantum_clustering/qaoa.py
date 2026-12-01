@@ -32,20 +32,28 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from numbers import Integral
-from typing import Any, Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import numpy as np
 import pennylane as qml
 from numpy.typing import NDArray
 
+from .data import EvaluationLabels, FeatureData
+from .experiments import RunTracker, run_experiment
+from .graphs import GraphConfig, build_similarity_graph
 from .interfaces import (
-    ObjectiveEvaluation, ObjectiveSpec, OptimizationBudget, ResourceUsage, SolverResult, WeightedGraph,
+    ObjectiveEvaluation, ObjectiveSpec, OptimizationBudget, ResourceUsage, RunRecord, SolverResult,
+    WeightedGraph, _json_copy, validate_representation,
 )
 from .objective import (
     EXACT_MAX_VERTICES, TIE_TOLERANCE, IsingHamiltonian, is_valid_partition, objective_configuration,
     original_cost, to_ising,
 )
 from .optimizers import OptimizationProblem, OptimizerConfig, OptimizerRun, pauli_rotation_gradient, run_optimizer
+
+if TYPE_CHECKING:
+    from .evaluation import EvaluationSpace
 
 QAOA_VERSION = 1
 SELECTION_POLICY = "lowest_cost_two_group_sampled_partition"
@@ -444,6 +452,47 @@ class QAOARun:
                 "solver_result": self.solver_result.to_dict()}
 
 
+def _check_parameter_source(parameters: Any, optimizer: Any, budget: Any, initial_parameters: Any) -> None:
+    if (parameters is None) == (optimizer is None):
+        raise ValueError("give exactly one of fixed parameters or an optimizer configuration")
+    if optimizer is not None:
+        if not isinstance(optimizer, OptimizerConfig):
+            raise TypeError("optimizer must be an OptimizerConfig")
+        if not isinstance(budget, OptimizationBudget) or initial_parameters is None:
+            raise ValueError("optimization needs an OptimizationBudget and initial parameters")
+
+
+def train_qaoa(trainer: QAOAObjective, *, parameters: NDArray[Any] | None = None,
+               optimizer: OptimizerConfig | None = None, budget: OptimizationBudget | None = None,
+               initial_parameters: NDArray[Any] | None = None,
+               ) -> tuple[NDArray[np.float64] | None, OptimizerRun | None, str | None]:
+    """Fixed parameters, or one Issue #23 optimizer run. Returns ``(theta, run, failure_reason)``.
+
+    An optimizer that ends with ``status="failed"`` gives no parameters to sample from:
+    its last iterate is kept in the run for inspection, not used as an answer.
+    """
+    _check_parameter_source(parameters, optimizer, budget, initial_parameters)
+    if optimizer is None:
+        return trainer.spec.validate_parameters(parameters), None, None
+    run = run_optimizer(trainer.problem(), initial_parameters, config=optimizer, budget=budget)
+    if run.result.status != "completed" or run.result.parameters is None:
+        return None, run, f"optimizer_failed: {run.result.termination_reason}"
+    return np.array(run.result.parameters, dtype=np.float64), run, None
+
+
+def sample_and_decode(trainer: QAOAObjective, theta: NDArray[Any], config: QAOAConfig,
+                      ) -> tuple[Decoding, ResourceUsage, float]:
+    """Fresh final samples at ``theta`` (seeded separately from training), then the selection policy.
+
+    Returns the decoding, the final-sampling resources and the uncharged ideal expected cost.
+    """
+    probabilities = trainer.probabilities(theta)
+    rng = np.random.default_rng(config.seeds()["final_sampling"])
+    indices = trainer.sample(probabilities, config.final_shots, rng)
+    decoding = decode_counts(indices_to_counts(indices, trainer.n), trainer.graph, config.penalty)
+    return decoding, ResourceUsage(circuit_executions=1, shots=config.final_shots), float(probabilities @ trainer.costs)
+
+
 def run_qaoa(graph: WeightedGraph, config: QAOAConfig = QAOAConfig(), *,
              parameters: NDArray[Any] | None = None, optimizer: OptimizerConfig | None = None,
              budget: OptimizationBudget | None = None, initial_parameters: NDArray[Any] | None = None,
@@ -454,30 +503,16 @@ def run_qaoa(graph: WeightedGraph, config: QAOAConfig = QAOAConfig(), *,
     """
     if not isinstance(config, QAOAConfig):
         raise TypeError("config must be a QAOAConfig")
-    if (parameters is None) == (optimizer is None):
-        raise ValueError("give exactly one of fixed parameters or an optimizer configuration")
-    seeds = config.seeds()
+    _check_parameter_source(parameters, optimizer, budget, initial_parameters)
     trainer = QAOAObjective(graph, config.penalty, p=config.p, shots=config.optimization_shots,
-                            seed=seeds["optimization_sampling"], device=device)
+                            seed=config.seeds()["optimization_sampling"], device=device)
     circuit = trainer.circuit.to_dict()
-    run = None
-    if optimizer is not None:
-        if budget is None or initial_parameters is None:
-            raise ValueError("optimization needs a budget and initial parameters")
-        run = run_optimizer(trainer.problem(), initial_parameters, config=optimizer, budget=budget)
-        theta = run.result.parameters
-        if theta is None:
-            failed = SolverResult(graph.sample_ids, None, "failed", reason=f"optimizer: {run.result.termination_reason}")
-            return QAOARun(config, None, run, None, ResourceUsage(), None, circuit, failed)
-    else:
-        theta = trainer.spec.validate_parameters(parameters)
-    theta = np.array(theta, dtype=np.float64)
-    probabilities = trainer.probabilities(theta)
-    rng = np.random.default_rng(seeds["final_sampling"])
-    indices = trainer.sample(probabilities, config.final_shots, rng)
-    decoding = decode_counts(indices_to_counts(indices, trainer.n), graph, config.penalty)
-    final = ResourceUsage(circuit_executions=1, shots=config.final_shots)
-    ideal = float(probabilities @ trainer.costs)
+    theta, run, failure = train_qaoa(trainer, parameters=parameters, optimizer=optimizer, budget=budget,
+                                     initial_parameters=initial_parameters)
+    if failure is not None:
+        failed = SolverResult(graph.sample_ids, None, "failed", reason=failure)
+        return QAOARun(config, None, run, None, ResourceUsage(), None, circuit, failed)
+    decoding, final, ideal = sample_and_decode(trainer, theta, config)
     return QAOARun(config, theta, run, decoding, final, ideal, circuit, decoding.solver_result(graph.sample_ids))
 
 
@@ -499,3 +534,123 @@ class QAOASolver:
 
     def __call__(self, graph: WeightedGraph) -> SolverResult:
         return self.run(graph).solver_result
+
+
+# --------------------------------------------------------------------------- run records
+
+def run_qaoa_experiment(
+    features: FeatureData, *, dataset: dict[str, Any], config: QAOAConfig = QAOAConfig(),
+    graph_config: GraphConfig | None = None, parameters: NDArray[Any] | None = None,
+    optimizer: OptimizerConfig | None = None, budget: OptimizationBudget | None = None,
+    initial_parameters: NDArray[Any] | None = None, scaling: str | None = None,
+    pca_components: int | None = None, representation_metadata: dict[str, Any] | None = None,
+    evaluation_space: EvaluationSpace | None = None, evaluation_labels: EvaluationLabels | None = None,
+    project_root: str | Path = ".", output_dir: str | Path | None = None, run_id: str | None = None,
+    kind: str = "experiment", shared_setup_seconds: float = 0.,
+) -> RunRecord:
+    """Record preprocessing -> similarity graph -> QAOA training -> final sampling as one v1 run.
+
+    Mirrors ``run_spectral_experiment``. Stages: ``preprocessing``, ``graph``,
+    ``qaoa_training`` (training resources: the optimizer's complete totals, or zero for
+    fixed parameters) and ``final_sampling`` (final resources: one circuit and its shots).
+    The selected partition, its cost, the sampled mean cost and the most frequent string
+    are saved under ``outputs.qaoa``. Inputs outside the simulator limit are rejected
+    before execution. Evaluation labels never reach the pipeline.
+    """
+    from .pca import fit_pca
+    from .preprocessing import fit_scaler
+
+    graph_config = GraphConfig() if graph_config is None else graph_config
+    if not isinstance(config, QAOAConfig) or not isinstance(graph_config, GraphConfig):
+        raise ValueError("config must be QAOAConfig and graph_config GraphConfig")
+    _check_parameter_source(parameters, optimizer, budget, initial_parameters)
+    names = parameter_names(config.p)
+    fixed = None if parameters is None else ObjectiveSpec("qaoa", names).validate_parameters(parameters)
+    initial = None if initial_parameters is None else ObjectiveSpec("qaoa", names).validate_parameters(initial_parameters)
+    n = len(validate_representation(features).sample_ids)
+    if n > EXACT_MAX_VERTICES:
+        raise ValueError(f"QAOA uses one qubit per sample: at most {EXACT_MAX_VERTICES} samples, got {n}")
+    if scaling not in (None, "zscore", "range"):
+        raise ValueError("scaling must be None, zscore, or range")
+    if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
+        raise ValueError("pca_components must be a positive integer or None")
+    runner = run_experiment
+    evaluation_options = {}
+    if evaluation_space is not None:
+        from .evaluation import run_evaluated_experiment
+
+        runner = run_evaluated_experiment
+        evaluation_options = {"evaluation_space": evaluation_space, "evaluation_labels": evaluation_labels}
+    elif evaluation_labels is not None:
+        raise ValueError("evaluation_labels require a shared evaluation_space")
+    metadata = None if representation_metadata is None else _json_copy(representation_metadata)
+    seeds = config.seeds()
+    configuration = {
+        "method": "qaoa_similarity_cut",
+        "solver": {"name": "qaoa", "n_clusters": 2, "selection_policy": SELECTION_POLICY},
+        "qaoa": config.to_dict(),
+        "representation": {"scaling": scaling, "pca_components": pca_components,
+                           "fit_population": ("selected_unlabeled_rows" if scaling is not None or pca_components is not None
+                                              else "no_new_fit"),
+                           "input_metadata": metadata},
+        "graph": graph_config.to_dict(),
+        "objective": {**objective_configuration(config.penalty), "optimizes_qaoa_objective": True},
+        "parameters": {"names": list(names), "mode": "fixed" if fixed is not None else "optimized",
+                       "fixed": None if fixed is None else fixed.tolist(),
+                       "initial": None if initial is None else initial.tolist()},
+        "optimizer": None if optimizer is None else optimizer.to_dict(),
+        "budget": None if budget is None else asdict(budget),
+        "execution": {"mode": "simulation", "hardware": False, "noise": None,
+                      "backend": f"pennylane {qml.__version__} default.qubit",
+                      "qubits": n, "final_sampling": "ideal: outcomes drawn from the output distribution, seeded NumPy"},
+    }
+
+    def pipeline(data: FeatureData, tracker: RunTracker) -> SolverResult:
+        with tracker.stage("preprocessing"):
+            representation = validate_representation(data)
+            fit = {"input_metadata": metadata, "scaler": None, "pca": None}
+            if scaling is not None:
+                scaler = fit_scaler(representation, scaling)
+                representation = scaler.transform(representation)
+                fit["scaler"] = scaler.to_dict()
+            if pca_components is not None:
+                pca = fit_pca(representation, pca_components)
+                representation = pca.transform(representation)
+                fit["pca"] = pca.to_dict()
+            tracker.record_representation(representation, fit=fit)
+        with tracker.stage("graph"):
+            graph = build_similarity_graph(representation, graph_config, representation_metadata=fit)
+            tracker.record_graph(graph)
+        with tracker.stage("qaoa_training"):
+            trainer = QAOAObjective(graph, config.penalty, p=config.p, shots=config.optimization_shots,
+                                    seed=seeds["optimization_sampling"])
+            details: dict[str, Any] = {"circuit": trainer.circuit.to_dict()}
+            tracker.outputs["qaoa"] = details
+            theta, run, failure = train_qaoa(trainer, parameters=fixed, optimizer=optimizer, budget=budget,
+                                             initial_parameters=initial)
+            if run is None:
+                tracker.record_usage("training", ResourceUsage())
+            else:
+                details["optimizer_run"] = run.to_dict()
+                if run.accounting_complete:
+                    tracker.record_optimizer(run.result)
+                else:
+                    tracker.record_partial_usage("training", dict.fromkeys(asdict(ResourceUsage())), reason=(
+                        "optimizer accounting incomplete; outputs.qaoa.optimizer_run holds the known lower bound"))
+            if failure is not None:
+                tracker.record_usage("final", ResourceUsage())
+                return SolverResult(graph.sample_ids, None, "failed", reason=failure)
+        with tracker.stage("final_sampling", phase="final"):
+            decoding, final, ideal = sample_and_decode(trainer, theta, config)
+            tracker.record_usage("final", final)
+            details.update(parameters=theta.tolist(), final_sampling=decoding.to_dict(),
+                           ideal_expected_cost=ideal,
+                           ideal_expected_cost_note="uncharged statevector diagnostic at the returned parameters")
+            return decoding.solver_result(graph.sample_ids)
+
+    return runner(pipeline, features, dataset=dataset, configuration=configuration,
+                  seeds={"qaoa_root": config.seed, "optimization_sampling": seeds["optimization_sampling"],
+                         "final_sampling": seeds["final_sampling"],
+                         "optimizer": None if optimizer is None else optimizer.seed},
+                  kind=kind, project_root=project_root, output_dir=output_dir, run_id=run_id,
+                  shared_setup_seconds=shared_setup_seconds, **evaluation_options)

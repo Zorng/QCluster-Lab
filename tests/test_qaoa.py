@@ -1,20 +1,29 @@
 import json
+import tempfile
 import unittest
 from functools import reduce
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pennylane as qml
 from scipy.linalg import expm
 
-from quantum_clustering.interfaces import OptimizationBudget, ResourceUsage, WeightedGraph
+from quantum_clustering.data import EvaluationLabels, FeatureData
+from quantum_clustering.evaluation import prepare_evaluation_space
+from quantum_clustering.graphs import GraphConfig
+from quantum_clustering.interfaces import OptimizationBudget, OptimizerResult, ResourceUsage, WeightedGraph
 from quantum_clustering.objective import (
     IsingHamiltonian, enumerate_assignments, exact_solve, original_cost, to_ising,
 )
-from quantum_clustering.optimizers import OptimizerConfig, run_optimizer
+from quantum_clustering.optimizers import OptimizerConfig, OptimizerRun, run_optimizer
 from quantum_clustering.qaoa import (
     QAOAConfig, QAOAObjective, QAOASolver, build_circuit, canonical_partition, circuit_probabilities,
-    decode_counts, indices_to_counts, parameter_names, run_qaoa,
+    decode_counts, indices_to_counts, parameter_names, run_qaoa, run_qaoa_experiment, sample_and_decode,
 )
+from quantum_clustering.run_records import load_run, validate_run_record
+
+ROOT = Path(__file__).resolve().parents[1]
 
 I2, X, Z = np.eye(2), np.array([[0, 1], [1, 0]]), np.diag([1.0, -1.0])
 
@@ -271,6 +280,14 @@ class RunTests(unittest.TestCase):
         seeds = QAOAConfig(seed=7).seeds()
         self.assertNotEqual(seeds["optimization_sampling"], seeds["final_sampling"])
 
+    def test_final_samples_do_not_depend_on_training_draws(self):
+        config = QAOAConfig(p=1, final_shots=200, seed=7)
+        trainer = QAOAObjective(TWO_PAIRS, 1.0, shots=50, seed=config.seeds()["optimization_sampling"])
+        theta = np.array([0.4, 0.3])
+        first = sample_and_decode(trainer, theta, config)[0]
+        trainer(theta)                                   # a training draw in between
+        self.assertEqual(sample_and_decode(trainer, theta, config)[0], first)
+
     def test_solver_protocol(self):
         solver = QAOASolver(QAOAConfig(p=1, final_shots=200), parameters=(0.4, 0.3))
         result = solver(TWO_PAIRS)
@@ -289,6 +306,107 @@ class RunTests(unittest.TestCase):
         for kwargs in ({"p": 0}, {"final_shots": 0}, {"optimization_shots": -1}, {"penalty": -1}, {"seed": -1}):
             with self.assertRaises(ValueError):
                 QAOAConfig(**kwargs)
+
+
+def two_group_points(n_per_group=3, seed=0):
+    rng = np.random.default_rng(seed)
+    x = np.vstack([rng.normal(0, 0.2, (n_per_group, 2)), rng.normal(3, 0.2, (n_per_group, 2))])
+    return FeatureData(tuple(f"p{i}" for i in range(len(x))), ("x", "y"), x)
+
+
+class ExperimentRecordTests(unittest.TestCase):
+    """run_qaoa_experiment writes one v1 run record per attempt."""
+
+    def run_record(self, temporary, **kwargs):
+        options = dict(dataset={"id": "two-groups-fixture"}, kind="fixture", project_root=ROOT,
+                       output_dir=temporary, config=QAOAConfig(p=1, penalty=1.0, final_shots=300, seed=4),
+                       graph_config=GraphConfig("full_rbf"))
+        options.update(kwargs)
+        return run_qaoa_experiment(two_group_points(), **options)
+
+    def test_optimized_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            record = self.run_record(temporary, optimizer=OptimizerConfig("cobyla"),
+                                     budget=OptimizationBudget(40, 0), initial_parameters=np.array([0.2, 0.2]))
+            validate_run_record(record)
+            self.assertEqual(load_run(Path(temporary) / record["run_id"] / "record.json"), record)
+        self.assertEqual(record["status"], "completed", record["failure_reason"])
+        self.assertTrue(record["validity"]["valid"])
+        config = record["configuration"]
+        self.assertEqual(config["method"], "qaoa_similarity_cut")
+        self.assertTrue(config["objective"]["optimizes_qaoa_objective"])
+        self.assertFalse(config["execution"]["hardware"])
+        self.assertEqual(config["execution"]["qubits"], 6)
+        self.assertEqual(config["budget"], {"max_objective_evaluations": 40, "max_shots": 0})
+        self.assertEqual(set(record["timing"]["components_seconds"]),
+                         {"preprocessing", "graph", "qaoa_training", "final_sampling"})
+        optimizer = record["outputs"]["optimizer"]["resources"]
+        self.assertEqual(record["resources"]["training"], optimizer)
+        self.assertEqual(record["resources"]["final"],
+                         {"objective_evaluations": 0, "circuit_executions": 1, "shots": 300, "gradient_evaluations": 0})
+        self.assertEqual(record["resources"]["total"]["circuit_executions"], optimizer["circuit_executions"] + 1)
+        qaoa = record["outputs"]["qaoa"]
+        selected = qaoa["final_sampling"]["selected"]
+        self.assertEqual(record["outputs"]["solver"]["objective_value"], selected["cost"])
+        self.assertEqual("".join(map(str, record["outputs"]["solver"]["labels"])), selected["bitstring"])
+        self.assertEqual(qaoa["final_sampling"]["shots"], 300)
+        self.assertEqual(set(record["seeds"]), {"qaoa_root", "optimization_sampling", "final_sampling", "optimizer"})
+
+    def test_fixed_parameters_record_and_reproducibility(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            a = self.run_record(temporary, parameters=np.array([0.4, 0.3]))
+            b = self.run_record(temporary, parameters=np.array([0.4, 0.3]))
+        self.assertNotEqual(a["run_id"], b["run_id"])
+        self.assertEqual(a["outputs"]["qaoa"]["final_sampling"], b["outputs"]["qaoa"]["final_sampling"])
+        self.assertEqual(a["outputs"]["solver"], b["outputs"]["solver"])
+        self.assertEqual(a["configuration"]["parameters"]["mode"], "fixed")
+        self.assertEqual(a["resources"]["training"],
+                         {"objective_evaluations": 0, "circuit_executions": 0, "shots": 0, "gradient_evaluations": 0})
+        self.assertIsNone(a["configuration"]["optimizer"])
+
+    def test_optimizer_failure_gives_failed_record_without_sampling(self):
+        failed = OptimizerResult(parameter_names(1), np.array([0.1, 0.1]), None, "failed", "RuntimeError: boom",
+                                 ResourceUsage(objective_evaluations=3, circuit_executions=3))
+        stub = OptimizerRun(failed, {}, (), True)
+        with mock.patch("quantum_clustering.qaoa.run_optimizer", return_value=stub), \
+                tempfile.TemporaryDirectory() as temporary:
+            record = self.run_record(temporary, optimizer=OptimizerConfig("cobyla"),
+                                     budget=OptimizationBudget(40, 0), initial_parameters=np.array([0.2, 0.2]))
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["failure_reason"], "optimizer_failed: RuntimeError: boom")
+        self.assertEqual(record["resources"]["training"]["objective_evaluations"], 3)
+        self.assertEqual(record["resources"]["final"]["shots"], 0)
+        self.assertNotIn("final_sampling", record["outputs"]["qaoa"])
+        self.assertNotIn("final_sampling", record["timing"]["components_seconds"])
+
+    def test_rejected_before_execution(self):
+        many = FeatureData(tuple(f"p{i}" for i in range(21)), ("x",), np.arange(21.0)[:, None])
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "one qubit per sample"):
+                run_qaoa_experiment(many, dataset={"id": "big"}, parameters=np.zeros(2),
+                                    project_root=ROOT, output_dir=temporary)
+            for kwargs in ({}, {"parameters": np.zeros(2), "optimizer": OptimizerConfig("cobyla")},
+                           {"optimizer": OptimizerConfig("cobyla"), "initial_parameters": np.zeros(2)},
+                           {"parameters": np.zeros(3)}):
+                with self.assertRaises(ValueError):
+                    self.run_record(temporary, **kwargs)
+            self.assertEqual(list(Path(temporary).iterdir()), [])
+
+    def test_labels_need_an_evaluation_space(self):
+        labels = EvaluationLabels(two_group_points().sample_ids, ("B", "B", "B", "M", "M", "M"))
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaises(ValueError):
+            self.run_record(temporary, parameters=np.zeros(2), evaluation_labels=labels)
+
+    def test_evaluated_record_scores_after_clustering(self):
+        points = two_group_points()
+        labels = EvaluationLabels(points.sample_ids, ("B", "B", "B", "M", "M", "M"))
+        with tempfile.TemporaryDirectory() as temporary:
+            record = self.run_record(temporary, optimizer=OptimizerConfig("cobyla"),
+                                     budget=OptimizationBudget(40, 0), initial_parameters=np.array([0.2, 0.2]),
+                                     evaluation_space=prepare_evaluation_space(points), evaluation_labels=labels)
+        self.assertTrue(record["validity"]["valid"])
+        self.assertIsNotNone(record["metrics"]["silhouette"]["value"])
+        self.assertIsNotNone(record["metrics"]["ari"]["value"])
 
 
 if __name__ == "__main__":

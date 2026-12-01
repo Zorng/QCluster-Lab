@@ -113,6 +113,41 @@ the `SolverResult`. `to_dict()` is strict JSON for run records. If the optimizer
 no parameters, the solver result is `failed` with the optimizer's reason.
 `QAOASolver(...)` wraps this as an Issue #10 `Solver` (`graph → SolverResult`).
 
+## Run records
+
+`run_qaoa_experiment(features, dataset=…, config=QAOAConfig(…), graph_config=…, …)` runs the
+whole QAOA path through Issue #11's runner and saves one v1 run record, like
+`run_kmeans_experiment` and `run_spectral_experiment`. It takes either fixed `parameters` or
+an `optimizer`, `budget` and `initial_parameters`, plus optional `scaling`, `pca_components`,
+and `evaluation_space` / `evaluation_labels` for Silhouette and ARI after clustering.
+
+| Stage (timed separately) | Resource phase | What it records |
+|---|---|---|
+| `preprocessing` | training | Optional scaling/PCA fitted on the selected unlabeled rows |
+| `graph` | training | The similarity graph and its diagnostics |
+| `qaoa_training` | training | The optimizer's complete totals (`record_optimizer`), or measured zero for fixed parameters |
+| `final_sampling` | final | One circuit and `final_shots` shots |
+
+The record keeps:
+
+- `configuration`: method `qaoa_similarity_cut`, the `QAOAConfig` with derived seeds, the
+  graph settings, the objective configuration, the parameter mode (fixed or optimized, with
+  the vectors), the optimizer settings, the budget (enforced by the runner) and the execution
+  mode (`simulation`, `hardware: false`, backend, qubits);
+- `seeds`: the root seed, the training and final sampling seeds, and the optimizer seed;
+- `outputs.qaoa`: the circuit description and resources, the full optimizer run, the returned
+  parameters, the decoding (selected partition, ties, most frequent string, sampled mean cost,
+  shot counts) and the uncharged ideal expected cost;
+- `outputs.solver`: the shared `SolverResult`, whose `objective_value` is the selected
+  assignment's cost.
+
+Inputs that cannot run are rejected **before** execution, with nothing saved: more than 20
+samples (one qubit each), a wrong parameter source or length, or labels without an
+evaluation space. Failures during execution are saved as failed records. An optimizer that
+ends with `status="failed"` makes the run `failed` with reason `optimizer_failed: …`: no final
+sampling happens, and its last iterate is kept in `outputs.qaoa.optimizer_run`, not used as an
+answer. A run where no two-group string is sampled is `completed` but invalid.
+
 ## What the checks cover
 
 | Check | Test |
@@ -127,10 +162,14 @@ no parameters, the solver result is `failed` with the optimizer's reason.
 | COBYLA, SPSA and Adam reduce the expected cost, with exact resource counts | `test_optimizers_reduce_expected_cost_and_account` |
 | Seeded, unbiased shot estimates | `test_shot_estimates_are_seeded_and_unbiased` |
 | Selection, label-swap merging, ties, invalid results, malformed counts | `DecodingTests` |
-| Reproducible runs, separate seeds, optimized run reaches the exact optimum on a fixture | `RunTests` |
+| Reproducible runs, separate seeds, final samples independent of training draws, optimized run reaches the exact optimum on a fixture | `RunTests` |
+| Saved v1 records: stages, training/final resources, seeds, selected cost, fixed vs optimized, failed optimizer, rejection before execution, evaluation after clustering | `ExperimentRecordTests` |
 
 I checked that the tests catch deliberate bugs: a flipped cost sign, a mixer angle of
-`β` instead of `2β`, reversed bit order, and a reversed tie rule each make tests fail.
+`β` instead of `2β`, reversed bit order, and a reversed tie rule each make tests fail. For
+the run records: final usage charged to training, optimizer totals not recorded, sampling
+after a failed optimizer, a missing qubit limit, and final sampling reusing the training
+generator each make tests fail.
 
 ## Limitations
 
