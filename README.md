@@ -117,3 +117,17 @@ median-distance rule and is always recorded. Candidate settings are in
 [docs/similarity_graphs.md](docs/similarity_graphs.md) for the contract,
 diagonal/tie/duplicate rules, and the isolated-vertex and disconnected-graph policy.
 No diagnosis labels enter construction or tuning.
+
+## QAOA optimizer adapter checks
+
+Open [notebooks/13_optimizer_checks.ipynb](notebooks/13_optimizer_checks.ipynb) for
+COBYLA, first-order SPSA, and Adam development checks. Adapters use the shared
+objective/result contracts with explicit settings, fresh state, strict work-unit
+budgets, and recorded evaluations/circuits/shots. A small NumPy three-qubit fixture
+verifies Adam's gate-wise parameter-shift gradient for shared angles; no Qiskit or
+PennyLane installation is required for these checks. Reinstall the core package
+after pulling the SciPy dependency change. Read
+[docs/optimizer_protocol.md](docs/optimizer_protocol.md) and
+[configs/optimizer_checks.json](configs/optimizer_checks.json) before changing
+settings. These are correctness demonstrations; production QAOA integration and
+comparative clustering experiments follow Issue #16.

@@ -1,0 +1,12 @@
+{
+  "configuration_version": 1,
+  "kind": "fixture",
+  "methods": [
+    {"method": "cobyla", "seed": 42, "settings": {"rhobeg": 0.5, "tol": 0.000001, "max_evaluations": 80}},
+    {"method": "spsa", "seed": 42, "settings": {"a": 0.1, "c": 0.1, "A": 5.0, "alpha": 0.602, "gamma": 0.101, "pairs": 1, "max_updates": 30}},
+    {"method": "adam", "seed": 42, "settings": {"learning_rate": 0.05, "beta1": 0.9, "beta2": 0.999, "epsilon": 0.00000001, "max_updates": 30}}
+  ],
+  "quadratic": {"initial_parameters": [1.5, -1.0], "max_objective_evaluations": 200, "max_shots": 0, "gradient": "central_difference", "finite_difference_step": 0.0001},
+  "shared_qaoa_fixture": {"initial_parameters": [0.3, 0.2], "shots_per_circuit": 256, "sampling_seed": 314, "max_objective_evaluations": 80, "max_shots": 20480, "gradient": "gatewise_pauli_parameter_shift"},
+  "status": "development checks; production settings provisional until issue 16 integration"
+}
