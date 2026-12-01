@@ -57,6 +57,17 @@ Fixture behaviour, stated in the UI:
 - All four exports download: `record.json` is the envelope's record, and the three CSV files
   are the runner's own saved files. The absolute server directory is removed from all of them.
 
+## Worst-case data (dev only)
+
+`npm run dev` shows a small switch at the bottom of the page: **Demo data / Worst case / Empty /
+One / 1,000 runs** (also `?data=worst` etc. in the URL). It swaps the fixture data set at the API
+adapter, never the components, and production builds leave it out. The worst case
+(`src/fixtures/scenarios.ts`) mixes realistic extremes: a real K-Means run on all 569 samples, a
+long exception message with a server path, scikit-learn's one-label message, a negative ARI, an
+11/1 split, a deep QAOA run with 17 million shots and a 1.5-hour runtime, the maximum seed, no git
+information, a method this UI does not know yet, a lost run, 300 validation problems and a long
+dataset name. `src/breakUi.test.tsx` keeps these as regression tests.
+
 ## Structure
 
 | Path | Role |
@@ -70,7 +81,7 @@ Fixture behaviour, stated in the UI:
 
 ## Checks
 
-`npm test` runs 44 checks:
+`npm test` runs 49 checks:
 
 - form serialization;
 - validation rules, including the QAOA limit and the reference column;

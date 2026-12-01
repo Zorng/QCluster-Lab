@@ -96,7 +96,7 @@ describe("App in fixture mode", () => {
     expect(within(saved).getByText(/completed but invalid/)).toBeInTheDocument();
 
     const failedRow = within(saved).getByText(/✕/).closest("tr")!;
-    await user.click(within(failedRow).getByRole("button", { name: "View" }));
+    await user.click(within(failedRow).getByRole("button", { name: /^View/ }));
     expect(await screen.findByText(/Failure: fixture_solver_failure/)).toBeInTheDocument();
     expect(screen.getByText(/No clusters: the run returned no partition/)).toBeInTheDocument();
     expect(screen.getAllByText(/not configured/).length).toBeGreaterThan(0);

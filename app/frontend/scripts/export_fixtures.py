@@ -151,6 +151,20 @@ def broken_dataset_validation(raw: Path) -> dict:
                           "message": message.rstrip(".") + ". Missing values are rejected; there is no imputation."}]}
 
 
+def full_dataset_run(features, labels, checksum: str, output_dir: str) -> dict:
+    """A real K-Means run on all 569 rows: the largest subset the contract allows (break-ui worst case)."""
+    from quantum_clustering.evaluation import prepare_evaluation_space
+    from quantum_clustering.kmeans import run_kmeans_experiment
+
+    record = run_kmeans_experiment(
+        features, dataset={"id": "wdbc", "sha256": checksum,
+                           "selection": {"method": "all_rows", "n_samples": len(features.sample_ids),
+                                         "seed": None, "labels_used": False}},
+        scaling="zscore", pca_components=2, evaluation_space=prepare_evaluation_space(features),
+        evaluation_labels=labels, project_root=ROOT, output_dir=output_dir)
+    return envelope(record, "cmp-worst-case-full-dataset")
+
+
 def main() -> None:
     config = load_comparison_config(ROOT / "configs/end_to_end_comparison.json")
     config["subsets"]["seeds"] = list(SUBSET_SEEDS)
@@ -170,6 +184,7 @@ def main() -> None:
                                 "runs": [{"method": method_of(r), "run_id": r["run_id"]} for r in group]})
             runs += [envelope(r, comparison_id) for r in group]
             exports.update({r["run_id"]: saved_exports(r) for r in group})
+        worst = full_dataset_run(features, labels, checksum, temporary)
         fixture_config = load_configuration(ROOT / "configs/fixture_experiment.json")
         for outcome in ("failed", "invalid"):
             fixture_config["solver"]["outcome"] = outcome
@@ -195,6 +210,8 @@ def main() -> None:
     # GET /runs lists the newest attempt first.
     newest_first = sorted((run["record"] for run in runs), key=lambda r: r["timing"]["finished_at_utc"], reverse=True)
     write("run_summaries.json", summary_rows(newest_first))
+    # Dev-only worst-case data for the break-ui toggle (src/fixtures/scenarios.ts), loaded lazily.
+    (OUT / "worst_case_runs.json").write_text(json.dumps([worst], separators=(",", ":")) + "\n", encoding="utf-8")
     (OUT / "exports.json").write_text(json.dumps(exports, separators=(",", ":")) + "\n", encoding="utf-8")
     write("provenance.json", {"generated_by": "app/frontend/scripts/export_fixtures.py",
                               "comparison_config": "configs/end_to_end_comparison.json",

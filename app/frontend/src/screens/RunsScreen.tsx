@@ -6,18 +6,23 @@ import type { Loadable } from "../state/loadable";
 import { usePolling } from "../state/usePolling";
 
 const FINISHED = new Set(["completed", "failed", "lost"]);
+const PAGE = 50;   // saved runs shown at a time; the live API pages with ?limit=&cursor= (#26)
 
 interface Props {
   api: ApiClient;
   comparisonId: string | null;
   pollIntervalMs: number;
   onOpen: (runIds: string[]) => void;
+  /** Where the empty state sends the user. */
+  onNewExperiment?: () => void;
 }
 
-export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen }: Props) {
+export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExperiment }: Props) {
   const [statuses, setStatuses] = useState<RunStatus[] | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Loadable<RunSummaryRow[]>>({ status: "loading" });
+  const [shown, setShown] = useState(PAGE);
+  const [reload, setReload] = useState(0);
   const allFinished = statuses !== null && statuses.every((s) => FINISHED.has(s.state));
   const comparable = (statuses ?? []).filter((s) => s.state !== "lost");   // a lost run has no record
 
@@ -40,12 +45,13 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen }: Props)
 
   useEffect(() => {
     let cancelled = false;
+    setSaved({ status: "loading" });
     api.listRuns().then(
       (rows) => !cancelled && setSaved({ status: "ready", data: rows }),
       (error) => !cancelled && setSaved({ status: "error", message: describeError(error) }),
     );
     return () => { cancelled = true; };
-  }, [api, allFinished]);
+  }, [api, allFinished, reload]);
 
   return (
     <>
@@ -59,30 +65,28 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen }: Props)
           )}
           <div aria-live="polite">
             {statuses === null && <p role="status">Submitting…</p>}
-            {pollError && <p role="alert">Status check failed: {pollError}</p>}
+            {pollError && <p role="alert" className="reason">Status check failed: {pollError}</p>}
             {statuses && (
-              <div className="table-scroll">
-              <table>
+              <table className="stack-sm">
                 <thead>
                   <tr><th scope="col">Method</th><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Stage</th><th scope="col"><span className="sr-only">Open</span></th></tr>
                 </thead>
                 <tbody>
                   {statuses.map((s) => (
                     <tr key={s.run_id}>
-                      <td>{METHOD_LABELS[s.method] ?? s.method}</td>
-                      <td><code title={s.run_id}>{shortId(s.run_id)}</code></td>
-                      <td><StatusBadge state={s.state} /></td>
-                      <td>{s.stage ?? "—"}</td>
+                      <td data-label="Method">{METHOD_LABELS[s.method] ?? humanReason(s.method)}</td>
+                      <td data-label="Run"><code title={s.run_id}>{shortId(s.run_id)}</code></td>
+                      <td data-label="Status"><StatusBadge state={s.state} /></td>
+                      <td data-label="Stage" className="reason">{s.stage ? humanReason(s.stage) : "—"}</td>
                       <td>
                         <button type="button" disabled={!FINISHED.has(s.state) || s.state === "lost"} onClick={() => onOpen([s.run_id])}>
-                          View
+                          View<span className="sr-only"> {METHOD_LABELS[s.method] ?? s.method} run</span>
                         </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              </div>
             )}
             {allFinished && comparable.length > 1 && (
               <button type="button" className="primary" onClick={() => onOpen(comparable.map((s) => s.run_id))}>
@@ -98,11 +102,24 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen }: Props)
 
       <Section title="Saved runs" id="saved-title">
         {saved.status === "loading" && <p role="status">Loading saved runs…</p>}
-        {saved.status === "error" && <p role="alert">Could not load saved runs: {saved.message}</p>}
-        {saved.status === "ready" && saved.data.length === 0 && <p>No runs yet. Run an experiment to see results.</p>}
+        {saved.status === "error" && (
+          <div role="alert">
+            <p className="reason">Could not load saved runs: {saved.message}</p>
+            <button type="button" onClick={() => setReload((n) => n + 1)}>Try again</button>
+          </div>
+        )}
+        {saved.status === "ready" && saved.data.length === 0 && (
+          <div className="empty">
+            <p>No runs yet. Run an experiment to see results here.</p>
+            {onNewExperiment && <button type="button" className="primary" onClick={onNewExperiment}>Set up an experiment</button>}
+          </div>
+        )}
         {saved.status === "ready" && saved.data.length > 0 && (
-          <div className="table-scroll">
-            <table>
+          <>
+            <p className="muted">
+              Showing {Math.min(shown, saved.data.length).toLocaleString("en-US")} of {saved.data.length.toLocaleString("en-US")} runs, newest first.
+            </p>
+            <table className="stack-sm">
               <thead>
                 <tr>
                   <th scope="col">Run</th><th scope="col">Status</th><th scope="col">Silhouette</th><th scope="col">ARI</th>
@@ -110,26 +127,37 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen }: Props)
                 </tr>
               </thead>
               <tbody>
-                {saved.data.map((row) => (
+                {saved.data.slice(0, shown).map((row) => (
                   <tr key={row.run_id}>
-                    <td>
-                      {METHOD_LABELS[row.method] ?? row.method}{" "}
-                      <code title={row.run_id}>{shortId(row.run_id)}</code> <span className="muted">{String(row.kind)}</span>
+                    <td data-label="Run">
+                      {METHOD_LABELS[row.method] ?? humanReason(row.method)}{" "}
+                      <code title={row.run_id}>{shortId(row.run_id)}</code> <span className="muted">{row.kind}</span>
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <StatusBadge state={row.status} valid={row.valid} />
-                      {row.reason ? <span className="muted"> {humanReason(row.reason)}</span> : null}
+                      {row.reason ? <span className="muted reason clamp" title={row.reason}> {humanReason(row.reason)}</span> : null}
                     </td>
-                    <td><MetricValue metric={{ value: row.metric_silhouette, reason: row.metric_silhouette_reason }} /></td>
-                    <td><MetricValue metric={{ value: row.metric_ari, reason: row.metric_ari_reason }} /></td>
-                    <td>{formatSeconds(row.end_to_end_seconds)}</td>
-                    <td><CounterValue value={row.shots} /></td>
-                    <td><button type="button" onClick={() => onOpen([row.run_id])}>View</button></td>
+                    <td data-label="Silhouette"><MetricValue metric={{ value: row.metric_silhouette, reason: row.metric_silhouette_reason }} /></td>
+                    <td data-label="ARI"><MetricValue metric={{ value: row.metric_ari, reason: row.metric_ari_reason }} /></td>
+                    <td data-label="Time">{formatSeconds(row.end_to_end_seconds)}</td>
+                    <td data-label="Shots"><CounterValue value={row.shots} /></td>
+                    <td>
+                      <button type="button" onClick={() => onOpen([row.run_id])}>
+                        View<span className="sr-only"> run {shortId(row.run_id)}</span>
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+            {shown < saved.data.length && (
+              <div className="actions">
+                <button type="button" onClick={() => setShown((n) => n + PAGE)}>
+                  Show {Math.min(PAGE, saved.data.length - shown)} more
+                </button>
+              </div>
+            )}
+          </>
         )}
       </Section>
     </>

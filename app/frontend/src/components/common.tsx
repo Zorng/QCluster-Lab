@@ -63,10 +63,10 @@ export function CountersRow({ label, counters }: { label: string; counters: Coun
   return (
     <tr>
       <th scope="row">{label}</th>
-      <td><CounterValue value={counters.circuit_executions} /></td>
-      <td><CounterValue value={counters.shots} /></td>
-      <td><CounterValue value={counters.objective_evaluations} /></td>
-      <td><CounterValue value={counters.gradient_evaluations} /></td>
+      <td data-label="Circuits"><CounterValue value={counters.circuit_executions} /></td>
+      <td data-label="Shots"><CounterValue value={counters.shots} /></td>
+      <td data-label="Objective evaluations"><CounterValue value={counters.objective_evaluations} /></td>
+      <td data-label="Gradients"><CounterValue value={counters.gradient_evaluations} /></td>
     </tr>
   );
 }
@@ -89,7 +89,8 @@ export function NumberField(props: {
     <div className="field-wrap">
       <label className="field">
         {props.label}
-        <input type="number" value={Number.isFinite(props.value) ? props.value : ""} step={props.step ?? 1} min={props.min}
+        <input type="number" inputMode={(props.step ?? 1) < 1 ? "decimal" : "numeric"} enterKeyHint="done"
+          value={Number.isFinite(props.value) ? props.value : ""} step={props.step ?? 1} min={props.min}
           aria-invalid={!!props.error} aria-describedby={props.error ? errorId : undefined}
           onChange={(e) => props.onChange(e.target.value === "" ? Number.NaN : Number(e.target.value))} />
       </label>

@@ -42,13 +42,16 @@ export function ResultsScreen({ api, runIds, onBack, onOpen }: Props) {
   );
 }
 
+/** Read from the record's own execution block, so an unfamiliar method is not mislabelled. */
 function executionLabel(run: RunEnvelope): string {
   const execution = run.record.configuration.execution;
-  if (run.method === "qaoa") {
-    return `Ideal simulation (${execution?.backend ?? "simulator"}) · hardware: ${execution?.hardware ? "yes" : "no"} · ${execution?.qubits} qubits`;
-  }
   if (run.record.kind === "fixture") return "Synthetic fixture run (predetermined outcome)";
-  return "Classical computation · no quantum resources";
+  if (execution?.mode === "simulation") {
+    const qubits = execution.qubits === undefined ? "" : ` · ${execution.qubits} qubits`;
+    return `Ideal simulation (${execution.backend ?? "simulator"}) · hardware: ${execution.hardware ? "yes" : "no"}${qubits}`;
+  }
+  if (execution?.mode === "classical") return "Classical computation · no quantum resources";
+  return `Execution mode: ${execution?.mode ?? "not recorded"}`;
 }
 
 /** Say plainly when an optimizer used its whole budget; keep the backend's own wording too. */
@@ -78,8 +81,9 @@ function RunDetail({ api, run }: { api: ApiClient; run: RunEnvelope }) {
       <Section title={`${METHOD_LABELS[run.method] ?? run.method} · ${r.kind}`} id="run-title">
         <p>Run <code>{r.run_id}</code></p>
         <p><StatusBadge state={run.state} valid={r.validity.valid} />
-          {r.validity.reason && <span className="muted"> — {humanReason(r.validity.reason)}</span>}</p>
-        {r.failure_reason && <p role="alert">Failure: {r.failure_reason}</p>}
+          {r.validity.reason && r.validity.reason !== r.failure_reason && (
+            <span className="muted reason"> — {humanReason(r.validity.reason)}</span>)}</p>
+        {r.failure_reason && <p role="alert" className="reason">Failure: {r.failure_reason}</p>}
         <p className="execution">{executionLabel(run)}</p>
         {selection && (
           <p className="muted">
@@ -90,7 +94,7 @@ function RunDetail({ api, run }: { api: ApiClient; run: RunEnvelope }) {
 
       <Section title="Clusters" id="clusters-title">
         <ClusterSizes sizes={partition?.cluster_sizes} />
-        {partition && <p className="muted">Singletons: {partition.singleton_count}</p>}
+        {partition?.singleton_count != null && <p className="muted">Singletons: {partition.singleton_count}</p>}
       </Section>
 
       <Section title="Metrics" id="metrics-title">
@@ -113,17 +117,18 @@ function RunDetail({ api, run }: { api: ApiClient; run: RunEnvelope }) {
             <dl className="facts">
               <dt>Selected assignment</dt>
               <dd>
-                <code>{fs.selected?.bitstring ?? "none"}</code> · cost {formatNumber(fs.selected?.cost)} · {fs.selected?.count} of {fs.shots} shots
+                <code>{fs.selected?.bitstring ?? "none"}</code> · cost {formatNumber(fs.selected?.cost)} ·{" "}
+                {formatNumber(fs.selected?.count)} of {formatNumber(fs.shots)} shots
               </dd>
               <dt>Sampled mean cost</dt>
               <dd>{formatNumber(fs.sampled_mean_cost)} <span className="muted">(estimates the expectation; not the answer’s cost)</span></dd>
               <dt>Most frequent string</dt>
-              <dd><code>{fs.most_frequent.bitstring}</code> · {fs.most_frequent.count} shots <span className="muted">(for contrast only)</span></dd>
-              <dt>Two-group shots</dt><dd>{fs.valid_shots} of {fs.shots}</dd>
+              <dd><code>{fs.most_frequent.bitstring}</code> · {formatNumber(fs.most_frequent.count)} shots <span className="muted">(for contrast only)</span></dd>
+              <dt>Two-group shots</dt><dd>{formatNumber(fs.valid_shots)} of {formatNumber(fs.shots)}</dd>
               <dt>Selection policy</dt><dd><code>{fs.policy}</code></dd>
               <dt>Ideal expected cost</dt><dd>{formatNumber(qaoa.ideal_expected_cost)} <span className="muted">(uncharged simulator diagnostic)</span></dd>
               <dt>Circuit</dt>
-              <dd>{qaoa.circuit.resources.qubits} qubits · {qaoa.circuit.p} layer(s) · {qaoa.circuit.resources.rzz_per_layer} two-qubit gates per layer</dd>
+              <dd>{qaoa.circuit.resources.qubits} qubits · {qaoa.circuit.p} {qaoa.circuit.p === 1 ? "layer" : "layers"} · {qaoa.circuit.resources.rzz_per_layer} two-qubit gates per layer</dd>
               <dt>Optimizer</dt><dd>{optimizerSummary(r)}</dd>
             </dl>
           ) : <p className="muted">No final sampling: the run ended before it.</p>}
@@ -137,7 +142,7 @@ function RunDetail({ api, run }: { api: ApiClient; run: RunEnvelope }) {
 
       <Section title="Resources and time" id="resources-title">
         <div className="table-scroll">
-          <table>
+          <table className="stack-sm">
             <thead><tr><th scope="col">Phase</th><th scope="col">Circuits</th><th scope="col">Shots</th><th scope="col">Objective evaluations</th><th scope="col">Gradients</th></tr></thead>
             <tbody>
               <CountersRow label="Training" counters={r.resources.training} />

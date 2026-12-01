@@ -24,21 +24,38 @@ import {
 } from "./types";
 
 const capabilities = capabilitiesJson as Capabilities;
+export type RunIndex = Map<string, RunEnvelope>;
+export type FixtureComparison = { comparison_id: string; subset_seed: number | null; runs: { method: string; run_id: string }[] };
+
+/** Everything the fixture API serves. A dev-only scenario (src/fixtures/scenarios.ts) can replace parts of it. */
+export interface FixtureData {
+  runs: RunIndex;
+  summaries: RunSummaryRow[];
+  validations: Record<string, DatasetValidation>;
+  datasets: DatasetSummary[];
+  comparisons: FixtureComparison[];
+}
+
+/** Dev-only data sets for the break-ui toggle: realistic worst case, empty, one run, 1,000 runs. */
+export type Scenario = "demo" | "worst" | "empty" | "one" | "huge";
+
 // The saved records and exported files are large, so each loads on first use, as its own chunk.
-type RunIndex = Map<string, RunEnvelope>;
-let runsCache: Promise<RunIndex> | null = null;
-function loadRuns(): Promise<RunIndex> {
-  runsCache ??= import("../fixtures/runs.json").then(
-    (m) => new Map((m.default as unknown as RunEnvelope[]).map((run) => [run.run_id, run])));
-  return runsCache;
+let demoCache: Promise<FixtureData> | null = null;
+function loadDemo(): Promise<FixtureData> {
+  demoCache ??= import("../fixtures/runs.json").then((m) => ({
+    runs: new Map((m.default as unknown as RunEnvelope[]).map((run) => [run.run_id, run])),
+    summaries: summariesJson as RunSummaryRow[],
+    validations: validationJson as Record<string, DatasetValidation>,
+    datasets: (datasetsJson as { datasets: DatasetSummary[] }).datasets,
+    comparisons: comparisonsJson as FixtureComparison[],
+  }));
+  return demoCache;
 }
 let exportsCache: Promise<Record<string, Record<string, string>>> | null = null;
 function loadExports() {
   exportsCache ??= import("../fixtures/exports.json").then((m) => m.default as Record<string, Record<string, string>>);
   return exportsCache;
 }
-const validations = validationJson as Record<string, DatasetValidation>;
-const fixtureComparisons = comparisonsJson as { comparison_id: string; subset_seed: number | null; runs: { method: string; run_id: string }[] }[];
 
 /** Stage shown while a replayed run is "running", taken from the record's own timed stages. */
 function runningStage(envelope: RunEnvelope): string | null {
@@ -49,6 +66,8 @@ function runningStage(envelope: RunEnvelope): string | null {
 export interface FixtureClientOptions {
   /** Simulated network latency in milliseconds (0 in tests). */
   delayMs?: number;
+  /** Dev-only data set; "demo" (the default) is the real exported records. */
+  scenario?: Scenario;
 }
 
 export class FixtureApiClient implements ApiClient {
@@ -60,9 +79,20 @@ export class FixtureApiClient implements ApiClient {
   private readonly latestComparison = new Map<string, string>();
   private readonly idempotency = new Map<string, { body: string; response: SubmitResponse }>();
   private counter = 0;
+  readonly scenario: Scenario;
+  private dataCache: Promise<FixtureData> | null = null;
 
   constructor(options: FixtureClientOptions = {}) {
     this.delayMs = options.delayMs ?? 400;
+    this.scenario = options.scenario ?? "demo";
+  }
+
+  private data(): Promise<FixtureData> {
+    // `import.meta.env.DEV` is a build-time constant, so production builds drop the scenario chunk.
+    this.dataCache ??= !import.meta.env.DEV || this.scenario === "demo"
+      ? loadDemo()
+      : Promise.all([loadDemo(), import("../fixtures/scenarios")]).then(([demo, s]) => s.applyScenario(demo, this.scenario));
+    return this.dataCache;
   }
 
   private async delay(): Promise<void> {
@@ -89,19 +119,19 @@ export class FixtureApiClient implements ApiClient {
     return this.respond(capabilities);
   }
 
-  listDatasets() {
-    return this.respond((datasetsJson as { datasets: DatasetSummary[] }).datasets);
+  async listDatasets() {
+    return this.respond((await this.data()).datasets);
   }
 
   async validateDataset(datasetId: string) {
-    const result = validations[datasetId];
+    const result = (await this.data()).validations[datasetId];
     if (!result) this.fail(404, "dataset_not_found", `No prepared dataset ${datasetId}.`);
     return this.respond(result);
   }
 
   /** The contract's server-side checks: the UI checks too, but the API must not trust it. */
-  private check(request: SubmitRequest): void {
-    const dataset = validations[request.dataset_id];
+  private check(request: SubmitRequest, data: FixtureData): void {
+    const dataset = data.validations[request.dataset_id];
     if (!dataset) this.fail(404, "dataset_not_found", `No prepared dataset ${request.dataset_id}.`);
     if (!dataset.valid) this.fail(422, "invalid_field", "The dataset failed validation.", { field: "dataset_id" });
     const known = dataset.features.map((f) => f.name);
@@ -140,10 +170,11 @@ export class FixtureApiClient implements ApiClient {
       if (previous.body !== body) this.fail(409, "idempotency_conflict", "This key was already used with a different request.");
       return this.respond(previous.response);
     }
-    this.check(request);
-    const runs = await loadRuns();
+    const data = await this.data();
+    this.check(request, data);
+    const runs = data.runs;
     // Replay a saved example comparison: seed 7 shows methods that disagree, anything else seed 0.
-    const example = fixtureComparisons.find((c) => c.subset_seed === (request.subset.seed === 7 ? 7 : 0))!;
+    const example = data.comparisons.find((c) => c.subset_seed === (request.subset.seed === 7 ? 7 : 0)) ?? data.comparisons[0];
     const wanted = new Set(request.methods.map((m) => m.method));
     const runIds = example.runs.filter((r) => wanted.has(r.method as never)).map((r) => r.run_id);
     const comparisonId = `cmp-fixture-${++this.counter}`;
@@ -169,7 +200,8 @@ export class FixtureApiClient implements ApiClient {
     const entry = cid ? this.comparisons.get(cid) : undefined;
     const step = entry?.steps.get(runId) ?? 2;
     if (entry && step < 2) entry.steps.set(runId, step + 1);
-    const state: JobState = step === 0 ? "queued" : step === 1 ? "running" : (envelope.record.status as JobState);
+    const finished: JobState = envelope.state === "lost" ? "lost" : (envelope.record.status as JobState);
+    const state: JobState = step === 0 ? "queued" : step === 1 ? "running" : finished;
     const submitted = entry?.submittedAt ?? null;
     return {
       run_id: runId, comparison_id: cid ?? envelope.comparison_id, method: envelope.method, state,
@@ -181,26 +213,26 @@ export class FixtureApiClient implements ApiClient {
   async getComparison(comparisonId: string): Promise<Comparison> {
     const entry = this.comparisons.get(comparisonId);
     if (!entry) this.fail(404, "run_not_found", `No comparison ${comparisonId}.`);
-    const runs = await loadRuns();
+    const { runs } = await this.data();
     return this.respond({ comparison_id: comparisonId, runs: entry.runIds.map((id) => this.status(runs, id, comparisonId)) });
   }
 
   async getRunStatus(runId: string) {
-    return this.respond(this.status(await loadRuns(), runId, null));
+    return this.respond(this.status((await this.data()).runs, runId, null));
   }
 
   /** Fixture records are saved results, so they always exist; only the live API has incomplete runs. */
   async getRun(runId: string) {
-    return this.respond(this.envelope(await loadRuns(), runId));
+    return this.respond(this.envelope((await this.data()).runs, runId));
   }
 
-  listRuns() {
-    return this.respond(summariesJson as RunSummaryRow[]);
+  async listRuns() {
+    return this.respond((await this.data()).summaries);
   }
 
   /** The runner's own exported files (server paths removed); record.json is the envelope's record. */
   async exportFile(runId: string, file: ExportFile): Promise<Blob> {
-    const envelope = this.envelope(await loadRuns(), runId);
+    const envelope = this.envelope((await this.data()).runs, runId);
     const text = file === "record.json"
       ? JSON.stringify(envelope.record, null, 1)
       : (await loadExports())[runId]?.[file];

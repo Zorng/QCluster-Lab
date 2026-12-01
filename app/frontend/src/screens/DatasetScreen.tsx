@@ -64,19 +64,33 @@ export function DatasetScreen({ datasets, capabilities, selected, validation, on
   );
 }
 
+const SHOWN_PROBLEMS = 10;
+
+function ProblemItem({ p }: { p: DatasetValidation["problems"][number] }) {
+  return (
+    <li className="reason">
+      {p.row !== null && <>Row {p.row}</>}{p.column && <>, column <code>{p.column}</code></>}: {p.message}{" "}
+      <span className="muted">({p.code})</span>
+    </li>
+  );
+}
+
 function ValidationResult({ v }: { v: DatasetValidation }) {
   if (!v.valid) {
+    const extra = v.problems.slice(SHOWN_PROBLEMS);
     return (
       <div className="validation-failed">
         <p><strong>✕ Validation failed.</strong> Fix the file and validate again; nothing can run on it.</p>
+        <p>{v.problems.length === 1 ? "1 problem" : `${v.problems.length.toLocaleString("en-US")} problems`}:</p>
         <ul>
-          {v.problems.map((p, i) => (
-            <li key={i}>
-              {p.row !== null && <>Row {p.row}</>}{p.column && <>, column <code>{p.column}</code></>}: {p.message}{" "}
-              <span className="muted">({p.code})</span>
-            </li>
-          ))}
+          {v.problems.slice(0, SHOWN_PROBLEMS).map((p, i) => <ProblemItem key={i} p={p} />)}
         </ul>
+        {extra.length > 0 && (
+          <details>
+            <summary>Show the other {extra.length.toLocaleString("en-US")} problems</summary>
+            <ul>{extra.map((p, i) => <ProblemItem key={i} p={p} />)}</ul>
+          </details>
+        )}
       </div>
     );
   }

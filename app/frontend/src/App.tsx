@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient } from "./api";
 import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation } from "./api/types";
 import { FixtureBanner } from "./components/common";
+import { DataToggle } from "./components/DataToggle";
 import { DatasetScreen } from "./screens/DatasetScreen";
 import { ExperimentScreen } from "./screens/ExperimentScreen";
 import { FeaturesScreen } from "./screens/FeaturesScreen";
@@ -38,6 +39,17 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   const [resultIds, setResultIds] = useState<string[]>([]);
   const keyRef = useRef<string | null>(null);
   const inFlight = useRef(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const firstRender = useRef(true);
+
+  // After a step change, move focus to the new screen's first heading (screen readers and keyboards
+  // otherwise stay on the button that was pressed). Not on first load, so the page isn't scrolled.
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return; }
+    const heading = mainRef.current?.querySelector<HTMLElement>("h2");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus();
+  }, [step, resultIds]);
 
   useEffect(() => {
     api.getCapabilities().then(setCapabilities, () => setCapabilities(null));
@@ -100,7 +112,8 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     (form !== null && (target === "features" || (target === "experiment" && featuresStepValid(errors))));
 
   return (
-    <div className="app">
+    <div className={`app${api.mode === "fixture" && import.meta.env.DEV ? " with-dev-toggle" : ""}`}>
+      <a className="skip-link" href="#main">Skip to main content</a>
       <header>
         <h1>QCluster Lab</h1>
         <span className="mode">{capabilities?.execution.hardware === false ? "Simulation only" : ""}</span>
@@ -118,7 +131,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
           ))}
         </ol>
       </nav>
-      <main>
+      <main id="main" ref={mainRef}>
         {step === "dataset" && (
           <DatasetScreen datasets={datasets} capabilities={capabilities} selected={datasetId} validation={validation}
             onSelect={setDatasetId} onRetry={() => setAttempt((n) => n + 1)} onContinue={() => setStep("features")} />
@@ -133,13 +146,15 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
         )}
         {step === "runs" && (
           <RunsScreen api={api} comparisonId={comparisonId} pollIntervalMs={pollIntervalMs}
-            onOpen={(ids) => { setResultIds(ids); setStep("results"); }} />
+            onOpen={(ids) => { setResultIds(ids); setStep("results"); }}
+            onNewExperiment={form ? () => setStep("experiment") : undefined} />
         )}
         {step === "results" && (
           <ResultsScreen api={api} runIds={resultIds} onBack={() => setStep("runs")}
             onOpen={(ids) => setResultIds(ids)} />
         )}
       </main>
+      {api.mode === "fixture" && <DataToggle />}
     </div>
   );
 }

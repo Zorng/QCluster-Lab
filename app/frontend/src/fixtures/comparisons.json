@@ -5,15 +5,15 @@
   "runs": [
    {
     "method": "kmeans",
-    "run_id": "run-6e1e6064c38841e38a402b96ef1e8342"
+    "run_id": "run-e6f2c88a557a4c74ad33dd98a0c18179"
    },
    {
     "method": "spectral",
-    "run_id": "run-65d419efb0254601906ce76b3ed3d28d"
+    "run_id": "run-c319f16bdbdd44e0a7da1b531c4bca7b"
    },
    {
     "method": "qaoa",
-    "run_id": "run-73c82203a7b74dda8445df63bb33c65a"
+    "run_id": "run-a67791ae262d4e8880e0f7b2ed05867f"
    }
   ]
  },
@@ -23,15 +23,15 @@
   "runs": [
    {
     "method": "kmeans",
-    "run_id": "run-79a5ca22edb64f0e999b88b37f6501be"
+    "run_id": "run-c8afa352ab4143ec85b27aef6345521a"
    },
    {
     "method": "spectral",
-    "run_id": "run-51ed4a607b604e75b9754d55037ef28a"
+    "run_id": "run-a71e1b0bacdd4340b6f4237f984d3028"
    },
    {
     "method": "qaoa",
-    "run_id": "run-304f72cad16a41f18fd84b6ab5e66694"
+    "run_id": "run-fddb05cf11514112ac60a84ccff1e28d"
    }
   ]
  },
@@ -41,7 +41,7 @@
   "runs": [
    {
     "method": "fixture",
-    "run_id": "run-cd793902ead644e684eeb91b75b93eb4"
+    "run_id": "run-824c177f225141a08d23d76275feb9cd"
    }
   ]
  },
@@ -51,7 +51,7 @@
   "runs": [
    {
     "method": "fixture",
-    "run_id": "run-c0984e849b9e4605aa46f144c18865f6"
+    "run_id": "run-a50cfef962dd4b188b9eb9155456413a"
    }
   ]
  }

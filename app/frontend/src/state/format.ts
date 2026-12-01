@@ -13,7 +13,12 @@ export function formatNumber(value: number | null | undefined, digits = 3): stri
 
 export function formatSeconds(value: number | null | undefined): string {
   if (value === null || value === undefined) return "not measured";
-  return value < 0.01 ? `${(value * 1000).toFixed(1)} ms` : `${value.toFixed(2)} s`;
+  if (value < 0.01) return `${(value * 1000).toFixed(1)} ms`;
+  if (value < 60) return `${value.toFixed(2)} s`;
+  // Long runs roll up so "5432.10 s" reads as "1 h 30 min 32 s".
+  const total = Math.round(value);
+  const [h, m, s] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
+  return [h && `${h} h`, (h || m) && `${m} min`, `${s} s`].filter(Boolean).join(" ");
 }
 
 export function shortId(id: string): string {
