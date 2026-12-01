@@ -6,7 +6,7 @@ from dataclasses import asdict
 from hashlib import sha256
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 import csv
 import json
 import platform
@@ -186,6 +186,19 @@ def validate_run_record(record: RunRecord) -> RunRecord:
     return value
 
 
+METHOD_IDS = {"direct_kmeans": "kmeans", "spectral_clustering_njw": "spectral", "qaoa_similarity_cut": "qaoa"}
+
+
+def method_of(record: Mapping[str, Any]) -> str:
+    """Short method id of a record (``kmeans``, ``spectral``, ``qaoa``); ``fixture`` for fixture runs."""
+    method = record["configuration"].get("method")
+    if method in METHOD_IDS:
+        return METHOD_IDS[method]
+    if method is None and record.get("kind") == "fixture":
+        return "fixture"
+    return str(method) if method is not None else "unknown"
+
+
 def summary_rows(records: Iterable[RunRecord]) -> list[dict[str, Any]]:
     """One row per attempt, including invalid, failed, and unavailable scores."""
     rows = []
@@ -194,7 +207,8 @@ def summary_rows(records: Iterable[RunRecord]) -> list[dict[str, Any]]:
         optimizer = record["outputs"].get("optimizer") or {}
         solver = record["outputs"].get("solver") or {}
         partition = record["outputs"].get("partition") or {}
-        row = {"run_id": record["run_id"], "kind": record["kind"], "dataset": record["dataset"]["id"],
+        row = {"run_id": record["run_id"], "kind": record["kind"], "method": method_of(record),
+               "dataset": record["dataset"]["id"],
                "status": record["status"], "valid": record["validity"].get("valid"),
                "reason": record["failure_reason"] or record["validity"].get("reason"),
                "end_to_end_seconds": record["timing"].get("end_to_end_seconds"),

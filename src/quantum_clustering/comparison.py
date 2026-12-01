@@ -27,6 +27,7 @@ from .kmeans import KMeansConfig, run_kmeans_experiment
 from .objective import EXACT_MAX_VERTICES, exact_solve, is_valid_partition
 from .optimizers import OptimizerConfig
 from .qaoa import QAOAConfig, run_qaoa_experiment
+from .run_records import method_of
 from .spectral import SpectralConfig, run_spectral_experiment
 
 COMPARISON_VERSION = 1
@@ -136,11 +137,6 @@ def run_comparison(features: FeatureData, labels: EvaluationLabels | None, setti
     return records
 
 
-def _method(record: Mapping[str, Any]) -> str:
-    return {"direct_kmeans": "kmeans", "spectral_clustering_njw": "spectral",
-            "qaoa_similarity_cut": "qaoa"}.get(record["configuration"].get("method"),
-                                               record["configuration"].get("method", "unknown"))
-
 
 def qaoa_objective_gap(record: Mapping[str, Any]) -> dict[str, Any]:
     """Selected QAOA cost vs the exact best two-group cost of the same graph and penalty.
@@ -172,7 +168,7 @@ def comparison_rows(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
         selection = record["dataset"].get("selection", {})
         total = record["resources"]["total"]
         row = {
-            "method": _method(record), "subset_seed": selection.get("seed"), "run_id": record["run_id"],
+            "method": method_of(record), "subset_seed": selection.get("seed"), "run_id": record["run_id"],
             "status": record["status"], "valid": record["validity"]["valid"],
             "reason": record["validity"]["reason"] or record["failure_reason"],
             "cluster_sizes": partition.get("cluster_sizes"),

@@ -1,0 +1,211 @@
+// Fixture implementation of the API adapter (Issue #25). It replays real run records
+// exported by scripts/export_fixtures.py and executes nothing. It applies the same request
+// checks the contract asks the backend to apply, so the UI meets realistic errors.
+
+import capabilitiesJson from "../fixtures/capabilities.json";
+import comparisonsJson from "../fixtures/comparisons.json";
+import datasetsJson from "../fixtures/datasets.json";
+import validationJson from "../fixtures/dataset_validation.json";
+import summariesJson from "../fixtures/run_summaries.json";
+import {
+  ApiError,
+  type ApiClient,
+  type Capabilities,
+  type Comparison,
+  type DatasetSummary,
+  type DatasetValidation,
+  type ExportFile,
+  type JobState,
+  type RunEnvelope,
+  type RunStatus,
+  type RunSummaryRow,
+  type SubmitRequest,
+  type SubmitResponse,
+} from "./types";
+
+const capabilities = capabilitiesJson as Capabilities;
+// The saved records and exported files are large, so each loads on first use, as its own chunk.
+type RunIndex = Map<string, RunEnvelope>;
+let runsCache: Promise<RunIndex> | null = null;
+function loadRuns(): Promise<RunIndex> {
+  runsCache ??= import("../fixtures/runs.json").then(
+    (m) => new Map((m.default as unknown as RunEnvelope[]).map((run) => [run.run_id, run])));
+  return runsCache;
+}
+let exportsCache: Promise<Record<string, Record<string, string>>> | null = null;
+function loadExports() {
+  exportsCache ??= import("../fixtures/exports.json").then((m) => m.default as Record<string, Record<string, string>>);
+  return exportsCache;
+}
+const validations = validationJson as Record<string, DatasetValidation>;
+const fixtureComparisons = comparisonsJson as { comparison_id: string; subset_seed: number | null; runs: { method: string; run_id: string }[] }[];
+
+/** Stage shown while a replayed run is "running", taken from the record's own timed stages. */
+function runningStage(envelope: RunEnvelope): string | null {
+  const stages = Object.keys(envelope.record.timing.components_seconds ?? {});
+  return stages.length ? stages[stages.length - 1] : null;
+}
+
+export interface FixtureClientOptions {
+  /** Simulated network latency in milliseconds (0 in tests). */
+  delayMs?: number;
+}
+
+export class FixtureApiClient implements ApiClient {
+  readonly mode = "fixture" as const;
+  private readonly delayMs: number;
+  /** Replay progress is kept per submitted comparison, because every submission replays the same saved runs. */
+  private readonly comparisons = new Map<string, { runIds: string[]; submittedAt: string; steps: Map<string, number> }>();
+  /** The most recent comparison each run was replayed in, for GET /runs/{id}/status. */
+  private readonly latestComparison = new Map<string, string>();
+  private readonly idempotency = new Map<string, { body: string; response: SubmitResponse }>();
+  private counter = 0;
+
+  constructor(options: FixtureClientOptions = {}) {
+    this.delayMs = options.delayMs ?? 400;
+  }
+
+  private async delay(): Promise<void> {
+    if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+  }
+
+  /** JSON responses are copies, so callers cannot change the shared fixtures. */
+  private async respond<T>(value: T): Promise<T> {
+    await this.delay();
+    return structuredClone(value);
+  }
+
+  private fail(status: number, code: string, message: string, extra: Partial<ApiError["body"]> = {}): never {
+    throw new ApiError(status, { code, message, ...extra });
+  }
+
+  private envelope(runs: RunIndex, runId: string): RunEnvelope {
+    const found = runs.get(runId);
+    if (!found) this.fail(404, "run_not_found", `No run ${runId}.`);
+    return found;
+  }
+
+  getCapabilities() {
+    return this.respond(capabilities);
+  }
+
+  listDatasets() {
+    return this.respond((datasetsJson as { datasets: DatasetSummary[] }).datasets);
+  }
+
+  async validateDataset(datasetId: string) {
+    const result = validations[datasetId];
+    if (!result) this.fail(404, "dataset_not_found", `No prepared dataset ${datasetId}.`);
+    return this.respond(result);
+  }
+
+  /** The contract's server-side checks: the UI checks too, but the API must not trust it. */
+  private check(request: SubmitRequest): void {
+    const dataset = validations[request.dataset_id];
+    if (!dataset) this.fail(404, "dataset_not_found", `No prepared dataset ${request.dataset_id}.`);
+    if (!dataset.valid) this.fail(422, "invalid_field", "The dataset failed validation.", { field: "dataset_id" });
+    const known = dataset.features.map((f) => f.name);
+    for (const feature of request.features ?? []) {
+      if (feature === dataset.reference?.name) {
+        this.fail(422, "reference_column_as_feature", "The diagnosis is evaluation-only and cannot be a feature.",
+          { field: "features", value: feature });
+      }
+      if (!known.includes(feature)) this.fail(422, "unknown_feature", `Unknown feature ${feature}.`, { field: "features", value: feature });
+    }
+    const n = request.subset.n_samples;
+    const { min, max } = capabilities.limits.n_samples;
+    if (!Number.isInteger(n) || n < min || n > max) {
+      this.fail(422, "limit_exceeded", `Subset size must be from ${min} to ${max}.`, { field: "subset.n_samples", limit: max, value: n });
+    }
+    if (request.methods.length === 0) this.fail(422, "invalid_field", "Select at least one method.", { field: "methods" });
+    for (const entry of request.methods) {
+      const option = capabilities.options.find((o) => o.area === "method" && o.id === entry.method);
+      if (!option) this.fail(422, "invalid_field", `Unknown method ${entry.method}.`, { field: "methods" });
+      if (option.status !== "supported") {
+        this.fail(501, "capability_planned", option.reason ?? `${entry.method} is not available.`, { field: "methods" });
+      }
+      const qaoaMax = option.limits?.n_samples?.max;
+      if (qaoaMax !== undefined && n > qaoaMax) {
+        this.fail(422, "limit_exceeded", `QAOA needs at most ${qaoaMax} samples (one qubit per sample).`,
+          { field: "subset.n_samples", limit: qaoaMax, value: n });
+      }
+    }
+  }
+
+  async submitRuns(request: SubmitRequest, idempotencyKey: string): Promise<SubmitResponse> {
+    if (!idempotencyKey) this.fail(422, "invalid_field", "Idempotency-Key is required.", { field: "Idempotency-Key" });
+    const body = JSON.stringify(request);
+    const previous = this.idempotency.get(idempotencyKey);
+    if (previous) {
+      if (previous.body !== body) this.fail(409, "idempotency_conflict", "This key was already used with a different request.");
+      return this.respond(previous.response);
+    }
+    this.check(request);
+    const runs = await loadRuns();
+    // Replay a saved example comparison: seed 7 shows methods that disagree, anything else seed 0.
+    const example = fixtureComparisons.find((c) => c.subset_seed === (request.subset.seed === 7 ? 7 : 0))!;
+    const wanted = new Set(request.methods.map((m) => m.method));
+    const runIds = example.runs.filter((r) => wanted.has(r.method as never)).map((r) => r.run_id);
+    const comparisonId = `cmp-fixture-${++this.counter}`;
+    this.comparisons.set(comparisonId, {
+      runIds, submittedAt: new Date().toISOString(), steps: new Map(runIds.map((id) => [id, 0])),
+    });
+    runIds.forEach((id) => this.latestComparison.set(id, comparisonId));
+    const response: SubmitResponse = {
+      comparison_id: comparisonId,
+      runs: runIds.map((id) => ({ method: this.envelope(runs, id).method, run_id: id, state: "queued" as JobState })),
+    };
+    this.idempotency.set(idempotencyKey, { body, response });
+    return this.respond(response);
+  }
+
+  /**
+   * Each poll advances a run within one replayed comparison: queued -> running (its last recorded
+   * stage) -> its saved outcome. A run never submitted in this session is reported as finished.
+   */
+  private status(runs: RunIndex, runId: string, comparisonId: string | null): RunStatus {
+    const envelope = this.envelope(runs, runId);
+    const cid = comparisonId ?? this.latestComparison.get(runId) ?? null;
+    const entry = cid ? this.comparisons.get(cid) : undefined;
+    const step = entry?.steps.get(runId) ?? 2;
+    if (entry && step < 2) entry.steps.set(runId, step + 1);
+    const state: JobState = step === 0 ? "queued" : step === 1 ? "running" : (envelope.record.status as JobState);
+    const submitted = entry?.submittedAt ?? null;
+    return {
+      run_id: runId, comparison_id: cid ?? envelope.comparison_id, method: envelope.method, state,
+      stage: state === "running" ? runningStage(envelope) : null,
+      submitted_at: submitted, started_at: step >= 1 ? submitted : null, finished_at: step >= 2 ? submitted : null,
+    };
+  }
+
+  async getComparison(comparisonId: string): Promise<Comparison> {
+    const entry = this.comparisons.get(comparisonId);
+    if (!entry) this.fail(404, "run_not_found", `No comparison ${comparisonId}.`);
+    const runs = await loadRuns();
+    return this.respond({ comparison_id: comparisonId, runs: entry.runIds.map((id) => this.status(runs, id, comparisonId)) });
+  }
+
+  async getRunStatus(runId: string) {
+    return this.respond(this.status(await loadRuns(), runId, null));
+  }
+
+  /** Fixture records are saved results, so they always exist; only the live API has incomplete runs. */
+  async getRun(runId: string) {
+    return this.respond(this.envelope(await loadRuns(), runId));
+  }
+
+  listRuns() {
+    return this.respond(summariesJson as RunSummaryRow[]);
+  }
+
+  /** The runner's own exported files (server paths removed); record.json is the envelope's record. */
+  async exportFile(runId: string, file: ExportFile): Promise<Blob> {
+    const envelope = this.envelope(await loadRuns(), runId);
+    const text = file === "record.json"
+      ? JSON.stringify(envelope.record, null, 1)
+      : (await loadExports())[runId]?.[file];
+    if (text === undefined) this.fail(404, "run_incomplete", `${file} was not saved for this run.`);
+    await this.delay();
+    return new Blob([text], { type: file.endsWith(".json") ? "application/json" : "text/csv" });
+  }
+}

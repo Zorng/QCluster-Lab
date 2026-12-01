@@ -1,0 +1,10 @@
+{
+ "generated_by": "app/frontend/scripts/export_fixtures.py",
+ "comparison_config": "configs/end_to_end_comparison.json",
+ "subset_seeds": [
+  0,
+  7
+ ],
+ "dataset_sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+ "note": "Real pipeline records; fixture mode replays them and executes nothing."
+}

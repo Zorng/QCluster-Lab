@@ -1,0 +1,58 @@
+[
+ {
+  "comparison_id": "cmp-fixture-wdbc-seed0",
+  "subset_seed": 0,
+  "runs": [
+   {
+    "method": "kmeans",
+    "run_id": "run-6e1e6064c38841e38a402b96ef1e8342"
+   },
+   {
+    "method": "spectral",
+    "run_id": "run-65d419efb0254601906ce76b3ed3d28d"
+   },
+   {
+    "method": "qaoa",
+    "run_id": "run-73c82203a7b74dda8445df63bb33c65a"
+   }
+  ]
+ },
+ {
+  "comparison_id": "cmp-fixture-wdbc-seed7",
+  "subset_seed": 7,
+  "runs": [
+   {
+    "method": "kmeans",
+    "run_id": "run-79a5ca22edb64f0e999b88b37f6501be"
+   },
+   {
+    "method": "spectral",
+    "run_id": "run-51ed4a607b604e75b9754d55037ef28a"
+   },
+   {
+    "method": "qaoa",
+    "run_id": "run-304f72cad16a41f18fd84b6ab5e66694"
+   }
+  ]
+ },
+ {
+  "comparison_id": "cmp-fixture-failed",
+  "subset_seed": null,
+  "runs": [
+   {
+    "method": "fixture",
+    "run_id": "run-cd793902ead644e684eeb91b75b93eb4"
+   }
+  ]
+ },
+ {
+  "comparison_id": "cmp-fixture-invalid",
+  "subset_seed": null,
+  "runs": [
+   {
+    "method": "fixture",
+    "run_id": "run-c0984e849b9e4605aa46f144c18865f6"
+   }
+  ]
+ }
+]

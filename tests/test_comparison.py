@@ -11,7 +11,7 @@ from quantum_clustering.comparison import (
     settings_from_config,
 )
 from quantum_clustering.data import EvaluationLabels, FeatureData
-from quantum_clustering.run_records import load_run, validate_run_record
+from quantum_clustering.run_records import load_run, method_of, summary_rows, validate_run_record
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_comparison_config(ROOT / "configs/end_to_end_comparison.json")
@@ -128,6 +128,14 @@ class RunTests(unittest.TestCase):
             self.assertEqual(s["attempts"], 2)
             self.assertEqual(s["valid"] + s["invalid"] + s["failed"], 2)
         self.assertGreater(summary["qaoa"]["shots_total"], 0)
+
+    def test_method_is_one_shared_mapping(self):
+        rows = {r["run_id"]: r for r in summary_rows(self.records)}
+        for record, row in zip(self.records, comparison_rows(self.records)):
+            self.assertEqual(method_of(record), row["method"])
+            self.assertEqual(rows[record["run_id"]]["method"], row["method"])
+        self.assertEqual({row["method"] for row in self.rows}, {"kmeans", "spectral", "qaoa"})
+        self.assertEqual(method_of({"kind": "fixture", "configuration": {}}), "fixture")
 
     def test_checksum_mismatch_is_rejected(self):
         settings = settings_from_config({**small_config(), "dataset": {"id": "x", "sha256": "0" * 64}})

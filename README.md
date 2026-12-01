@@ -167,14 +167,14 @@ are ideal simulations, not noise or hardware runs. `run_qaoa_experiment` saves a
 run as the same v1 run record as the K-Means and spectral baselines, with training and
 final-sampling resources and the decoding summary.
 
-## Application contract (proposal)
+## Application contract
 
 [docs/application_contract.md](docs/application_contract.md) proposes the screens of
 the planned React interface and the HTTP API it would use with a FastAPI backend. It
 reuses the v1 run record and its exports, separates supported, planned, and
-demonstration-only options, and lists simulation limits and open decisions. Nothing
-in it is implemented yet; it is for team review before the interface work in Issues
-#25 and #26.
+demonstration-only options, and lists simulation limits and open decisions. The
+fixture-mode interface implements its shapes; the backend (Issue #39) and live
+integration (Issue #26) are still to come.
 
 ## End-to-end comparison
 
@@ -190,3 +190,12 @@ The optimizer comparison across COBYLA, SPSA, and Adam remains separate work.
 The untuned settings and small subsets make these ideal simulation results
 descriptive. Read [docs/end_to_end_comparison.md](docs/end_to_end_comparison.md)
 for the design and results.
+
+## Application interface (fixture mode)
+
+The React interface lives in [app/frontend](app/frontend/README.md). It follows the
+screens and API shapes of [docs/application_contract.md](docs/application_contract.md)
+and currently runs in **fixture mode**: requests are checked and serialized, then saved
+example records from the real pipeline are replayed; nothing is executed. Run it with
+`npm install && npm run dev` in `app/frontend/`. Live integration with a FastAPI backend
+is planned in Issues #26 and #39.
