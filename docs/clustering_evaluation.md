@@ -148,5 +148,6 @@ summaries, and disclose the number of available observations/runs.
 Tests include a hand-computed one-dimensional Silhouette, perfect and crossed
 ARI cases, renamed group labels, reordered IDs, singleton/invalid partitions,
 independent metric failures, saved JSON/CSV, and K-Means/PCA handoffs. The notebook
-contains synthetic checks and an optional small WDBC integration example, not a
-final benchmark, clinical classifier, or quantum-advantage claim.
+uses a four-point fixture to demonstrate scoring and recorded runtime. See
+[15_end_to_end_comparison.ipynb](../notebooks/15_end_to_end_comparison.ipynb) for
+the matched WDBC comparison.
