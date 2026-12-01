@@ -1,0 +1,491 @@
+# Application screens and frontend/backend contract (proposal)
+
+This is the design for [Issue #24](https://github.com/Zorng/QCluster-Lab/issues/24). It
+proposes the screens of the React experiment interface, the HTTP API between that
+interface and a FastAPI backend, and where the boundary between them sits.
+
+**Status: proposal for team review. Nothing here is implemented.** No endpoint, server,
+or UI exists yet. #25 builds the interface against fixture data shaped like the
+examples below; #26 connects it to real endpoints. A backend task that implements the
+endpoints does not exist yet (see [Open decisions](#open-decisions)).
+
+The contract reuses what the pipeline already produces:
+
+- inputs and handoffs from [pipeline_interfaces.md](pipeline_interfaces.md) (#10);
+- the v1 run record and its exports from [run_records.md](run_records.md) (#11);
+- metric values and reasons from [clustering_evaluation.md](clustering_evaluation.md) (#22);
+- method settings from `configs/` and the method docs.
+
+It does **not** define a second result format. A completed run is returned as the
+existing v1 `RunRecord`, unchanged, plus a small API envelope (status and download links).
+
+## Principles
+
+| Rule | Consequence for the UI and API |
+|---|---|
+| **Labels never enter an algorithm.** Diagnoses (`B`/`M`) are reference data for evaluation only. | The diagnosis column is never offered as a feature, a projection axis or a selection criterion. It appears only as a reference in results (ARI, an optional reference overlay). The API rejects any request that names it as a feature. |
+| **Unavailable is not zero.** | Every metric is `{value, reason}`. `value: null` is shown with its reason ("not configured", "undefined for one group"). `0.0` is shown as a real score. |
+| **Supported, planned and unavailable are visibly different.** | `GET /capabilities` lists each option with a status. Planned options are shown disabled with a reason, never hidden behind a working-looking control. |
+| **Projections are not clustering representations.** | A 2-D picture of the samples is a display projection, labelled as such. The representation the algorithm used (scaled features, PCA scores or a graph) is reported separately from it. |
+| **Simulation is labelled as simulation.** | Every quantum result states the device (an ideal PennyLane simulator today) and shows `hardware: false`. Resource counts (circuits, shots) are simulator counts. |
+| **One attempt, one record.** | Each method run is its own run record with its own `run_id`, including invalid and failed attempts. A comparison groups several run IDs; it never merges or averages them. |
+| **Algorithms stay in the Python package.** | The backend calls existing functions (`run_kmeans_experiment`, `run_spectral_experiment`, …). The frontend never computes clusters, metrics or projections. |
+
+## Workflow
+
+```text
+Dataset ─▶ Features & preprocessing ─▶ Experiment ─▶ Run status ─▶ Results ─▶ Export
+ (validate)     (choose, scale, PCA)     (preset /       (queued /      (per run,
+                                          advanced)       running /      compare)
+                                                          failed)
+```
+
+Defaults come first: the prepared WDBC dataset, all 30 features, z-score scaling, a
+preset experiment. Every default can be opened under **Advanced** and changed.
+
+## Capabilities today
+
+What a backend could run now with existing functions, and what must be shown as
+unavailable. `GET /capabilities` returns this table as data (example below).
+
+| Area | Option | Status | Source / reason |
+|---|---|---|---|
+| Dataset | Prepared WDBC file (569 rows, 30 features, checksum-verified) | supported | `load_wdbc` (#1) |
+| Dataset | Upload your own CSV | **planned** | No general CSV loader exists; `load_wdbc` reads only the WDBC format |
+| Dataset | Missing values | **rejected** | Current policy: the loader and scaler reject missing or nonnumeric values; there is no imputation |
+| Subset | Seeded random subset of *n* rows, label-free | supported | `select_subset(features, n, seed)` |
+| Features | Choose any of the 30 numeric features | supported (thin backend helper needed) | Column selection on `FeatureData`; no dedicated function yet |
+| Preprocessing | `zscore` or `range` scaling | supported | `fit_scaler` (#2) |
+| Preprocessing | Classical PCA, *k* components | supported | `fit_pca` (#3) |
+| Preprocessing | Quantum PCA | **demonstration only** | Two original features, *k* = 1, simulator; not a clustering input (#5, #6). Offered as a separate comparison view, disabled as a preprocessing step |
+| Method | Direct K-Means | supported | `run_kmeans_experiment` (#21) |
+| Method | Spectral clustering on a similarity graph | supported | `run_spectral_experiment` (#13, #14) |
+| Method | QAOA on the graph objective (ideal simulation) | supported | `run_qaoa_experiment` (#16, #37); at most 20 samples |
+| Graph | Full RBF, k-NN union, k-NN mutual; σ fixed or median | supported | `GraphConfig` (#13) |
+| Metrics | Silhouette (shared scaled original space), ARI | supported | #22 |
+| Metrics | Davies–Bouldin, resampling stability | **planned** | Deferred in #22 |
+| Execution | Ideal simulation | supported | PennyLane `default.qubit` |
+| Execution | Noise models, ZNE, hardware | **planned** | Not implemented |
+| Mode | Classification | **later, separate mode** | Out of scope for this interface |
+| Export | `record.json`, `record.csv`, `summary.csv`, `input_features.csv` | supported | #11 runner |
+
+### Limits the UI must enforce (and the API must re-check)
+
+| Limit | Value | Why |
+|---|---|---|
+| QAOA subset size | 2 ≤ *n* ≤ 20 | One qubit per sample; statevector memory is 2ⁿ (`EXACT_MAX_VERTICES`). A lower default (for example 12) is an open decision |
+| QAOA depth *p* | ≥ 1 | Two-qubit gates grow as *p*·*n*(*n*−1)/2 |
+| QAOA shots | final ≥ 1; training ≥ 0 (0 = exact expectation) | `QAOAConfig` |
+| Spectral / graph subset | 2 ≤ *n* ≤ 569; k-NN needs neighbours < *n* | Dense *n*×*n* matrices; fine at WDBC size |
+| K-Means subset | 2 ≤ *n* ≤ 569 | Needs at least *k* distinct rows |
+| PCA components | 1 ≤ *k* ≤ min(*n* − 1, features, rank) | `fit_pca` |
+| Quantum PCA | exactly 2 features, *k* = 1 | Demonstration design |
+| Clusters | *k* = 2 | Current solver contract for all methods |
+
+When a value is outside a limit, the UI disables **Run** and says which limit and why,
+before any request is sent.
+
+## Screens
+
+Sketches are low-fidelity: they fix content and states, not styling.
+
+### 1. Dataset
+
+```text
+┌ QCluster Lab ─────────────────────────────────────────── [Simulation only] ┐
+│ ① Dataset   ② Features   ③ Experiment   ④ Runs                              │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Choose data                                                                  │
+│  (•) Prepared: WDBC breast cancer (UCI, CC BY 4.0)                           │
+│  ( ) Upload CSV                              [disabled] Planned: no general  │
+│                                                          CSV loader yet      │
+│ Validation                                          ✓ passed                 │
+│  Rows 569 · numeric features 30 · unique IDs 569 · missing values 0          │
+│  Checksum d606af41…  ✓ matches data/README.md                               │
+│  Reference column "diagnosis" (B 357 / M 212): evaluation only, never a      │
+│  feature                                                                     │
+│                                                          [ Continue → ]      │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+States: **loading** (spinner, "Validating…"); **failed** (list each problem with its
+row/column, for example "row 17: missing value in texture_mean; missing values are
+rejected, no imputation"; Continue disabled); **file absent on server** ("Prepared
+dataset not found on the server. Download it as described in data/README.md").
+
+### 2. Features and preprocessing
+
+```text
+│ Features (30 of 30 selected)                    [Select all] [Clear]        │
+│  Mean   ☑ radius ☑ texture ☑ perimeter … ☑ fractal_dimension               │
+│  SE     ☑ radius …                                                           │
+│  Worst  ☑ radius …                                                           │
+│  (diagnosis is not listed: it is reference data)                             │
+│ Scaling    (•) z-score   ( ) range                                           │
+│ Reduction  ( ) none  (•) classical PCA, components [2]                       │
+│            ( ) quantum PCA                     [disabled] Demonstration only:│
+│                                                exactly 2 features, k = 1;    │
+│                                                see the PCA comparison view   │
+│ ▸ Advanced: scaler fit population (full dataset ▾)                           │
+```
+
+Validation: at least one feature; PCA *k* within limits ("k must be ≤ 7 for 8
+samples"); scaling that drops constant columns is reported, not hidden.
+
+### 3. Experiment
+
+```text
+│ Preset                                                                       │
+│  [■ Classical baselines]  K-Means + spectral · 40 samples · seed 42          │
+│  [□ Small QAOA]           QAOA p = 1 + K-Means + spectral · 12 samples       │
+│ Subset   size [40]  seed [42]        (label-free random rows)                │
+│ Methods  ☑ K-Means   ☑ Spectral   ☑ QAOA                                     │
+│ Evaluation ☑ Silhouette ☑ ARI (uses diagnoses after clustering only)        │
+│ ▸ Advanced                                                                   │
+│    Graph: kind [k-NN RBF ▾] σ [median ▾] neighbours [10] symmetrize [union]  │
+│    K-Means: init k-means++ · n_init 10 · seed 42 · max_iter 300              │
+│    QAOA: p [1] λ [1.0] training shots [0] final shots [1024]                 │
+│          optimizer [COBYLA ▾] budget [80 evaluations] start [0.2, 0.2]       │
+│ ⚠ QAOA needs ≤ 20 samples (one qubit per sample). Current: 40. Reduce the    │
+│   subset or untick QAOA to run.                                              │
+│                                    [ Run 3 experiments ] (disabled: limit)   │
+```
+
+The button states how many runs (one per method) a submission creates. It is disabled
+while a submission is in flight, so a double click cannot submit twice.
+
+### 4. Run status
+
+```text
+│ Comparison cmp-7f3a…  submitted 14:02                                        │
+│  K-Means   run-28e4…  ● completed   0.13 s                [View]             │
+│  Spectral  run-91bc…  ◌ running     stage: graph           [—]               │
+│  QAOA      —          not requested                                          │
+```
+
+States: **queued**, **running** (with the current stage when the backend knows it),
+**completed**, **completed but invalid** (amber, with the validity reason, for
+example `only_one_nonempty_group`), **failed** (red, with `failure_reason`; partial
+timing and resources still viewable), **lost** (the backend restarted and no record
+was saved; see open decision 4). Polling stops when every run is finished or the user
+leaves the screen.
+
+### 5. Results
+
+```text
+│ run-28e4…  K-Means · experiment · completed · valid       [Simulation: n/a]  │
+│ Clusters      0: 6 samples   1: 2 samples   (singletons 0)                    │
+│ Metrics       Silhouette 0.409   ARI 1.000                                   │
+│               DBI: unavailable (planned)                                     │
+│ Cost          K-Means SSE 57.77 (not comparable with other methods' costs)   │
+│ Resources     circuits 0 · shots 0 · objective evaluations: unknown (library │
+│               does not expose them)                                          │
+│ Time          0.13 s pipeline · 0.004 s metrics · boundary preprocessing→    │
+│               partition                                                      │
+│ Projection    [scatter]  Display projection: PCA-2 of the scaled evaluation  │
+│               space. Not the clustering representation.                      │
+│               ☐ overlay reference diagnoses (evaluation only)                │
+│ Provenance    commit 901feeb · clean · dataset checksum ✓ · seeds …          │
+│ ▸ Configuration snapshot (JSON)                                              │
+│ Export  [record.json] [record.csv] [summary.csv] [input_features.csv]        │
+```
+
+A comparison view lists several runs side by side, one column per run, using the same
+rows. It never averages runs or adds a combined score. Costs from different methods
+are shown in separate rows with a "not comparable" note.
+
+**QAOA runs** add, from `outputs.qaoa`: the selected assignment's cost, the sampled
+mean cost (an estimate of the expectation, not the answer's cost), the most frequent
+string for contrast, valid shots out of total shots, the answer-selection policy name,
+qubits and two-qubit gates per layer, and training versus final-sampling circuits and
+shots. A completed run with no two-group sample is shown as invalid with reason
+`no_two_group_assignment_sampled`; a failed optimizer shows `optimizer_failed: …`.
+
+**Empty states:** no runs yet ("Run an experiment to see results"); a metric that is
+not configured; an invalid partition (metrics hidden, reason shown); a failed run
+(failure reason, partial timing and resources, no cluster sizes).
+
+## API
+
+Base path `/api/v1`, JSON over HTTP. Field names follow the Python records
+(snake_case). Times are ISO 8601 UTC. IDs are opaque strings.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /capabilities` | Supported, planned and unavailable options, with limits and reasons |
+| `GET /datasets` | Prepared datasets the server can load |
+| `POST /datasets/validate` | Validate a prepared dataset (or, later, an uploaded CSV) and return its schema |
+| `POST /runs` | Submit one comparison: one run per selected method |
+| `GET /comparisons/{comparison_id}` | Status of every run in a submission |
+| `GET /runs/{run_id}/status` | Lightweight status for polling |
+| `GET /runs/{run_id}` | The v1 run record in an envelope with download links |
+| `GET /runs` | Summary rows of saved runs (`summary_rows`), newest first |
+| `GET /runs/{run_id}/exports/{file}` | Download `record.json`, `record.csv`, `summary.csv` or `input_features.csv` |
+
+### `GET /capabilities` (excerpt)
+
+```json
+{
+  "api_version": 1,
+  "execution": {"mode": "simulation", "hardware": false, "device": "default.qubit"},
+  "options": [
+    {"area": "method", "id": "kmeans", "status": "supported"},
+    {"area": "method", "id": "spectral", "status": "supported"},
+    {"area": "method", "id": "qaoa", "status": "supported",
+     "limits": {"n_samples": {"min": 2, "max": 20}, "p": {"min": 1},
+                "final_shots": {"min": 1}, "optimization_shots": {"min": 0}},
+     "optimizers": ["cobyla", "spsa", "adam"]},
+    {"area": "preprocessing", "id": "quantum_pca", "status": "demonstration_only",
+     "reason": "two original features, k = 1; not a clustering input"},
+    {"area": "dataset", "id": "csv_upload", "status": "planned",
+     "reason": "no general CSV loader"},
+    {"area": "metric", "id": "davies_bouldin", "status": "planned"}
+  ],
+  "missing_data_policy": "reject",
+  "n_clusters": [2]
+}
+```
+
+### `POST /datasets/validate`
+
+Request:
+
+```json
+{"dataset_id": "wdbc"}
+```
+
+Response `200`:
+
+```json
+{
+  "dataset_id": "wdbc",
+  "valid": true,
+  "source": {"name": "UCI WDBC", "license": "CC BY 4.0",
+             "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+             "checksum_matches_documented": true},
+  "n_rows": 569,
+  "id_field": "first field: original sample ID, kept as a string",
+  "features": [{"name": "mean_radius", "group": "mean"}, "… 30 in source order …"],
+  "reference": {"name": "diagnosis", "role": "evaluation_only",
+                "counts": {"B": 357, "M": 212}},
+  "checks": {"unique_ids": true, "missing_values": 0, "nonfinite_values": 0,
+             "duplicate_feature_rows": 0, "zero_variance_features": []},
+  "problems": []
+}
+```
+
+When validation fails, the response is still `200` with `"valid": false` and each
+problem listed (`{"row": 17, "column": "texture_mean", "code": "missing_value",
+"message": "…"}`). A malformed request is `422`.
+
+### `POST /runs`
+
+Header `Idempotency-Key: <uuid>` is required. Resending the same key returns the
+original response instead of starting new runs.
+
+```json
+{
+  "dataset_id": "wdbc",
+  "subset": {"n_samples": 40, "seed": 42},
+  "features": ["mean_radius", "mean_texture", "… or omit for all 30 …"],
+  "preprocessing": {"scaling": "zscore", "pca_components": 2},
+  "methods": [
+    {"method": "kmeans", "config": {"n_init": 10, "random_state": 42}},
+    {"method": "spectral",
+     "graph": {"kind": "knn_rbf", "sigma": "median_pairwise_distance",
+               "n_neighbors": 10, "symmetrization": "union"}}
+  ],
+  "evaluation": {"metrics": ["silhouette", "ari"], "space": "zscore_original_features"}
+}
+```
+
+A QAOA method entry, accepted only when `subset.n_samples` ≤ 20. Its fields map to
+`QAOAConfig`, `OptimizerConfig`, `OptimizationBudget` and `initial_parameters` of
+`run_qaoa_experiment`. Send `"parameters": [γ₀, β₀, …]` instead of `optimizer`, `budget`
+and `initial_parameters` to run fixed angles:
+
+```json
+{"method": "qaoa",
+ "graph": {"kind": "full_rbf", "sigma": "median_pairwise_distance"},
+ "config": {"p": 1, "penalty": 1.0, "optimization_shots": 0, "final_shots": 1024, "seed": 1234},
+ "optimizer": {"method": "cobyla", "seed": 42},
+ "budget": {"max_objective_evaluations": 80, "max_shots": 0},
+ "initial_parameters": [0.2, 0.2]}
+```
+
+Response `202`:
+
+```json
+{
+  "comparison_id": "cmp-7f3a…",
+  "runs": [
+    {"method": "kmeans", "run_id": "run-28e47b2af8324291b324188319953bfd", "state": "queued"},
+    {"method": "spectral", "run_id": "run-91bc…", "state": "queued"}
+  ]
+}
+```
+
+Errors use one shape:
+
+```json
+{"error": {"code": "limit_exceeded",
+           "message": "QAOA needs at most 20 samples (one qubit per sample)",
+           "field": "subset.n_samples", "limit": 20, "value": 40}}
+```
+
+| Status | `code` examples |
+|---|---|
+| `422` | `invalid_field`, `limit_exceeded`, `reference_column_as_feature`, `unknown_feature` |
+| `409` | `idempotency_conflict` (same key, different body) |
+| `501` | `capability_planned` (for example a CSV upload or a noise model today) |
+| `404` | `dataset_not_found`, `run_not_found` |
+
+Run IDs are reserved at submission, so the IDs shown while queued are the IDs of the
+saved records. Each method runs through its existing `run_*_experiment` function with
+those IDs.
+
+### `GET /runs/{run_id}/status`
+
+```json
+{"run_id": "run-91bc…", "comparison_id": "cmp-7f3a…", "method": "spectral",
+ "state": "running", "stage": "graph", "submitted_at": "2026-12-01T07:02:11Z",
+ "started_at": "2026-12-01T07:02:12Z", "finished_at": null}
+```
+
+`state` is one of `queued`, `running`, `completed`, `failed` or `lost`. These are
+backend job states: the v1 record is written only when a run ends, so it cannot
+describe a queued or running job. Once the state is `completed` or `failed`, the record
+is authoritative. A `completed` run can still be **invalid**: read `validity` in the
+record.
+
+### `GET /runs/{run_id}`
+
+The unchanged v1 record in `record`, plus links. Excerpt from a real K-Means run on
+8 WDBC samples:
+
+```json
+{
+  "run_id": "run-28e47b2af8324291b324188319953bfd",
+  "state": "completed",
+  "links": {
+    "record.json": "/api/v1/runs/run-28e4…/exports/record.json",
+    "summary.csv": "/api/v1/runs/run-28e4…/exports/summary.csv"
+  },
+  "record": {
+    "schema_version": 1,
+    "kind": "experiment",
+    "run_id": "run-28e47b2af8324291b324188319953bfd",
+    "sample_ids": ["852631", "862989", "864496", "869218", "88147202", "884948", "8912055", "925277"],
+    "status": "completed",
+    "failure_reason": null,
+    "validity": {"valid": true, "reason": null},
+    "outputs": {
+      "solver": {"labels": [1, 0, 0, 0, 0, 1, 0, 0], "status": "completed",
+                 "n_clusters": 2, "valid": true, "reason": null,
+                 "objective_value": 57.767598395242096},
+      "partition": {"valid": true, "observed_clusters": 2,
+                    "cluster_sizes": {"0": 6, "1": 2}, "singleton_count": 0},
+      "artifacts": {"files": ["input_features.csv", "record.csv", "summary.csv", "record.json"]}
+    },
+    "metrics": {"ari": {"value": 1.0, "reason": null},
+                "silhouette": {"value": 0.4090333901407637, "reason": null}},
+    "resources": {
+      "total": {"objective_evaluations": null, "circuit_executions": 0, "shots": 0,
+                "gradient_evaluations": 0},
+      "unavailable": {"training": "scikit-learn does not expose total internal SSE evaluations across starts"}
+    },
+    "timing": {"boundary": "preprocessing_to_partition_v1",
+               "end_to_end_seconds": 0.1327, "metrics_seconds": 0.0040}
+  }
+}
+```
+
+The same run when it fails or is invalid (both from the existing fixture runner):
+
+```json
+{"status": "failed", "failure_reason": "fixture_solver_failure",
+ "validity": {"valid": false, "reason": "fixture_solver_failure"},
+ "metrics": {"ari": {"value": null, "reason": "not_configured"},
+             "silhouette": {"value": null, "reason": "not_configured"}}}
+```
+
+```json
+{"status": "completed", "failure_reason": null,
+ "validity": {"valid": false, "reason": "only_one_nonempty_group"}}
+```
+
+Rules for the frontend:
+
+- Display `run_id` everywhere a run appears, and in exported file names.
+- `metrics.*.value === null` means unavailable: show `reason`. Never render it as 0.
+- `resources.*` counters can be `null` (unknown); show "unknown" with the matching
+  `resources.unavailable` note, never 0.
+- `outputs.artifacts.directory` (an absolute server path) is removed by the API;
+  download through `links` only.
+- The record's `outputs.evaluation` holds the reference labels used for ARI. The UI
+  may show them only in result views, as reference data, never as a selectable input.
+
+### `GET /runs`
+
+Returns `summary_rows(records)` from `run_records.py`, one row per saved attempt
+including failures, newest first, with `?limit=` and `?cursor=` paging. Each row
+includes `run_id`, `status`, `valid`, `reason`, `end_to_end_seconds`,
+`cluster_sizes`, `metric_ari`, `metric_ari_reason`, `metric_silhouette`,
+`metric_silhouette_reason`, resource counters and `code_commit`.
+
+### Exports
+
+`GET /runs/{run_id}/exports/{file}` serves the files the runner already writes in
+`results/<run-id>/`, unchanged: `record.json` (authoritative), `record.csv`,
+`summary.csv`, `input_features.csv`. A run with no `record.json` is incomplete and its
+exports return `404 run_incomplete`.
+
+## Frontend/backend boundary
+
+| Frontend (React, #25 and #26) | Backend (FastAPI, task to be created) | Python package (existing) |
+|---|---|---|
+| Forms, client-side limit checks, states, polling, rendering records, download links | Validates requests again, reserves run IDs, runs jobs, keeps job state, removes local paths, serves files | Loading, scaling, PCA, graphs, K-Means, spectral, QAOA, metrics, run records |
+| Never computes clusters, metrics, projections or costs | Never reimplements algorithms; calls `run_*_experiment` | Has no HTTP or UI dependency |
+| Talks to the API through one adapter module, so fixture responses (#25) and live responses (#26) are interchangeable | Returns only the shapes in this document | |
+
+The fixture adapter in #25 returns the example payloads above (and invalid, failed,
+empty and loading variants), and the UI marks fixture mode visibly ("Fixture data:
+nothing is executed").
+
+## Open decisions
+
+These need team agreement. None of them is implemented, and the UI must not present
+them as working.
+
+1. **Backend owner and issue.** #26 needs FastAPI endpoints, but no issue covers
+   building them. FastAPI is not yet a dependency.
+2. **QAOA as an experiment: resolved by #37.** `run_qaoa_experiment` saves QAOA runs
+   as v1 records with timed stages, optimizer (training) and final-sampling resources,
+   and the decoding summary under `outputs.qaoa`. Still open: the default QAOA subset
+   size and settings (decision 6).
+3. **Display projection.** Records store the representation's metadata, not its
+   coordinates. Proposal: the backend computes a 2-D PCA of the shared evaluation
+   space, labelled "display projection", as a separate field or endpoint. The
+   alternative is adding coordinates to the record. Either way it must stay distinct
+   from the clustering representation.
+4. **Job state outside the record.** The runner is synchronous and writes a record
+   only at the end. The backend needs its own job table (queued, running, stage).
+   If the process dies, no record exists: report `lost`, not `failed` with an
+   invented reason. Cancellation is not supported by the runner.
+5. **Comparison grouping.** v1 records have no comparison ID. Proposal: store
+   `comparison_id` in `configuration`, which the schema already allows as a free JSON
+   object, rather than changing the schema. The `run_*_experiment` wrappers do not yet
+   take an extra configuration field, so they would need a small parameter for it.
+6. **Default sizes.** Preset subset sizes (40 for classical methods; QAOA at most 20,
+   perhaps 12 by default) and the evaluation fit population need agreement with the
+   experiment owners.
+7. **CSV upload.** Needs a general loader with the same validation and label-separation
+   rules (which column is the ID, which is the reference) before it can be offered.
+8. **QAOA answer-selection policy.** #16's lowest-cost two-group rule is still marked
+   "to be agreed"; the results screen should show the policy name from the record.
+
+## Review
+
+To be reviewed with the backend and experiment-result contributors (Vorak-Tong for
+#10, #11, #21–#23; Zorng for the data, PCA and application issues). Record
+agreed changes here and keep unresolved items in [Open decisions](#open-decisions).

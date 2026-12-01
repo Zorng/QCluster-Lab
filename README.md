@@ -167,6 +167,15 @@ are ideal simulations, not noise or hardware runs. `run_qaoa_experiment` saves a
 run as the same v1 run record as the K-Means and spectral baselines, with training and
 final-sampling resources and the decoding summary.
 
+## Application contract (proposal)
+
+[docs/application_contract.md](docs/application_contract.md) proposes the screens of
+the planned React interface and the HTTP API it would use with a FastAPI backend. It
+reuses the v1 run record and its exports, separates supported, planned, and
+demonstration-only options, and lists simulation limits and open decisions. Nothing
+in it is implemented yet; it is for team review before the interface work in Issues
+#25 and #26.
+
 ## End-to-end comparison
 
 Open [notebooks/15_end_to_end_comparison.ipynb](notebooks/15_end_to_end_comparison.ipynb)
