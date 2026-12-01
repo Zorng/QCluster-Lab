@@ -91,5 +91,4 @@ class SharedAngleQAOAFixture:
                                    {"kind": "shared_parameter_qaoa_validation_fixture", "backend": "numpy_statevector",
                                     "mode": "finite_shots" if self.shots else "exact_reference",
                                     "shots_per_circuit": self.shots, "sampling_seed": self.seed,
-                                    "execution_unit": "one_logical_numpy_circuit_simulation",
-                                    "production_integration": "pending_issue_16"})
+                                    "execution_unit": "one_logical_numpy_circuit_simulation"})
