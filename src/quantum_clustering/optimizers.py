@@ -218,11 +218,13 @@ class _EvaluationError(RuntimeError):
 
 
 class _Ledger:
-    def __init__(self, budget: OptimizationBudget):
+    def __init__(self, budget: OptimizationBudget, started: float):
         self.budget = budget
+        self.started = started
         self.usage = ResourceUsage()
         self.purposes = {name: ResourceUsage() for name in ("optimization", "gradient", "monitoring", "calibration")}
         self.trace: list[dict[str, Any]] = []
+        self.trace_elapsed_seconds: list[float] = []
         self.accounting_complete = True
         self.best: tuple[np.ndarray, float] | None = None
 
@@ -252,6 +254,8 @@ class _Ledger:
             self.accounting_complete = False
             entry["reason"] = f"accounting_incomplete: {type(exc).__name__}: {exc}"
             raise _EvaluationError(entry["reason"]) from exc
+        finally:
+            self.trace_elapsed_seconds.append(perf_counter() - self.started)
         if not isinstance(evaluation, ObjectiveEvaluation):
             self.accounting_complete = False
             entry["reason"] = "accounting_incomplete: callback did not return ObjectiveEvaluation"
@@ -289,6 +293,7 @@ class _Ledger:
         self.trace.append({"kind": "gradient_complete", "purpose": "gradient", "status": "completed",
                            "parameters": parameters.tolist(), "gradient": values.tolist(), "loss": None,
                            "resources": asdict(usage), "cumulative_resources": asdict(self.usage), "reason": None})
+        self.trace_elapsed_seconds.append(perf_counter() - self.started)
 
 
 @dataclass(frozen=True)
@@ -319,13 +324,13 @@ def run_optimizer(
     if config.method == "adam" and problem.gradient_factory is None:
         raise ValueError("Adam requires an explicit gradient_factory")
     settings = config.settings
-    ledger = _Ledger(budget)
     rng = np.random.default_rng(config.seed)
     loss, updates = None, 0
     status, termination = "completed", "update_limit_reached"
     backend_result, gradient_plans = None, []
     backend_notices = []
     started = perf_counter()
+    ledger = _Ledger(budget, started)
 
     def request(parameters):
         return EvaluationRequest(problem.objective, parameters, problem.spec, problem.evaluation_bound)
@@ -407,7 +412,7 @@ def run_optimizer(
                 "backend_warnings": [f"{notice.category.__name__}: {notice.message}" for notice in backend_notices],
                 "gradient_plans": gradient_plans,
                 "usage_by_purpose": {name: asdict(usage) for name, usage in ledger.purposes.items()},
-                "elapsed_seconds": elapsed}
+                "elapsed_seconds": elapsed, "trace_elapsed_seconds": ledger.trace_elapsed_seconds}
     return OptimizerRun(result, metadata, tuple(ledger.trace), ledger.accounting_complete)
 
 

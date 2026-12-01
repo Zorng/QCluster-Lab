@@ -135,6 +135,10 @@ Silhouette to select an optimizer's returned vector.
 `OptimizerRun.result` is the unchanged shared `OptimizerResult`; `.to_dict()` also
 includes configuration, versions, initial vector, restart index, resource bounds,
 gradient metadata, per-purpose totals, update count, actual elapsed time, and trace.
+The `trace_elapsed_seconds` array gives one measured timestamp per trace event,
+relative to the start of optimization. Objective timestamps mark completion of
+the callback and include simulation and elapsed adapter work. Timing is stored
+separately from the numerical trace.
 Resource-accounting certainty is explicit. Passing `.result` to
 `tracker.record_optimizer` charges its complete totals once; do not also charge
 its internal trace requests. Unknown consumption is not eligible for comparison.
@@ -161,4 +165,55 @@ noise diagnostics separately from optimization.
 
 The [end-to-end comparison](end_to_end_comparison.md) from Issue #40 uses
 COBYLA for QAOA, with exact training expectations and finite-shot final sampling.
-A matched WDBC comparison of COBYLA, SPSA, and Adam remains separate work.
+
+## Matched WDBC optimizer study (Issue #48)
+
+[Notebook 16](../notebooks/16_optimizer_comparison.ipynb) runs COBYLA, first-order
+SPSA, and Adam through `run_qaoa_experiment`. The declared protocol and all
+optimizer settings are in [optimizer_comparison.json](../configs/optimizer_comparison.json).
+Use the project notebook kernel and the checksum-matched WDBC file.
+
+| Control | Declared setting |
+|---|---|
+| Observation sets | Eight rows per subset selected without diagnoses. Seed 48 is for development. Seeds 4801 and 4802 are reserved for evaluation. The notebook checks that the three sets are disjoint. |
+| Clustering input | Z-score scaling and two classical PCA components fitted on each selected subset, followed by the same full RBF graph and median bandwidth. |
+| Objective and initialization | Similarity cut plus balance penalty with λ = 1, depth p = 1, and starting angles (0.2, 0.2). |
+| Evaluation | Silhouette on shared scaled original features using a scaler fitted on all unlabeled WDBC rows. Diagnose agreement with ARI after clustering. Development runs omit reference diagnoses. |
+| Training conditions | Separate exact-expectation and ideal finite-shot runs. Both allow up to 400 charged evaluations. Exact training uses no shots. Sampled training uses 256 shots per evaluation and caps training at 102,400 shots. |
+| Final assessment | Reserve 1,024 fresh shots per attempt. Decode the lowest-cost sampled two-group partition with the shared QAOA selection rule. |
+| Repetitions | Two separate optimizer and QAOA seed pairs per evaluation subset. Derive each pair's run seeds from that pair and the subset seed. Pair them across methods and conditions. QAOA derives separate training and final sampling seeds. Exact training is deterministic for COBYLA and Adam at the same start; their repeat final samples still vary. |
+
+Set `QCLUSTER_OPTIMIZER_PHASE=development` before launching the kernel to run the
+development subset with one repeat pair in both conditions. Default execution
+uses the reserved subsets with both pairs, for 24 attempts. Use only development
+instances for tuning, then freeze any changes to the configuration before
+evaluation. The notebook snapshots the configuration and records its checksum
+with each run.
+
+The largest planned circuit has 36 parameterized gates and 72 shifted
+evaluations per Adam gradient. One initial evaluation and five complete updates,
+each with 72 shifts and one monitoring call, consume 366 evaluations. Before
+running, the notebook checks the actual graph's gradient plan against both caps.
+There are no automatic restarts. Report unused budget when a method stops early
+or the remaining budget cannot cover another complete update.
+
+The convergence plots use the recorded optimization or monitoring points and
+their cumulative objective evaluations, circuits, shots (sampled training), and
+measured optimizer wall time. Resource counters include all charged probes and
+shifted circuits even though those points are excluded from the plotted curves.
+Elapsed optimizer time measures classical simulation and adapter overhead. Final
+sampling, evaluation metrics, and exact enumeration sit outside those curves.
+
+The attempt table separates the measured training objective, sampled final mean,
+exact expectation at returned angles, and selected-assignment cost. The exact
+expectation reuses the probabilities computed for final sampling. A separate
+diagnostic enumerates assignments once per subset with the matching graph and
+penalty, records its own time and work, and reports both unconstrained and
+two-group optima. Only valid selected assignments are compared to the two-group
+optimum. An unavailable metric stays null with its reason.
+
+Each session writes v1 records, attempt and summary CSVs, convergence data and
+plots, and the exact diagnostics under ignored `results/optimizer_comparison/`.
+Summaries group by training condition and optimizer and retain valid, invalid,
+and failed counts. The two reserved subsets support a descriptive comparison of
+small simulated instances.
