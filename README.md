@@ -167,7 +167,9 @@ partition with two nonempty groups; if none is sampled, the result is reported a
 invalid. Expected cost, selected cost, and the most frequent string are reported
 separately, and so are training and final-sampling resources. Read
 [docs/qaoa_circuit.md](docs/qaoa_circuit.md) for the conventions and policy. Results
-are ideal simulations, not noise or hardware runs.
+are ideal simulations, not noise or hardware runs. `run_qaoa_experiment` saves a QAOA
+run as the same v1 run record as the K-Means and spectral baselines, with training and
+final-sampling resources and the decoding summary.
 
 ## Application contract (proposal)
 
