@@ -118,6 +118,19 @@ median-distance rule and is always recorded. Candidate settings are in
 diagonal/tie/duplicate rules, and the isolated-vertex and disconnected-graph policy.
 No diagnosis labels enter construction or tuning.
 
+## Spectral clustering baseline
+
+Open [notebooks/07_spectral_clustering.ipynb](notebooks/07_spectral_clustering.ipynb)
+to cluster a similarity graph with the Ng-Jordan-Weiss method: degree-normalized
+affinity, the leading eigenvectors, unit-length rows, then the direct K-Means step.
+It agrees with scikit-learn's spectral clustering on controlled graphs and returns the
+shared `SolverResult` with sample IDs preserved. Isolated vertices and zero embedding
+rows return an explained unlabeled result; disconnected graphs and ambiguous
+eigenspaces are recorded. Settings are in
+[configs/spectral_baseline.json](configs/spectral_baseline.json). Read
+[docs/spectral_baseline.md](docs/spectral_baseline.md) for how it differs from PCA and
+direct K-Means. It is a comparison baseline and does not optimize the QAOA objective.
+
 ## QAOA optimizer adapter checks
 
 Open [notebooks/13_optimizer_checks.ipynb](notebooks/13_optimizer_checks.ipynb) for
