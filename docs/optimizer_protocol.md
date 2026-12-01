@@ -6,21 +6,22 @@ contracts. Issue #16's production QAOA objective, compiled circuits, graph/penal
 conventions, decoding, and execution/noise configuration remain integration work.
 The fixtures here establish correctness and accounting, not clustering results.
 Open [13_optimizer_checks.ipynb](../notebooks/13_optimizer_checks.ipynb) in the
-project environment and run its cells in order. No new quantum framework is
-required for the fixtures; SciPy is included in the core installation.
+project environment and run its cells in order. The core installation includes
+SciPy and PennyLane.
 
 ## Selected methods and initial settings
 
 Settings are declared in [optimizer_checks.json](../configs/optimizer_checks.json)
 before the notebook runs. They are provisional development settings, not tuned
-recommendations for the final graph instances. Record the exact installed SciPy,
-NumPy, Python, adapter version, configuration, initial vector, and seed per attempt.
+recommendations for the final graph instances. Run records include the installed
+SciPy, NumPy, and PennyLane versions, Python version, adapter version,
+configuration, initial vector, and seed per attempt.
 
 | Method | Implementation | Initial development settings |
 |---|---|---|
 | COBYLA | `scipy.optimize.minimize(method="COBYLA")` | `rhobeg=0.5`, `tol=1e-6`, `max_evaluations=80`; unconstrained, no angle wrapping. |
 | First-order SPSA | Explicit NumPy update | `a=0.1`, `c=0.1`, `A=5`, `alpha=0.602`, `gamma=0.101`, one perturbation pair, at most 30 updates. |
-| Adam | Explicit NumPy Algorithm-1-style update | Learning rate 0.05, beta1 0.9, beta2 0.999, epsilon 1e-8, at most 30 updates. |
+| Adam | `pennylane.AdamOptimizer` | Learning rate 0.05, beta1 0.9, beta2 0.999, epsilon 1e-8, at most 30 updates. |
 
 ```python
 import numpy as np
@@ -44,12 +45,14 @@ COBYLA's `maxiter` option limits function evaluations, not a common iteration
 budget. SciPy changed to PRIMA in 1.16; older compatible installations use a
 different implementation, so preserve the version and do not pool their results.
 SPSA uses independent Rademacher +/-1 perturbations and explicit decreasing gain
-schedules. Adam uses bias-corrected moments with epsilon outside the square root
-of the corrected second moment. This is our documented NumPy implementation,
-not a claim of bitwise equivalence to PennyLane's optimizer variant.
+schedules. PennyLane's Adam applies bias correction through the step size and
+adds epsilon to the square root of the uncorrected second moment. The adapter
+passes the gradient it has already charged to `apply_grad`, so the update itself
+requires no additional objective evaluations.
 
 References: [SciPy COBYLA](https://docs.scipy.org/doc/scipy/reference/optimize.minimize-cobyla.html),
 [SPSA software/method support](https://docs.pennylane.ai/en/stable/code/api/pennylane.SPSAOptimizer.html),
+[PennyLane Adam](https://docs.pennylane.ai/en/stable/code/api/pennylane.AdamOptimizer.html),
 [Kingma and Ba, Adam](https://arxiv.org/abs/1412.6980), and
 [parameter-shift recipes](https://docs.pennylane.ai/en/stable/code/api/pennylane.gradients.param_shift.html).
 
