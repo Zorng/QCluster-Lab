@@ -142,8 +142,9 @@ installation includes SciPy and PennyLane's built-in Adam. Reinstall the core
 package after pulling dependency changes. Read
 [docs/optimizer_protocol.md](docs/optimizer_protocol.md) and
 [configs/optimizer_checks.json](configs/optimizer_checks.json) before changing
-settings. These are correctness demonstrations; production QAOA integration and
-comparative clustering experiments follow Issue #16.
+settings. The [QAOA circuit from Issue #16](docs/qaoa_circuit.md) uses these
+adapters in ideal simulation. Issue #37 records optimizer training and final
+sampling separately through `run_qaoa_experiment`.
 
 ## Graph objective and Ising mapping
 
@@ -179,7 +180,9 @@ the same label-free 12-sample WDBC subsets, with the same representation and sha
 evaluation space, using the settings in
 [configs/end_to_end_comparison.json](configs/end_to_end_comparison.json). Every attempt
 is saved as a v1 run record under ignored `results/end_to_end_comparison/`, and QAOA's
-selected cost is compared with the exact optimum of its objective. The settings are
-untuned and the quantum runs are ideal simulations on small subsets, so the results are
-descriptive, not evidence of quantum advantage. Read
-[docs/end_to_end_comparison.md](docs/end_to_end_comparison.md) for the design.
+selected cost is compared with the exact optimum of its objective. The configured
+QAOA run uses COBYLA with exact training expectations and finite-shot final sampling.
+The optimizer comparison across COBYLA, SPSA, and Adam remains separate work.
+The untuned settings and small subsets make these ideal simulation results
+descriptive. Read [docs/end_to_end_comparison.md](docs/end_to_end_comparison.md)
+for the design and results.

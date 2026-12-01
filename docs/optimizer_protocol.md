@@ -1,13 +1,15 @@
 # QAOA optimizer adapter protocol
 
-Issue #23 selects COBYLA, first-order SPSA, and Adam as methodological contrasts,
-without selecting a winner. These adapters use Issue #10's objective and result
-contracts. Issue #16's production QAOA objective, compiled circuits, graph/penalty
-conventions, decoding, and execution/noise configuration remain integration work.
-The fixtures here establish correctness and accounting, not clustering results.
-Open [13_optimizer_checks.ipynb](../notebooks/13_optimizer_checks.ipynb) in the
-project environment and run its cells in order. The core installation includes
-SciPy and PennyLane.
+Issue #23 implements COBYLA, first-order SPSA, and Adam using Issue #10's
+objective and result contracts. The [QAOA implementation](qaoa_circuit.md)
+from Issue #16 uses all three adapters with the graph objective in ideal
+simulation. Issue #37 adds `run_qaoa_experiment`, which saves optimizer
+training and final sampling as separate resource phases in a v1 run record.
+
+Start with [13_optimizer_checks.ipynb](../notebooks/13_optimizer_checks.ipynb)
+for the adapter fixtures or [09_qaoa_circuit.ipynb](../notebooks/09_qaoa_circuit.ipynb)
+for the integrated QAOA walkthrough. The core installation includes SciPy and
+PennyLane.
 
 ## Selected methods and initial settings
 
@@ -95,17 +97,19 @@ the cost unitary's global phase. Two cost gates and three mixer gates give five
 dependent gate occurrences: a complete basic gate-wise gradient uses ten circuit
 requests, despite having only two shared parameters. Tests compare the shift
 gradient with central differences of an exact-statevector reference at multiple
-points. Reference calculations are test diagnostics, not free gradients in a
-sampled comparison. Both exact and finite-shot fixture calls expose their actual
-logical simulation counts; production compiled/device counts come from #16.
+points. Both exact and finite-shot fixture calls report their logical simulation
+counts.
+
+The integrated `QAOAObjective.problem()` supplies a gate-wise parameter-shift
+plan for the circuit's shared angles. The [QAOA tests](../tests/test_qaoa.py)
+compare it with finite differences of the exact expectation and verify the
+optimizers' resource counts. These exact reference calculations are test
+diagnostics. Sampled runs charge every shifted evaluation and its shots.
+Noise models and hardware compilation need separate validation and accounting.
 
 A central-difference plan is also available for deterministic synthetic checks.
-Its 2d objective estimates and step size are recorded. It is a different explicit
-configuration, not the review's proposed sampled-QAOA gradient route. Small steps
-can amplify sampling fluctuations. Production shared-parameter mapping, gates,
-measurement grouping, and parameter-independent noise assumptions must be
-verified again when Issue #16 is integrated. The fixture proves the supported
-route, not correctness for an unseen production circuit.
+It records its 2d objective estimates and step size. The sampled QAOA path uses
+the gate-wise shift plan.
 
 ## Work, monitoring, and returned parameters
 
@@ -149,10 +153,12 @@ budget. Final candidate selection uses an explicitly declared loss convention;
 fresh finite-shot assessment of a selected candidate belongs to separate final
 evaluation, with its own resource/time accounting.
 
-Compare loss trajectories against consumed objective evaluations/shots and
-runtime, not equal iteration counts. Fix objective identity, parameter order,
-initial vectors, measurement allocation, budget, and execution condition. With
-noise, report repeated independent attempts, including failures. The notebook
-contains correctness demonstrations only; it does not establish which optimizer
-wins on breast-cancer clustering. ZNE and fixed-parameter noise diagnostics remain
-separate tasks and are not silently included in optimization.
+Compare loss trajectories using consumed objective evaluations, shots, and
+runtime. Fix the objective, parameter order, initial vectors, measurement
+allocation, budget, and execution condition. With noise, report repeated
+independent attempts, including failures. Account for ZNE and fixed-parameter
+noise diagnostics separately from optimization.
+
+The [end-to-end comparison](end_to_end_comparison.md) from Issue #40 uses
+COBYLA for QAOA, with exact training expectations and finite-shot final sampling.
+A matched WDBC comparison of COBYLA, SPSA, and Adam remains separate work.
