@@ -21,6 +21,8 @@ from .interfaces import (
     ResourceUsage, RunRecord, SolverResult, WeightedGraph, _json_copy,
     validate_graph_output, validate_representation, validate_solver_output,
 )
+from .pca import fit_pca
+from .preprocessing import fit_scaler
 from .run_records import (
     RESOURCE_FIELDS, RESOURCE_PHASES, code_provenance, feature_identity, save_run,
     software_versions, validate_run_record,
@@ -128,6 +130,24 @@ class RunTracker:
 
 
 Pipeline = Callable[[FeatureData, RunTracker], SolverResult]
+
+
+def prepare_representation(
+    features: FeatureData, *, scaling: str | None, pca_components: int | None,
+    input_metadata: dict[str, Any] | None,
+) -> tuple[FeatureData, dict[str, Any]]:
+    """Apply optional scaling and PCA to selected rows and return their fit metadata."""
+    representation = validate_representation(features)
+    fit = {"input_metadata": input_metadata, "scaler": None, "pca": None}
+    if scaling is not None:
+        scaler = fit_scaler(representation, scaling)
+        representation = scaler.transform(representation)
+        fit["scaler"] = scaler.to_dict()
+    if pca_components is not None:
+        pca = fit_pca(representation, pca_components)
+        representation = pca.transform(representation)
+        fit["pca"] = pca.to_dict()
+    return representation, fit
 
 
 def _seconds(value: float) -> float:

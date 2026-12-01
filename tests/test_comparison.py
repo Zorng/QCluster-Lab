@@ -93,6 +93,8 @@ class RunTests(unittest.TestCase):
             self.assertEqual(len({tuple(r["sample_ids"]) for r in group}), 1)
             self.assertEqual(len({json.dumps(r["configuration"]["representation"], sort_keys=True)
                                   for r in group}), 1)
+            self.assertEqual(len({json.dumps(r["outputs"]["representation"], sort_keys=True)
+                                  for r in group}), 1)
             self.assertEqual(len({json.dumps(r["configuration"]["evaluation"], sort_keys=True)
                                   for r in group}), 1)
 

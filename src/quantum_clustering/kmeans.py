@@ -16,7 +16,7 @@ from sklearn.cluster import KMeans
 from threadpoolctl import threadpool_limits
 
 from .data import EvaluationLabels, FeatureData
-from .experiments import RunTracker, run_experiment
+from .experiments import RunTracker, prepare_representation, run_experiment
 from .interfaces import ResourceUsage, RunRecord, SolverResult, _json_copy, validate_representation
 
 if TYPE_CHECKING:
@@ -170,9 +170,6 @@ def run_kmeans_experiment(
     For already prepared representations use scaling=None/pca_components=None and
     supply their fitted metadata and measured shared_setup_seconds when applicable.
     """
-    from .pca import fit_pca
-    from .preprocessing import fit_scaler
-
     config = KMeansConfig() if config is None else config
     if not isinstance(config, KMeansConfig):
         raise ValueError("config must be KMeansConfig")
@@ -203,16 +200,9 @@ def run_kmeans_experiment(
 
     def pipeline(data: FeatureData, tracker: RunTracker) -> SolverResult:
         with tracker.stage("preprocessing"):
-            representation = validate_representation(data)
-            fit = {"input_metadata": metadata, "scaler": None, "pca": None}
-            if scaling is not None:
-                scaler = fit_scaler(representation, scaling)
-                representation = scaler.transform(representation)
-                fit["scaler"] = scaler.to_dict()
-            if pca_components is not None:
-                pca = fit_pca(representation, pca_components)
-                representation = pca.transform(representation)
-                fit["pca"] = pca.to_dict()
+            representation, fit = prepare_representation(
+                data, scaling=scaling, pca_components=pca_components, input_metadata=metadata,
+            )
             tracker.record_representation(representation, fit=fit)
         with tracker.stage("clustering"):
             fitted = fit_kmeans(representation, config=config)
