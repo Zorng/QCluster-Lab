@@ -200,7 +200,7 @@ content identity or disable reuse. Label reuse and preserve the original run ID.
 
 ## Deterministic examples and checks
 
-Open [04_pipeline_interfaces.ipynb](../notebooks/04_pipeline_interfaces.ipynb) to
+Open [10_pipeline_interfaces.ipynb](../notebooks/10_pipeline_interfaces.ipynb) to
 inspect each handoff and the valid, invalid, and failed outcomes interactively.
 
 From an environment with this package installed, the following is notebook-callable

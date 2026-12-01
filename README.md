@@ -63,7 +63,7 @@ Proposed shared Python contracts and deterministic handoff fixtures are describe
 data formats and define graph, objective, optimizer, solver, and versioned run-record
 boundaries for integration. The fixture examples run without the raw dataset or a
 quantum dependency.
-Open `notebooks/04_pipeline_interfaces.ipynb` for a step-by-step view of sample,
+Open `notebooks/10_pipeline_interfaces.ipynb` for a step-by-step view of sample,
 graph, objective, optimizer, solver, and run-record inputs and outputs.
 
 For actual record collection and JSON/CSV exports, open
@@ -168,3 +168,12 @@ invalid. Expected cost, selected cost, and the most frequent string are reported
 separately, and so are training and final-sampling resources. Read
 [docs/qaoa_circuit.md](docs/qaoa_circuit.md) for the conventions and policy. Results
 are ideal simulations, not noise or hardware runs.
+
+## Application contract (proposal)
+
+[docs/application_contract.md](docs/application_contract.md) proposes the screens of
+the planned React interface and the HTTP API it would use with a FastAPI backend. It
+reuses the v1 run record and its exports, separates supported, planned, and
+demonstration-only options, and lists simulation limits and open decisions. Nothing
+in it is implemented yet; it is for team review before the interface work in Issues
+#25 and #26.
