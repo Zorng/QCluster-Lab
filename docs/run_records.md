@@ -1,20 +1,20 @@
 # Reproducible runs and saved artifacts
 
-This implements the initial runner for [Issue #11](https://github.com/Zorng/QCluster-Lab/issues/11).
-It uses Issue #10's `RunRecord` version 1 from
-[pipeline_interfaces.md](pipeline_interfaces.md); it does not introduce a second schema.
-
-The first supported configuration runs synthetic fixtures. The records, provenance,
-timings, and saved files are real; the cluster assignments remain predetermined
-examples. They are not WDBC results, optimizer comparisons, or quantum benchmarks.
-Actual graph builders, optimizers, solvers, and metrics can be integrated later.
-The reusable functions have no notebook, FastAPI, or UI dependency.
+The [Issue #11 runner](https://github.com/Zorng/QCluster-Lab/issues/11) saves a v1
+`RunRecord` for each attempt. [K-Means](kmeans_baseline.md),
+[spectral clustering](spectral_baseline.md), and [QAOA](qaoa_circuit.md#run-records)
+use the same runner. The [WDBC comparison](end_to_end_comparison.md) shows how it
+records all three methods on matched subsets. See the
+[pipeline interfaces](pipeline_interfaces.md#run-record-handoff) for how components
+pass results and resource usage to the runner.
 
 ## Run the demonstration
 
 Open [14_experiment_runner.ipynb](../notebooks/14_experiment_runner.ipynb) using the
 project Python environment and run its cells in order. It explains each step and
-creates a fresh demonstration folder under ignored `results/runner_demo/`.
+creates a fresh demonstration folder under ignored `results/runner_demo/`. The
+fixture's assignments are predetermined. The runner measures its timings and
+collects provenance when the notebook runs.
 
 Install notebook and plotting tools if needed. From the project root on Windows:
 
@@ -39,12 +39,13 @@ The configuration declares the fixture representation, graph, objective, initial
 parameters, optimizer, solver outcome, budget, execution mode, and unused seeds.
 The fixture wrapper rejects unsupported algorithm/noise settings rather than
 recording them as if they were executed. Change `solver.outcome` to `invalid` or
-`failed` to exercise those scenarios. The fixture never uses evaluation diagnoses
-as clustering inputs. It requires neither a raw dataset nor quantum dependencies.
+`failed` to exercise those scenarios. The demo uses synthetic data and runs
+without a dataset download or a quantum device.
 
 ## Files for each attempt
 
-Each execution receives a fresh UUID-based run ID. Its new directory contains:
+The runner generates a UUID-based run ID by default. Each attempt gets its own
+directory, which contains:
 
 ```text
 results/<run-id>/
@@ -81,12 +82,12 @@ The required top-level keys are defined once in `interfaces.RunRecord`.
 | `code` | Development Git commit, tracked/untracked dirty state, and SHA-256 of Git-listed tracked/untracked files. Ignored data/results/environments are excluded. Unavailable Git information is null with a provenance error. The content digest identifies a working tree; it does not archive its code. |
 | `dataset`, `sample_ids` | Supplied dataset/source identity and source-file checksum when applicable; exact selected IDs, ordered feature names/shape, and a computed selected-input checksum. |
 | `configuration`, `seeds` | JSON snapshot of the requested settings and purpose-specific seeds. Component adapters must actually consume the settings they declare. |
-| `versions` | Python, NumPy, package, and available notebook/plotting distribution versions. Backend/library-specific versions should be included when those adapters are added. |
+| `versions` | Python, NumPy, and package versions, including scikit-learn, SciPy, and PennyLane. Missing packages have a null version. |
 | `outputs` | Returned optimizer/solver data; reported representations and graph weights; errors and rejected misaligned solver output; artifact paths. When supplied, scoring features and aligned reference labels are retained separately for metric reproduction. |
 | `validity` | Task-valid flag/reason, or null if validation was never reached. Metric availability is recorded separately. |
 | `resources` | Training, final-evaluation, diagnostic, and total counters; explanations for unreported usage. |
 | `timing` | UTC start/end, measured pipeline duration, declared shared setup, timing-boundary name, component durations, and separate metric time. |
-| `metrics` | Configured callback results or null with a reason. Silhouette and ARI initially remain `not_configured`. |
+| `metrics` | Results from configured metric callbacks, including Silhouette and ARI for the evaluated runner. Unavailable scores are null with a reason, such as `not_configured` when no callbacks are supplied. |
 | `status`, `failure_reason` | Completion or failure and an explanation. Completed-but-invalid is retained as a distinct outcome. |
 | `reuse` | Always `reused=False`, with null source run ID and cache key in this version. |
 
@@ -95,7 +96,7 @@ as contiguous little-endian float64 bytes. Changing order, features, or values
 changes that identity. This is distinct from the supplied original source-file
 checksum. Synthetic fixtures have a named source and no original file checksum.
 
-## Integrating actual components
+## Passing component outputs to the runner
 
 `run_experiment(pipeline, features, *, dataset, configuration, ...)` is the reusable
 entry point. The callback receives only `FeatureData` and a `RunTracker`; evaluation

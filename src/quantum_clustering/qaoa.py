@@ -40,7 +40,7 @@ import pennylane as qml
 from numpy.typing import NDArray
 
 from .data import EvaluationLabels, FeatureData
-from .experiments import RunTracker, run_experiment
+from .experiments import RunTracker, prepare_representation, run_experiment
 from .graphs import GraphConfig, build_similarity_graph
 from .interfaces import (
     ObjectiveEvaluation, ObjectiveSpec, OptimizationBudget, ResourceUsage, RunRecord, SolverResult,
@@ -557,9 +557,6 @@ def run_qaoa_experiment(
     are saved under ``outputs.qaoa``. Inputs outside the simulator limit are rejected
     before execution. Evaluation labels never reach the pipeline.
     """
-    from .pca import fit_pca
-    from .preprocessing import fit_scaler
-
     graph_config = GraphConfig() if graph_config is None else graph_config
     if not isinstance(config, QAOAConfig) or not isinstance(graph_config, GraphConfig):
         raise ValueError("config must be QAOAConfig and graph_config GraphConfig")
@@ -607,16 +604,9 @@ def run_qaoa_experiment(
 
     def pipeline(data: FeatureData, tracker: RunTracker) -> SolverResult:
         with tracker.stage("preprocessing"):
-            representation = validate_representation(data)
-            fit = {"input_metadata": metadata, "scaler": None, "pca": None}
-            if scaling is not None:
-                scaler = fit_scaler(representation, scaling)
-                representation = scaler.transform(representation)
-                fit["scaler"] = scaler.to_dict()
-            if pca_components is not None:
-                pca = fit_pca(representation, pca_components)
-                representation = pca.transform(representation)
-                fit["pca"] = pca.to_dict()
+            representation, fit = prepare_representation(
+                data, scaling=scaling, pca_components=pca_components, input_metadata=metadata,
+            )
             tracker.record_representation(representation, fit=fit)
         with tracker.stage("graph"):
             graph = build_similarity_graph(representation, graph_config, representation_metadata=fit)

@@ -1,15 +1,12 @@
 # Shared pipeline interfaces and fixtures
 
-This is the proposed v1 contract for [Issue #10](https://github.com/Zorng/QCluster-Lab/issues/10)
-and the record handoff to [Issue #11](https://github.com/Zorng/QCluster-Lab/issues/11).
-It reuses the merged data, scaling, and classical PCA interfaces from issues #1–#3.
-It is ready for component review; it does not claim agreement on graph settings,
-the final clustering objective, noise probabilities, or experimental budgets.
+The shared v1 interfaces from [Issue #10](https://github.com/Zorng/QCluster-Lab/issues/10)
+define what preprocessing, graph builders, optimizers, solvers, and the experiment
+runner pass to one another. They reuse the data, scaling, and classical PCA interfaces
+from issues #1–#3. Each experiment supplies its own settings and budgets.
 
-The implementation is in `src/quantum_clustering/interfaces.py`; reusable synthetic
-examples are in `src/quantum_clustering/fixtures.py`. They depend only on the existing
-NumPy package. They do not implement a graph-building algorithm, clustering solver,
-quantum circuit, production optimizer, metric, experiment runner, or web service.
+The contracts are in `src/quantum_clustering/interfaces.py`. The synthetic examples
+in `src/quantum_clustering/fixtures.py` demonstrate the handoffs using predetermined data.
 
 ## Samples and representations
 
@@ -158,45 +155,18 @@ Task validity and metric availability are separate. Two observations in two grou
 can be a valid requested partition while Silhouette is undefined. Score metrics
 only when their own conditions hold; retain null values and reasons otherwise.
 
-## Proposed run-record v1 for Issue #11
+## Run-record handoff
 
-`RunRecord` is a shared `TypedDict` specifying the JSON shape; the type declaration
-itself performs no runtime validation or file writing. The fixtures provide
-strict-JSON examples for valid, invalid, and failed outcomes. Issue #11's
-`experiments.py` and `run_records.py` now collect, validate, and export this same
-schema; see [run_records.md](run_records.md). Neither issue depends on finished
-optimizers or metrics. Coordinate any incompatible schema change by
-incrementing `schema_version` and updating fixtures and consumers together.
+The [Issue #11 runner](https://github.com/Zorng/QCluster-Lab/issues/11) passes the
+selected `FeatureData` and a `RunTracker` to each pipeline. Components use the
+tracker to report their outputs and resource usage, then the pipeline returns a
+`SolverResult`. Evaluation features and reference labels go to the runner
+separately. The runner combines these inputs and outputs in a v1 `RunRecord`.
 
-| Required key | Content |
-|---|---|
-| `schema_version`, `kind`, `run_id` | Version `1`; `fixture` or `experiment`; unique ID for an actual run. Fixture IDs are deterministic examples. |
-| `code` | Development Git commit and dirty state; if unavailable, null fields plus a provenance-error explanation. |
-| `dataset`, `sample_ids` | Dataset/source identity and checksum where applicable; exact selected IDs in execution order. Record split/selection and reference-label provenance. |
-| `configuration` | Representation/fit records and feature order, graph settings or exact fixture weights, objective/sign/penalties, solver/decoding, optimizer/hyperparameters/gradient route, budgets, backend, compilation, measurement grouping, and noise/mitigation settings when applicable. Use null for components a method does not use, such as graph/QAOA settings for direct K-means. |
-| `seeds`, `versions` | Purpose-specific seeds and software/backend versions. Null means unused or unavailable, with an explanation where relevant. |
-| `outputs` | Optimizer result and solver result, including parameters, predictions, costs, and termination reasons; null component outputs for unused stages or stages that failed before returning. |
-| `validity` | Task-valid flag or null if unchecked, with a reason; separate metric eligibility stays with each metric. |
-| `resources` | Training, final-evaluation, diagnostic, and total usage; retain consumed work after failures. Components sum to totals without double-counting nested optimizer counters. |
-| `timing` | Named boundary, end-to-end seconds, stage/component seconds, and separately timed metrics/diagnostics; partial timing for failures. |
-| `metrics` | Per-metric value or null plus reason, including not-computed and undefined cases. No placeholder numeric quality scores. |
-| `status`, `failure_reason` | `completed` or `failed`; an invalid partition may be a completed execution with `validity.valid=False`. Record failure details instead of omitting its row. |
-| `reuse` | Reused flag, source run ID, and cache key or null. Initial fixture/fresh runs use `False`, `None`, `None`. |
-
-`preprocessing_to_partition_v1` starts at preprocessing an already selected feature
-table and ends at a decoded partition or recorded failure. It includes required
-graph construction, compilation, fitting/optimization, final sampling, and decoding;
-it excludes download/loading, metrics, plots, and separate fixed-parameter noise/ZNE
-diagnostics. Disclose shared-setup reuse and include its cost once in each method's
-total where required. Keep optimizer-only time separately. Never claim zero elapsed
-time for an unmeasured fixture: its timing fields are null.
-
-Fresh execution is sufficient initially; advanced caching is deferred. If #11 later
-reuses completed runs, the key must include data/checksum and ordered IDs, all
-representation/fit/graph/objective/solver/optimizer/budget/seed inputs, backend and
-versions, compilation, shots/grouping, noise/mitigation settings, and code identity.
-A commit plus `dirty=True` is insufficient to identify changed code: include its
-content identity or disable reuse. Label reuse and preserve the original run ID.
+`interfaces.RunRecord` defines the shared type. The runner validates and saves
+records using the [schema, timing rules, and export formats](run_records.md).
+Coordinate incompatible changes by incrementing `schema_version` and updating
+fixtures and consumers together.
 
 ## Deterministic examples and checks
 
@@ -230,5 +200,4 @@ python -m unittest discover -s tests -v
 Checks cover data/scaler/PCA compatibility, independent arrays, ID/order mismatches,
 graph conventions, sign conversion, parameter shapes, gradient/resource budgets,
 failure accounting, label permutation, invalid partitions, and JSON round trips
-that retain all outcomes. Final graph/objective/decoding choices and the affordable
-experiment matrix still require component review before dependent integration.
+that retain all outcomes.
