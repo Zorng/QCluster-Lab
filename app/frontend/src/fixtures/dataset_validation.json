@@ -1,0 +1,175 @@
+{
+ "wdbc": {
+  "dataset_id": "wdbc",
+  "valid": true,
+  "source": {
+   "name": "UCI WDBC",
+   "license": "CC BY 4.0",
+   "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+   "checksum_matches_documented": true
+  },
+  "n_rows": 569,
+  "id_field": "first field: original sample ID, kept as a string",
+  "features": [
+   {
+    "name": "mean_radius",
+    "group": "mean"
+   },
+   {
+    "name": "mean_texture",
+    "group": "mean"
+   },
+   {
+    "name": "mean_perimeter",
+    "group": "mean"
+   },
+   {
+    "name": "mean_area",
+    "group": "mean"
+   },
+   {
+    "name": "mean_smoothness",
+    "group": "mean"
+   },
+   {
+    "name": "mean_compactness",
+    "group": "mean"
+   },
+   {
+    "name": "mean_concavity",
+    "group": "mean"
+   },
+   {
+    "name": "mean_concave_points",
+    "group": "mean"
+   },
+   {
+    "name": "mean_symmetry",
+    "group": "mean"
+   },
+   {
+    "name": "mean_fractal_dimension",
+    "group": "mean"
+   },
+   {
+    "name": "se_radius",
+    "group": "se"
+   },
+   {
+    "name": "se_texture",
+    "group": "se"
+   },
+   {
+    "name": "se_perimeter",
+    "group": "se"
+   },
+   {
+    "name": "se_area",
+    "group": "se"
+   },
+   {
+    "name": "se_smoothness",
+    "group": "se"
+   },
+   {
+    "name": "se_compactness",
+    "group": "se"
+   },
+   {
+    "name": "se_concavity",
+    "group": "se"
+   },
+   {
+    "name": "se_concave_points",
+    "group": "se"
+   },
+   {
+    "name": "se_symmetry",
+    "group": "se"
+   },
+   {
+    "name": "se_fractal_dimension",
+    "group": "se"
+   },
+   {
+    "name": "worst_radius",
+    "group": "worst"
+   },
+   {
+    "name": "worst_texture",
+    "group": "worst"
+   },
+   {
+    "name": "worst_perimeter",
+    "group": "worst"
+   },
+   {
+    "name": "worst_area",
+    "group": "worst"
+   },
+   {
+    "name": "worst_smoothness",
+    "group": "worst"
+   },
+   {
+    "name": "worst_compactness",
+    "group": "worst"
+   },
+   {
+    "name": "worst_concavity",
+    "group": "worst"
+   },
+   {
+    "name": "worst_concave_points",
+    "group": "worst"
+   },
+   {
+    "name": "worst_symmetry",
+    "group": "worst"
+   },
+   {
+    "name": "worst_fractal_dimension",
+    "group": "worst"
+   }
+  ],
+  "reference": {
+   "name": "diagnosis",
+   "role": "evaluation_only",
+   "counts": {
+    "B": 357,
+    "M": 212
+   }
+  },
+  "checks": {
+   "unique_ids": true,
+   "missing_values": 0,
+   "nonfinite_values": 0,
+   "duplicate_feature_rows": 0,
+   "zero_variance_features": []
+  },
+  "problems": []
+ },
+ "wdbc-missing-value-demo": {
+  "dataset_id": "wdbc-missing-value-demo",
+  "valid": false,
+  "source": {
+   "name": "WDBC copy with one value removed (fixture demo)",
+   "license": "CC BY 4.0",
+   "sha256": null,
+   "checksum_matches_documented": false
+  },
+  "n_rows": null,
+  "id_field": null,
+  "features": [],
+  "reference": null,
+  "checks": null,
+  "problems": [
+   {
+    "row": 17,
+    "column": "mean_texture",
+    "code": "missing_value",
+    "message": "Row 17: missing or nonnumeric feature. Missing values are rejected; there is no imputation."
+   }
+  ]
+ }
+}

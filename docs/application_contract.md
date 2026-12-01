@@ -4,10 +4,10 @@ This is the design for [Issue #24](https://github.com/Zorng/QCluster-Lab/issues/
 proposes the screens of the React experiment interface, the HTTP API between that
 interface and a FastAPI backend, and where the boundary between them sits.
 
-**Status: proposal for team review. Nothing here is implemented.** No endpoint, server,
-or UI exists yet. #25 builds the interface against fixture data shaped like the
-examples below; #26 connects it to real endpoints. A backend task that implements the
-endpoints does not exist yet (see [Open decisions](#open-decisions)).
+**Status: agreed by the #24 owner on 2026-12-02; the open decisions below are still open.**
+The fixture-mode interface in `app/frontend/` (#25) implements these shapes against saved
+records. No endpoint or server exists yet: #39 builds the FastAPI backend and #26 connects
+the interface to it.
 
 The contract reuses what the pipeline already produces:
 
@@ -427,7 +427,8 @@ Rules for the frontend:
 
 ### `GET /runs`
 
-Returns `summary_rows(records)` from `run_records.py`, one row per saved attempt
+Returns `summary_rows(records)` from `run_records.py`, which includes a `method` field
+(`kmeans`, `spectral`, `qaoa`, or `fixture`, from `run_records.method_of`), one row per saved attempt
 including failures, newest first, with `?limit=` and `?cursor=` paging. Each row
 includes `run_id`, `status`, `valid`, `reason`, `end_to_end_seconds`,
 `cluster_sizes`, `metric_ari`, `metric_ari_reason`, `metric_silhouette`,
@@ -438,7 +439,8 @@ includes `run_id`, `status`, `valid`, `reason`, `end_to_end_seconds`,
 `GET /runs/{run_id}/exports/{file}` serves the files the runner already writes in
 `results/<run-id>/`, unchanged: `record.json` (authoritative), `record.csv`,
 `summary.csv`, `input_features.csv`. A run with no `record.json` is incomplete and its
-exports return `404 run_incomplete`.
+exports return `404 run_incomplete`. The runner writes the absolute result directory into
+both `record.json` and `record.csv`; the API removes it from both before serving them.
 
 ## Frontend/backend boundary
 
@@ -457,8 +459,8 @@ nothing is executed").
 These need team agreement. None of them is implemented, and the UI must not present
 them as working.
 
-1. **Backend owner and issue.** #26 needs FastAPI endpoints, but no issue covers
-   building them. FastAPI is not yet a dependency.
+1. **Backend owner and issue: resolved.** #39 covers the FastAPI endpoints and is
+   assigned. FastAPI is not yet a dependency.
 2. **QAOA as an experiment: resolved by #37.** `run_qaoa_experiment` saves QAOA runs
    as v1 records with timed stages, optimizer (training) and final-sampling resources,
    and the decoding summary under `outputs.qaoa`. Still open: the default QAOA subset

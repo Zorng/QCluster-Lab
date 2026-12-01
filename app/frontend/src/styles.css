@@ -1,0 +1,141 @@
+:root {
+  --ink: #1f2933;
+  --muted: #5f6b76;
+  --line: #d9dee3;
+  --surface: #ffffff;
+  --page: #f5f7f9;
+  --accent: #1b64be;
+  --warn-bg: #fff4d6;
+  --error: #b3261e;
+  --ok: #1e7b34;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+  line-height: 1.45;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.app { max-width: 1100px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 1.5rem; margin: 8px 0; }
+h2 { font-size: 1.15rem; margin: 0 0 12px; }
+.mode { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.fixture-banner { background: var(--warn-bg); border: 1px solid #e3c46b; border-radius: 8px; padding: 10px 14px; margin: 8px 0 12px; }
+nav ol { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 16px; }
+nav button[aria-current="step"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
+legend { font-weight: 600; padding: 0 4px; }
+.option, .check { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; }
+.check { display: inline-flex; margin-right: 16px; }
+.feature-group .check { min-width: 180px; }
+.field { display: inline-flex; flex-direction: column; gap: 4px; margin: 6px 16px 6px 0; font-size: 0.95rem; }
+.row { display: flex; flex-wrap: wrap; align-items: flex-start; }
+input[type="number"], select { padding: 6px 8px; border: 1px solid #b8c0c8; border-radius: 6px; font: inherit; min-width: 120px; }
+input[aria-invalid="true"] { border-color: var(--error); }
+button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid #b8c0c8; background: #fff; cursor: pointer; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #84b9f3; outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.link { border: none; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 0; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-width: 240px; }
+.disabled { color: var(--muted); }
+.muted { color: var(--muted); }
+.pill { font-size: 0.8rem; background: #e8edf2; border-radius: 999px; padding: 1px 8px; color: var(--ink); }
+.field-error { color: var(--error); margin: 4px 0; }
+.unavailable { color: var(--muted); font-style: italic; }
+.badge { font-weight: 600; }
+.badge-completed { color: var(--ok); }
+.badge-invalid { color: #8a5a00; }
+.badge-failed, .badge-lost { color: var(--error); }
+.badge-queued, .badge-running { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table-scroll { overflow-x: auto; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.facts dt { font-weight: 600; }
+.facts dd { margin: 0; }
+.sizes { list-style: none; padding: 0; margin: 0; }
+.sizes li { display: grid; grid-template-columns: 90px 1fr 110px; gap: 8px; align-items: center; margin: 4px 0; }
+.size-bar { display: block; height: 12px; border-radius: 4px; }
+.validation-failed { color: var(--error); }
+.execution { font-weight: 600; }
+.projection { margin: 0; }
+.projection svg { max-width: 100%; height: auto; }
+.field-wrap { display: inline-flex; flex-direction: column; margin-right: 16px; }
+.field-wrap .field { margin-right: 0; }
+.projection figcaption { margin-bottom: 8px; color: var(--muted); }
+.legend { list-style: none; display: flex; gap: 16px; padding: 0; }
+.inline { display: flex; gap: 8px; align-items: baseline; margin: 8px 0; }
+pre { overflow: auto; max-height: 320px; background: #f1f3f5; padding: 8px; border-radius: 6px; font-size: 0.85rem; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 640px) {
+  .app { padding: 8px; }
+  .facts { grid-template-columns: 1fr; }
+  .sizes li { grid-template-columns: 1fr; }
+  .preset { min-width: 100%; }
+  .field { width: 100%; }
+  input[type="number"], select { width: 100%; }
+}
+.plot-area { position: relative; display: inline-block; }
+.point { cursor: default; outline: none; }
+.point:focus-visible .hit { stroke: #84b9f3; stroke-width: 3; }
+.plot-tooltip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; font-size: 0.85rem; box-shadow: 0 2px 6px rgba(0,0,0,0.12); white-space: nowrap; }
+.plot-tooltip span { color: var(--muted); }
+/* Dev-only break-ui data toggle: plain chrome, not part of the design under test. */
+.data-toggle { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 100;
+  display: flex; gap: 2px; padding: 3px; background: #e5e7eb; border-radius: 999px; font: 12px system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.data-toggle button { border: 0; background: transparent; padding: 4px 10px; border-radius: 999px; font: inherit; color: #374151; }
+.data-toggle button.on { background: #fff; color: #111827; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+/* ---- break-ui fixes ------------------------------------------------------------------------ */
+/* Long tokens (paths in error messages, policy names, stage names, IDs) wrap only when they must. */
+/* Not on table cells: there it would let columns shrink below word width and split words. */
+.reason, code, .facts dd, .field-error { overflow-wrap: anywhere; }
+/* Long reasons in lists stay two lines; the full text is in the title and on the run's page. */
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.app.with-dev-toggle { padding-bottom: 72px; }   /* keep the dev-only toggle off the content */
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+/* Narrow screens: list tables become stacked cards, each value labelled, nothing cut off. */
+@media (max-width: 640px) {
+  table.stack-sm thead { display: none; }   /* every cell carries its own label instead */
+  table.stack-sm, table.stack-sm tbody, table.stack-sm tr, table.stack-sm td { display: block; width: 100%; }
+  table.stack-sm tr { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  table.stack-sm td { border: 0; padding: 3px 0; display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; }
+  table.stack-sm td[data-label]::before { content: attr(data-label); font-weight: 600; color: var(--muted); }
+  table.stack-sm td:not([data-label]) { display: block; padding-top: 6px; }
+  table.stack-sm th[scope="row"] { display: block; border: 0; padding: 0 0 4px; }
+}
+
+/* ---- ui-ux-pro-max ------------------------------------------------------------------------- */
+.skip-link { position: absolute; left: 8px; top: -48px; background: #fff; padding: 8px 12px; border-radius: 6px; z-index: 200; }
+.skip-link:focus { top: 8px; }
+h2[tabindex="-1"]:focus { outline: none; }
+td, .facts dd, .sizes li, .value { font-variant-numeric: tabular-nums; }   /* columns of numbers line up */
+button, summary, label.option, label.check, .preset { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+/* Touch screens: 44 px targets (buttons, inputs, selects, the summary toggles). */
+@media (pointer: coarse) {
+  button, input[type="number"], select, summary { min-height: 44px; }
+  .option input, .check input { width: 22px; height: 22px; }
+  .point .hit { r: 22px; }
+}
+
+/* ---- emil-design-eng + mobile-native: press feedback, no tap flash, no tap delay ------------ */
+html { -webkit-tap-highlight-color: transparent; }
+button, summary, label.option, label.check, a { touch-action: manipulation; }
+button { user-select: none; transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease-out; }
+button:not(:disabled):active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled):not(.primary):not(.link):hover { background: #f1f4f7; }
+  button.primary:not(:disabled):hover { background: #1757ac; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:not(:disabled):active { transform: none; }
+}
+.table-scroll { overscroll-behavior-x: contain; }

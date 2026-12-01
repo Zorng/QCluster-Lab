@@ -1,0 +1,131 @@
+{
+ "api_version": 1,
+ "execution": {
+  "mode": "simulation",
+  "hardware": false,
+  "device": "default.qubit"
+ },
+ "options": [
+  {
+   "area": "dataset",
+   "id": "wdbc",
+   "status": "supported"
+  },
+  {
+   "area": "dataset",
+   "id": "csv_upload",
+   "status": "planned",
+   "reason": "No general CSV loader exists; only the WDBC format is read"
+  },
+  {
+   "area": "preprocessing",
+   "id": "zscore",
+   "status": "supported"
+  },
+  {
+   "area": "preprocessing",
+   "id": "range",
+   "status": "supported"
+  },
+  {
+   "area": "preprocessing",
+   "id": "classical_pca",
+   "status": "supported"
+  },
+  {
+   "area": "preprocessing",
+   "id": "quantum_pca",
+   "status": "demonstration_only",
+   "reason": "Two original features, k = 1, simulator; not a clustering input"
+  },
+  {
+   "area": "method",
+   "id": "kmeans",
+   "status": "supported"
+  },
+  {
+   "area": "method",
+   "id": "spectral",
+   "status": "supported"
+  },
+  {
+   "area": "method",
+   "id": "qaoa",
+   "status": "supported",
+   "limits": {
+    "n_samples": {
+     "min": 2,
+     "max": 20
+    },
+    "p": {
+     "min": 1
+    },
+    "final_shots": {
+     "min": 1
+    },
+    "optimization_shots": {
+     "min": 0
+    }
+   },
+   "optimizers": [
+    "cobyla",
+    "spsa",
+    "adam"
+   ]
+  },
+  {
+   "area": "graph",
+   "id": "full_rbf",
+   "status": "supported"
+  },
+  {
+   "area": "graph",
+   "id": "knn_rbf",
+   "status": "supported"
+  },
+  {
+   "area": "metric",
+   "id": "silhouette",
+   "status": "supported"
+  },
+  {
+   "area": "metric",
+   "id": "ari",
+   "status": "supported"
+  },
+  {
+   "area": "metric",
+   "id": "davies_bouldin",
+   "status": "planned",
+   "reason": "Deferred in Issue #22"
+  },
+  {
+   "area": "execution",
+   "id": "noise_model",
+   "status": "planned",
+   "reason": "Noise and ZNE are not implemented"
+  },
+  {
+   "area": "execution",
+   "id": "hardware",
+   "status": "planned",
+   "reason": "No hardware backend"
+  },
+  {
+   "area": "mode",
+   "id": "classification",
+   "status": "planned",
+   "reason": "A later, separate mode"
+  }
+ ],
+ "missing_data_policy": "reject",
+ "n_clusters": [
+  2
+ ],
+ "limits": {
+  "n_samples": {
+   "min": 2,
+   "max": 569
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "datasets": [
+  {
+   "dataset_id": "wdbc",
+   "name": "WDBC breast cancer (UCI)",
+   "license": "CC BY 4.0",
+   "n_rows": 569
+  },
+  {
+   "dataset_id": "wdbc-missing-value-demo",
+   "name": "Fixture demo: WDBC copy with a missing value",
+   "license": "CC BY 4.0",
+   "n_rows": null,
+   "demo": "shows the validation-failure state"
+  }
+ ]
+}
