@@ -180,8 +180,8 @@ export class FixtureApiClient implements ApiClient {
           { field: "subset.n_samples", limit: qaoaMax, value: n });
       }
       if (entry.noise && (entry.noise.gate || entry.noise.readout)) {
-        if (!entry.parameters || entry.optimizer) {
-          this.fail(422, "noise_requires_frozen_angles", "Noise conditions run at fixed angles; send `parameters`, not an optimizer.",
+        if (entry.noise.gate && (!entry.parameters || entry.optimizer)) {
+          this.fail(422, "noise_requires_frozen_angles", "Gate noise runs at fixed angles; send `parameters`, not an optimizer.",
             { field: "methods.parameters" });
         }
         for (const [on, id] of [[entry.noise.gate, "gate_noise"], [entry.noise.readout, "readout_noise"]] as const) {
@@ -211,7 +211,7 @@ export class FixtureApiClient implements ApiClient {
     const runs = data.runs;
     // Replay saved examples. Frozen-angle or noisy QAOA requests replay the paired noise study (#49),
     // each entry matched to the run with the same noise models; everything else replays seed 7 or seed 0.
-    const frozenQaoa = request.methods.some((m) => m.method === "qaoa" && (m.parameters || m.noise));
+    const frozenQaoa = request.methods.some((m) => m.method === "qaoa" && m.parameters);
     const noiseStudy = data.comparisons.find((c) => c.noise);
     const example = data.comparisons.find((c) => !c.noise && c.subset_seed === (request.subset.seed === 7 ? 7 : 0))
       ?? data.comparisons.find((c) => !c.noise);
@@ -228,10 +228,12 @@ export class FixtureApiClient implements ApiClient {
           .find((r) => r && r.record.configuration.parameters?.mode === "fixed"
             && noiseFlags(r).gate === want.gate && noiseFlags(r).readout === want.readout && !runIds.includes(r.run_id))?.run_id;
       } else {
-        id = example?.runs.find((r) => r.method === m.method && !runIds.includes(r.run_id))?.run_id;
+        // No saved run was trained under noise, so a noisy optimized QAOA entry has no example to replay.
+        const noisy = m.method === "qaoa" && !!m.noise && (m.noise.gate || m.noise.readout);
+        id = noisy ? undefined : example?.runs.find((r) => r.method === m.method && !runIds.includes(r.run_id))?.run_id;
       }
       if (id) runIds.push(id);
-      else unmatched.push(m.method !== "qaoa" ? m.method : !frozenQaoa ? "QAOA"
+      else unmatched.push(m.method !== "qaoa" ? m.method : !frozenQaoa ? (m.noise ? "QAOA (readout noise, optimized)" : "QAOA")
         : m.noise ? `QAOA (${[m.noise.gate && "gate", m.noise.readout && "readout"].filter(Boolean).join(" + ")} noise)` : "QAOA (ideal, frozen angles)");
     }
     if (unmatched.length) {

@@ -1,0 +1,77 @@
+// Issue #26 acceptance check, against a REAL backend. Opt-in: skipped unless both variables are set.
+//
+//   QCLUSTER_RESULTS_DIR=/tmp/qc-live .venv/bin/uvicorn qcluster_api.app:create_app --factory \
+//     --app-dir app/backend --port 8765                                    # from the repository root
+//   QCLUSTER_API_URL=http://127.0.0.1:8765/api/v1 QCLUSTER_RESULTS_DIR=/tmp/qc-live npm run test:live
+//
+// It clicks through the UI like a user (Small QAOA preset: K-Means, spectral and QAOA on 12 WDBC
+// samples), then checks that what the UI submitted, received and shows agrees with the record files
+// the backend saved: run IDs, configuration, assignments, metrics and every export.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { App } from "./App";
+import { HttpApiClient } from "./api/httpClient";
+import { EXPORT_FILES, type RunRecord, type SubmitRequest } from "./api/types";
+
+const url = process.env.QCLUSTER_API_URL;
+const resultsDir = process.env.QCLUSTER_RESULTS_DIR;
+
+describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)", () => {
+  it("runs the Small QAOA preset through the UI; everything agrees with the backend's saved files", async () => {
+    const api = new HttpApiClient(url!);
+    const submit = vi.spyOn(api, "submitRuns");
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+
+    expect(await screen.findByText(/Live: runs execute on the backend/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Continue to features" }, { timeout: 15000 }));
+    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    await user.click(screen.getByRole("button", { name: "Run 3 experiments" }));
+    await user.click(await screen.findByRole("button", { name: "Compare these 3 runs" }, { timeout: 120000 }));
+    await screen.findByRole("heading", { name: "Comparison" });
+
+    // What the UI sent, what came back, and what the backend saved.
+    expect(submit).toHaveBeenCalledTimes(1);
+    const sent: SubmitRequest = submit.mock.calls[0][0];
+    const response = await submit.mock.results[0].value;
+    expect(response.runs.map((r: { method: string }) => r.method)).toEqual(["kmeans", "spectral", "qaoa"]);
+
+    for (const run of response.runs as { method: string; run_id: string }[]) {
+      const saved = JSON.parse(readFileSync(join(resultsDir!, run.run_id, "record.json"), "utf-8")) as RunRecord;
+      const directory = (saved.outputs as unknown as { artifacts: { directory: string } }).artifacts.directory;
+      const envelope = await api.getRun(run.run_id);
+
+      // IDs: the ID reserved at submission names the saved record.
+      expect(saved.run_id).toBe(run.run_id);
+      expect(envelope.record.run_id).toBe(run.run_id);
+      // The whole record, minus the server path the API removes.
+      const { directory: _hidden, ...artifacts } = (saved.outputs as unknown as { artifacts: Record<string, unknown> }).artifacts;
+      expect(envelope.record).toEqual({ ...saved, outputs: { ...saved.outputs, artifacts } });
+      // Configuration: the subset and preprocessing the UI sent are the ones the run used.
+      expect(saved.dataset.selection).toMatchObject({ n_samples: sent.subset.n_samples, seed: sent.subset.seed, labels_used: false });
+      // Assignments and metrics.
+      expect(envelope.record.outputs.solver?.labels).toEqual(saved.outputs.solver?.labels);
+      expect(envelope.record.metrics).toEqual(saved.metrics);
+      // Exports: identical to the runner's files, with only the server path removed.
+      for (const file of EXPORT_FILES) {
+        const exported = await (await api.exportFile(run.run_id, file)).text();
+        expect(exported).not.toContain(directory);
+        if (file !== "record.json") {
+          const onDisk = readFileSync(join(resultsDir!, run.run_id, file), "utf-8");
+          expect(exported).toBe(onDisk.split(JSON.stringify(directory).slice(1, -1)).join("").split(directory).join(""));
+        }
+      }
+    }
+
+    // What the comparison table shows is what the records say.
+    const table = screen.getByRole("table");
+    const silhouetteRow = within(table).getByRole("rowheader", { name: "Silhouette" }).closest("tr")!;
+    for (const run of response.runs as { run_id: string }[]) {
+      const value = (await api.getRun(run.run_id)).record.metrics.silhouette.value;
+      expect(silhouetteRow.textContent).toContain(value === null ? "unavailable" : value.toFixed(3));
+    }
+  }, 180000);
+});

@@ -111,7 +111,12 @@ describe("noise conditions (#49)", () => {
   const noisy = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: true, gate: true, readout: true, gate_and_readout: false } } };
 
   it("needs frozen angles for noise and says why", () => {
-    expect(validateForm(noisy, features, capabilities).qaoaAngles).toMatch(/frozen angles/);
+    expect(validateForm(noisy, features, capabilities).qaoaAngles).toMatch(/Gate noise runs at frozen angles/);
+    // Readout-only noise may be optimized (#55): readout is applied during training too.
+    const readoutOnly = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: true, gate: false, readout: true, gate_and_readout: false } } };
+    expect(validateForm(readoutOnly, features, capabilities)).toEqual({});
+    const entries = serializeForm(readoutOnly, features).methods.filter((m) => m.method === "qaoa");
+    expect(entries.map((m) => [m.noise, !!m.optimizer, m.parameters])).toEqual([[null, true, undefined], [{ gate: false, readout: true }, true, undefined]]);
     const frozen = { ...noisy, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42] } };
     expect(validateForm(frozen, features, capabilities)).toEqual({});
     const wrongLength = { ...frozen, qaoa: { ...frozen.qaoa, p: 2 } };

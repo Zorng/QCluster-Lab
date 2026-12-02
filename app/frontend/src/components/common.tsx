@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, Loader, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, Loader, Server, TriangleAlert } from "lucide-react";
 import type { Counters, JobState, MetricValue as Metric } from "../api/types";
 import { cn } from "@/lib/utils";
 import { formatNumber, humanReason } from "../state/format";
@@ -12,7 +12,15 @@ export const CLUSTER_STYLE = [
 ] as const;
 
 export function FixtureBanner({ mode }: { mode: "fixture" | "live" }) {
-  if (mode !== "fixture") return null;
+  if (mode === "live") {
+    return (
+      <div role="note" className="flex items-start gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-2.5 text-sm">
+        <Server className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+        <p><strong>Live: runs execute on the backend.</strong> Each run goes through the Python package on the
+          server's simulator (ideal or with the declared noise; no hardware) and is saved there as a run record.</p>
+      </div>
+    );
+  }
   return (
     <div role="note" className="flex items-start gap-2 rounded-lg border border-highlight/30 bg-accent px-4 py-2.5 text-sm text-accent-foreground">
       <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

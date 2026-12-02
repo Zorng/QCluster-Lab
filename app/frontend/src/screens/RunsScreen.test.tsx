@@ -22,7 +22,7 @@ describe("RunsScreen", () => {
     render(<RunsScreen api={api} comparisonId="cmp-x" pollIntervalMs={5} onOpen={onOpen} />);
     await userEvent.click(await screen.findByRole("button", { name: "Compare these 2 runs" }));
     expect(onOpen).toHaveBeenCalledWith(["a", "b"]);
-    expect(screen.getByText(/Lost runs have no saved record/)).toBeInTheDocument();
+    expect(screen.getByText(/Lost runs, and runs that stopped before saving a record, are left out/)).toBeInTheDocument();
   });
 
   it("stops polling after a permanent error such as an unknown comparison", async () => {

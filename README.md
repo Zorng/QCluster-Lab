@@ -198,7 +198,8 @@ The React interface lives in [app/frontend](app/frontend/README.md). It follows 
 screens and API shapes of [docs/application_contract.md](docs/application_contract.md)
 and currently runs in **fixture mode**: requests are checked and serialized, then saved
 example records from the real pipeline are replayed; nothing is executed. Run it with
-`npm install && npm run dev` in `app/frontend/`. Connecting it to the backend below is Issue #26.
+`npm install && npm run dev` in `app/frontend/`. With the backend below running, `npm run dev:live`
+runs real experiments from the browser (Issue #26).
 
 ## Application backend (FastAPI)
 
