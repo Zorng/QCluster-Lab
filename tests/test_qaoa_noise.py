@@ -8,7 +8,9 @@ import pennylane as qml
 
 from quantum_clustering.data import FeatureData
 from quantum_clustering.graphs import build_similarity_graph
+from quantum_clustering.interfaces import OptimizationBudget
 from quantum_clustering.noise import GateNoise, QAOANoise, ReadoutError
+from quantum_clustering.optimizers import OptimizerConfig
 from quantum_clustering.qaoa import QAOAConfig, QAOAObjective, run_qaoa_experiment
 from quantum_clustering.run_records import load_run
 
@@ -88,6 +90,19 @@ class NoiseSimulationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at most 8"):
             QAOANoise(gate=GateNoise(.1, .1)).validate_wires(9)
 
+    def test_readout_gradient_matches_finite_difference_at_shared_angles(self):
+        noise = QAOANoise(readout=(ReadoutError(.02, .04), ReadoutError(.01, .025)) * 2)
+        objective = QAOAObjective(GRAPH, 1., noise=noise)
+        problem = objective.problem()
+        plan = problem.gradient_factory(THETA, problem.spec)
+        shifted_gradient = plan.weights @ np.array([r.objective(r.parameters).loss for r in plan.requests])
+        epsilon = 1e-5
+        finite_difference = [
+            (objective.exact_expectation(THETA + delta) - objective.exact_expectation(THETA - delta)) / (2 * epsilon)
+            for delta in epsilon * np.eye(THETA.size)
+        ]
+        np.testing.assert_allclose(shifted_gradient, finite_difference, atol=1e-7, rtol=0)
+
 
 class NoiseRecordTests(unittest.TestCase):
     def run_noise(self, noise, *, output_dir=None):
@@ -119,6 +134,35 @@ class NoiseRecordTests(unittest.TestCase):
         again = self.run_noise(noise)
         self.assertEqual(record["seeds"], again["seeds"])
         self.assertEqual(details["final_sampling"], again["outputs"]["qaoa"]["final_sampling"])
+
+    def test_adam_trains_with_readout_noise_and_charges_shifted_shots(self):
+        shots = 32
+        # Six graph rotations and four mixer rotations, with two shifts each.
+        evaluations = 22  # Initial, twenty shifted circuits, and final monitoring.
+        noise = QAOANoise(readout=(ReadoutError(.02, .04),) * 4, readout_source="test fixture")
+        options = {
+            "dataset": {"id": "noise_fixture"},
+            "config": QAOAConfig(optimization_shots=shots, final_shots=128, seed=49),
+            "optimizer": OptimizerConfig("adam"),
+            "budget": OptimizationBudget(evaluations, evaluations * shots),
+            "initial_parameters": THETA,
+            "project_root": ROOT,
+        }
+        record = run_qaoa_experiment(FEATURES, noise=noise, **options)
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["configuration"]["execution"]["noise"], noise.to_dict())
+        details = record["outputs"]["qaoa"]
+        optimizer = details["optimizer_run"]
+        self.assertEqual(optimizer["completed_updates"], 1)
+        self.assertEqual(optimizer["problem"]["noise"], noise.to_dict())
+        self.assertEqual(optimizer["usage_by_purpose"]["gradient"]["circuit_executions"], 20)
+        self.assertEqual(record["resources"]["training"]["circuit_executions"], evaluations)
+        self.assertEqual(record["resources"]["training"]["shots"], evaluations * shots)
+        self.assertEqual(record["resources"]["final"]["shots"], 128)
+        self.assertIsNone(details["ideal_expected_cost"])
+        self.assertEqual(details["exact_probability_expectation"]["distribution"], "noise_configured")
+        with self.assertRaisesRegex(ValueError, "gate-noise experiments require fixed parameters"):
+            run_qaoa_experiment(FEATURES, noise=QAOANoise(gate=GateNoise(.01, .01)), **options)
 
     def test_failure_keeps_final_work_already_consumed(self):
         with mock.patch("quantum_clustering.qaoa.decode_counts", side_effect=RuntimeError("fixture failure")):

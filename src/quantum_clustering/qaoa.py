@@ -535,8 +535,8 @@ def train_qaoa(trainer: QAOAObjective, *, parameters: NDArray[Any] | None = None
     _check_parameter_source(parameters, optimizer, budget, initial_parameters)
     if optimizer is None:
         return trainer.spec.validate_parameters(parameters), None, None
-    if trainer.noise is not None:
-        raise ValueError("noise experiments require fixed parameters")
+    if trainer.noise is not None and trainer.noise.gate is not None:
+        raise ValueError("gate-noise experiments require fixed parameters")
     run = run_optimizer(trainer.problem(), initial_parameters, config=optimizer, budget=budget)
     if run.result.status != "completed" or run.result.parameters is None:
         return None, run, f"optimizer_failed: {run.result.termination_reason}"
@@ -569,6 +569,8 @@ def run_qaoa(graph: WeightedGraph, config: QAOAConfig = QAOAConfig(), *,
     """Fixed parameters (``parameters``) or Issue #23 optimization, then final sampling + decoding.
 
     Final samples use a fresh generator, so training samples never choose the answer.
+    A readout model applies to both training and final sampling. Gate noise is used
+    only with fixed parameters.
     """
     if not isinstance(config, QAOAConfig):
         raise TypeError("config must be a QAOAConfig")
@@ -629,14 +631,14 @@ def run_qaoa_experiment(
     fixed parameters) and ``final_sampling`` (final resources: one circuit and its shots).
     The selected partition, its cost, the sampled mean cost and the most frequent string
     are saved under ``outputs.qaoa``. Inputs outside the simulator limit are rejected
-    before execution. Evaluation labels never reach the pipeline.
+    before execution. Readout noise applies to training callbacks, including shifted
+    evaluations, and final sampling. Gate noise requires fixed parameters.
+    Evaluation labels never reach the pipeline.
     """
     graph_config = GraphConfig() if graph_config is None else graph_config
     if not isinstance(config, QAOAConfig) or not isinstance(graph_config, GraphConfig):
         raise ValueError("config must be QAOAConfig and graph_config GraphConfig")
     _check_parameter_source(parameters, optimizer, budget, initial_parameters)
-    if noise is not None and parameters is None:
-        raise ValueError("noise experiments require fixed parameters")
     if parameter_source_run_id is not None and (
         parameters is None or not isinstance(parameter_source_run_id, str) or not parameter_source_run_id.strip()
     ):
@@ -648,6 +650,8 @@ def run_qaoa_experiment(
     if n > EXACT_MAX_VERTICES:
         raise ValueError(f"QAOA uses one qubit per sample: at most {EXACT_MAX_VERTICES} samples, got {n}")
     _check_noise(noise, n)
+    if optimizer is not None and noise is not None and noise.gate is not None:
+        raise ValueError("gate-noise experiments require fixed parameters")
     if scaling not in (None, "zscore", "range"):
         raise ValueError("scaling must be None, zscore, or range")
     if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
