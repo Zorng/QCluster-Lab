@@ -7,7 +7,7 @@ import numpy as np
 from .data import FeatureData
 from .interfaces import validate_representation
 from .pca import fit_pca
-from .preprocessing import fit_scaler
+from .preprocessing import FittedScaler, fit_scaler
 from .quantum_pca import fit_quantum_pca
 
 
@@ -59,6 +59,13 @@ def summarize(rows: list[dict]) -> dict:
 def compare_pca(data: FeatureData, *, scaling: str, seeds: list[int], m: int = 8,
                 shots_per_setting: int = 8192) -> dict:
     """Fit shared preprocessing once and both PCA methods on identical two-feature rows."""
+    result, _, _ = _compare_pca(data, scaling=scaling, seeds=seeds, m=m,
+                                shots_per_setting=shots_per_setting)
+    return result
+
+
+def _compare_pca(data: FeatureData, *, scaling: str, seeds: list[int], m: int,
+                 shots_per_setting: int) -> tuple[dict, FeatureData, FittedScaler]:
     if not seeds or any(type(s) is not int or s < 0 for s in seeds):
         raise ValueError('seeds must be nonempty nonnegative integers')
     raw = validate_representation(data)
@@ -83,7 +90,7 @@ def compare_pca(data: FeatureData, *, scaling: str, seeds: list[int], m: int = 8
                'quantum_pipeline_seconds': preparation_seconds + quantum.timing['total_seconds'] + transform_seconds if transform_seconds is not None else None,
                'scores': score_output}
         rows.append(row); runs.append(quantum.to_dict())
-    return {'sample_ids': list(raw.sample_ids), 'feature_names': list(raw.feature_names),
+    result = {'sample_ids': list(raw.sample_ids), 'feature_names': list(raw.feature_names),
             'scaler': scaler.to_dict(), 'classical_fit': classical.to_dict(),
             'classical_scores': {'sample_ids': list(classical_scores.sample_ids), 'feature_names': list(classical_scores.feature_names), 'values': classical_scores.X[:, 0].tolist()},
             'timing': {'shared_scaler_fit_transform_seconds': preparation_seconds,
@@ -92,3 +99,4 @@ def compare_pca(data: FeatureData, *, scaling: str, seeds: list[int], m: int = 8
                        'boundary': 'scaler fit and transform plus PCA fit and transform; excludes loading, selection, metrics, export'},
             'runs': runs, 'rows': rows, 'summary': summarize(rows),
             'execution_note': 'Quantum time is ideal classical statevector simulation, including classical operator construction; no hardware or graph execution.'}
+    return result, scaled, scaler
