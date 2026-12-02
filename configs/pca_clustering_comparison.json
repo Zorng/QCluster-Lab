@@ -1,0 +1,38 @@
+{
+  "config_version": 1,
+  "dataset": {
+    "id": "wdbc",
+    "path": "data/raw/wdbc.data",
+    "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+    "feature_names": ["mean_radius", "mean_texture"],
+    "subset_size": 8,
+    "subset_seeds": [4801, 4802, 4803]
+  },
+  "fixtures": [
+    {
+      "id": "separated",
+      "coordinates": [[-3, -1], [-2.6, -0.1], [-2.1, -0.7], [-1.8, 0.4],
+                      [1.7, -0.4], [2, 0.5], [2.6, 0.2], [3, 0.9]],
+      "labels": ["0", "0", "0", "0", "1", "1", "1", "1"],
+      "quantum_seeds": [42]
+    },
+    {
+      "id": "unresolved",
+      "coordinates": [[-1, 0], [1, 0], [0, -1], [0, 1]],
+      "labels": null,
+      "quantum_seeds": [42]
+    }
+  ],
+  "scaling": "range",
+  "retained_components": 1,
+  "quantum_pca": {"m": 8, "shots_per_setting": 8192, "seeds": [7, 42, 101]},
+  "graph": {"kind": "full_rbf", "sigma_policy": "shared_scaled_input_median"},
+  "kmeans": {"n_clusters": 2, "init": "k-means++", "n_init": 10, "random_state": 42,
+             "max_iter": 300, "tol": 0.0001, "algorithm": "lloyd", "n_threads": 1},
+  "qaoa": {
+    "circuit": {"p": 1, "penalty": 1.0, "optimization_shots": 0, "final_shots": 1024, "seed": 1234},
+    "optimizer": {"method": "cobyla", "settings": {"max_evaluations": 80}, "seed": 42},
+    "budget": {"max_objective_evaluations": 80, "max_shots": 0},
+    "initial_parameters": [0.2, 0.2]
+  }
+}
