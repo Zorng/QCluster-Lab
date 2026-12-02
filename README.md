@@ -198,5 +198,13 @@ The React interface lives in [app/frontend](app/frontend/README.md). It follows 
 screens and API shapes of [docs/application_contract.md](docs/application_contract.md)
 and currently runs in **fixture mode**: requests are checked and serialized, then saved
 example records from the real pipeline are replayed; nothing is executed. Run it with
-`npm install && npm run dev` in `app/frontend/`. Live integration with a FastAPI backend
-is planned in Issues #26 and #39.
+`npm install && npm run dev` in `app/frontend/`. Connecting it to the backend below is Issue #26.
+
+## Application backend (FastAPI)
+
+[app/backend](app/backend/README.md) implements the contract's HTTP API (Issue #39) as a thin layer
+over this package: runs go through `run_kmeans_experiment`, `run_spectral_experiment` and
+`run_qaoa_experiment` (ideal or noisy), and completed runs are returned as unchanged v1 records.
+Install the `api` extra and start it with
+`.venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000`;
+test it with `.venv/bin/python -m unittest discover -s app/backend/tests`.

@@ -157,6 +157,11 @@ export class FixtureApiClient implements ApiClient {
       }
       if (!known.includes(feature)) this.fail(422, "unknown_feature", `Unknown feature ${feature}.`, { field: "features", value: feature });
     }
+    const metrics = request.evaluation?.metrics ?? [];
+    if (metrics.includes("ari") && !metrics.includes("silhouette")) {
+      this.fail(422, "invalid_field", "ARI is scored in the shared evaluation space, where the package always reports "
+        + "Silhouette too: keep Silhouette selected, or deselect both", { field: "evaluation.metrics" });
+    }
     const n = request.subset.n_samples;
     const { min, max } = capabilities.limits.n_samples;
     if (!Number.isInteger(n) || n < min || n > max) {

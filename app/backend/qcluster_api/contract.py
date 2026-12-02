@@ -1,0 +1,171 @@
+"""Response shapes of docs/application_contract.md, built from the Python package's own output.
+
+Shared by the live API and by ``app/frontend/scripts/export_fixtures.py``, so fixture mode (#25)
+and the backend (#39) produce the same shapes by construction. Nothing here clusters, scores or
+records: it reads what the package returns and reshapes it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from quantum_clustering.data import FEATURE_NAMES, EvaluationLabels, FeatureData, load_wdbc
+from quantum_clustering.noise import MAX_GATE_NOISE_QUBITS
+from quantum_clustering.objective import EXACT_MAX_VERTICES
+from quantum_clustering.pca import fit_pca
+from quantum_clustering.run_records import method_of
+
+API_PREFIX = "/api/v1"
+EXPORT_FILES = ("record.json", "record.csv", "summary.csv", "input_features.csv")
+OPTIMIZERS = ("cobyla", "spsa", "adam")
+REFERENCE_COLUMN = "diagnosis"
+
+
+def noise_settings(project_root: Path) -> dict[str, Any]:
+    """The server's declared noise models (#49). Clients choose which to use, never the values."""
+    settings = json.loads((project_root / "configs/noise_experiments.json").read_text(encoding="utf-8"))
+    return {"gate": settings["gate_noise"], "readout_wires": settings["readout_noise"]["wires"],
+            "readout_source": settings["readout_noise"]["source"], "max_gate_noise_qubits": MAX_GATE_NOISE_QUBITS}
+
+
+def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any]:
+    noise = noise_settings(project_root)
+    planned = lambda area, id_, reason: {"area": area, "id": id_, "status": "planned", "reason": reason}  # noqa: E731
+    return {
+        "api_version": 1,
+        "execution": {"mode": "simulation", "hardware": False, "device": "default.qubit"},
+        "options": [
+            {"area": "dataset", "id": "wdbc", "status": "supported"},
+            planned("dataset", "csv_upload", "No general CSV loader exists; only the WDBC format is read"),
+            {"area": "preprocessing", "id": "zscore", "status": "supported"},
+            {"area": "preprocessing", "id": "range", "status": "supported"},
+            {"area": "preprocessing", "id": "classical_pca", "status": "supported"},
+            {"area": "preprocessing", "id": "quantum_pca", "status": "demonstration_only",
+             "reason": "Two original features, k = 1, simulator; not a clustering input"},
+            {"area": "method", "id": "kmeans", "status": "supported"},
+            {"area": "method", "id": "spectral", "status": "supported"},
+            {"area": "method", "id": "qaoa", "status": "supported",
+             "limits": {"n_samples": {"min": 2, "max": EXACT_MAX_VERTICES}, "p": {"min": 1},
+                        "final_shots": {"min": 1}, "optimization_shots": {"min": 0}},
+             "optimizers": list(OPTIMIZERS)},
+            {"area": "graph", "id": "full_rbf", "status": "supported"},
+            {"area": "graph", "id": "knn_rbf", "status": "supported"},
+            {"area": "metric", "id": "silhouette", "status": "supported"},
+            {"area": "metric", "id": "ari", "status": "supported"},
+            planned("metric", "davies_bouldin", "Deferred in Issue #22"),
+            {"area": "execution", "id": "gate_noise", "status": "supported",
+             "limits": {"n_samples": {"min": 2, "max": noise["max_gate_noise_qubits"]}},
+             "reason": (f"Synthetic depolarizing rates {noise['gate']['after_one_qubit']} after one-qubit gates and "
+                        f"{noise['gate']['per_wire_after_two_qubit']} per wire after two-qubit gates; frozen angles only")},
+            {"area": "execution", "id": "readout_noise", "status": "supported",
+             "limits": {"n_samples": {"min": 2, "max": len(noise["readout_wires"])}},
+             "reason": ("Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); "
+                        "applies to training and final sampling, so angles may be frozen or optimized")},
+            planned("execution", "zne", "Zero-noise extrapolation is a separate follow-up study"),
+            planned("execution", "hardware", "No hardware backend"),
+            planned("mode", "classification", "A later, separate mode"),
+        ],
+        "missing_data_policy": "reject",
+        "n_clusters": [2],
+        "limits": {"n_samples": {"min": 2, "max": max_samples}},
+    }
+
+
+def validation_from_data(dataset_id: str, features: FeatureData, labels: EvaluationLabels, *,
+                         name: str, license_: str, checksum: str | None, documented: str | None) -> dict[str, Any]:
+    """A passed validation: schema, reference column (evaluation only) and data checks."""
+    x = features.X
+    counts = {c: labels.diagnosis.count(c) for c in sorted(set(labels.diagnosis))}
+    return {
+        "dataset_id": dataset_id, "valid": True,
+        "source": {"name": name, "license": license_, "sha256": checksum,
+                   "checksum_matches_documented": checksum is not None and checksum == documented},
+        "n_rows": len(features.sample_ids),
+        "id_field": "first field: original sample ID, kept as a string",
+        "features": [{"name": n, "group": n.split("_", 1)[0]} for n in features.feature_names],
+        "reference": {"name": REFERENCE_COLUMN, "role": "evaluation_only", "counts": counts},
+        "checks": {"unique_ids": len(set(features.sample_ids)) == len(features.sample_ids),
+                   "missing_values": int(np.isnan(x).sum()), "nonfinite_values": int((~np.isfinite(x)).sum()),
+                   "duplicate_feature_rows": int(len(x) - len(np.unique(x, axis=0))),
+                   "zero_variance_features": [n for n, s in zip(features.feature_names, x.std(axis=0)) if s == 0]},
+        "problems": [],
+    }
+
+
+_ROW = re.compile(r"^Row (\d+): (.*)$")
+_CODES = {"missing or nonnumeric feature": "missing_value", "nonfinite feature": "nonfinite_value",
+          "invalid sample ID": "invalid_id", "invalid diagnosis label": "invalid_reference_label"}
+
+
+def failed_validation(dataset_id: str, message: str, *, name: str, license_: str, checksum: str | None) -> dict[str, Any]:
+    """The loader's own error as a problem row. The loader stops at the first problem, so one is listed."""
+    match = _ROW.match(message)
+    detail = match.group(2) if match else message
+    code = next((c for prefix, c in _CODES.items() if detail.startswith(prefix)),
+                "duplicate_id" if detail.startswith("duplicate sample ID") else
+                "wrong_field_count" if detail.startswith("expected 32 fields") else "invalid_file")
+    suffix = " Missing values are rejected; there is no imputation." if code == "missing_value" else ""
+    return {"dataset_id": dataset_id, "valid": False,
+            "source": {"name": name, "license": license_, "sha256": checksum, "checksum_matches_documented": False},
+            "n_rows": None, "id_field": None, "features": [], "reference": None, "checks": None,
+            "problems": [{"row": int(match.group(1)) if match else None, "column": None, "code": code,
+                          "message": message.rstrip(".") + "." + suffix}]}
+
+
+def validate_wdbc_file(dataset_id: str, path: Path, *, name: str, license_: str, checksum: str | None,
+                       documented: str | None) -> dict[str, Any]:
+    if not path.is_file():
+        return {"dataset_id": dataset_id, "valid": False,
+                "source": {"name": name, "license": license_, "sha256": None, "checksum_matches_documented": False},
+                "n_rows": None, "id_field": None, "features": [], "reference": None, "checks": None,
+                "problems": [{"row": None, "column": None, "code": "file_not_found",
+                              "message": "Prepared dataset not found on the server. Download it as described in data/README.md."}]}
+    try:
+        features, labels = load_wdbc(path)
+    except ValueError as exc:
+        return failed_validation(dataset_id, str(exc), name=name, license_=license_, checksum=checksum)
+    return validation_from_data(dataset_id, features, labels, name=name, license_=license_,
+                                checksum=checksum, documented=documented)
+
+
+def projection(record: dict[str, Any]) -> dict[str, Any]:
+    """Contract open decision 3: PCA-2 of the shared evaluation space, labelled as display only."""
+    evaluation = record["outputs"].get("evaluation") or {}
+    x = evaluation.get("X")
+    if x is None:
+        return {"available": False, "reason": "no shared evaluation space in this record"}
+    space = FeatureData(tuple(evaluation["sample_ids"]), tuple(evaluation["feature_names"]), np.asarray(x, dtype=float))
+    if len(space.sample_ids) < 3:
+        return {"available": False, "reason": "fewer than three samples"}
+    coords = fit_pca(space, 2).transform(space).X      # the package's own PCA, with its checks
+    coords = coords * np.where(coords.sum(axis=0) < 0, -1, 1)   # fixed sign, for display only
+    return {"available": True, "method": "pca_2_of_shared_evaluation_space",
+            "label": "Display projection: PCA-2 of the scaled evaluation space. Not the clustering representation.",
+            "sample_ids": evaluation["sample_ids"], "coordinates": np.round(coords, 6).tolist()}
+
+
+def scrub_text(text: str, directory: str | None) -> str:
+    """Remove an absolute server directory, raw or JSON-escaped, from an exported file."""
+    if not directory:
+        return text
+    return text.replace(json.dumps(directory)[1:-1], "").replace(directory, "")
+
+
+def public_record(record: dict[str, Any]) -> dict[str, Any]:
+    """The unchanged v1 record, minus the absolute artifact directory (never exposed)."""
+    record = json.loads(json.dumps(record))
+    record["outputs"].get("artifacts", {}).pop("directory", None)
+    return record
+
+
+def envelope(record: dict[str, Any], comparison_id: str | None) -> dict[str, Any]:
+    run_id = record["run_id"]
+    return {"run_id": run_id, "comparison_id": comparison_id, "method": method_of(record),
+            "state": record["status"],
+            "links": {name: f"{API_PREFIX}/runs/{run_id}/exports/{name}" for name in EXPORT_FILES},
+            "display_projection": projection(record), "record": public_record(record)}

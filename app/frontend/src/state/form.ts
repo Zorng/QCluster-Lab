@@ -198,6 +198,10 @@ export function validateForm(
   }
   if (methods.length === 0) errors.methods = "Select at least one method.";
   if (!form.metrics.silhouette && !form.metrics.ari) errors.metrics = "Select at least one metric.";
+  // The package scores ARI in the shared evaluation space and always reports Silhouette there too.
+  else if (form.metrics.ari && !form.metrics.silhouette) {
+    errors.metrics = "ARI is scored in the shared evaluation space, where Silhouette is always reported too: keep Silhouette selected.";
+  }
 
   if (form.methods.spectral || form.methods.qaoa) {
     if (form.graph.sigmaMode === "fixed" && !(form.graph.sigma > 0)) errors.sigma = "σ must be greater than 0.";

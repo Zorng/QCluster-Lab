@@ -6,8 +6,8 @@ interface and a FastAPI backend, and where the boundary between them sits.
 
 **Status: agreed by the #24 owner on 2026-12-02; the open decisions below are still open.**
 The fixture-mode interface in `app/frontend/` (#25) implements these shapes against saved
-records. No endpoint or server exists yet: #39 builds the FastAPI backend and #26 connects
-the interface to it.
+records. The FastAPI backend in `app/backend/` (#39) implements them live; #26 connects the
+interface to it. Both build their responses with `app/backend/qcluster_api/contract.py`.
 
 The contract reuses what the pipeline already produces:
 
@@ -66,7 +66,7 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Metrics | Davies–Bouldin, resampling stability | **planned** | Deferred in #22 |
 | Execution | Ideal simulation | supported | PennyLane `default.qubit` |
 | Execution | Gate noise (independent Pauli depolarization after each executed gate; synthetic rates 0.002 / 0.01) | supported, frozen angles only, ≤ 8 samples | `QAOANoise(gate=…)` (#49), `default.mixed` density matrix |
-| Execution | Readout noise (assignment errors from the IBM `ibm_boston` calibration screenshot, one row per wire) | supported, frozen angles only, ≤ 8 samples | `QAOANoise(readout=…)` (#49) |
+| Execution | Readout noise (assignment errors from the IBM `ibm_boston` calibration screenshot, one row per wire) | supported, frozen or optimized angles (applies during training too, #55), ≤ 8 samples | `QAOANoise(readout=…)` (#49) |
 | Execution | Zero-noise extrapolation, hardware | **planned** | Not implemented |
 | Mode | Classification | **later, separate mode** | Out of scope for this interface |
 | Export | `record.json`, `record.csv`, `summary.csv`, `input_features.csv` | supported | #11 runner |
@@ -77,7 +77,7 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 |---|---|---|
 | QAOA subset size | 2 ≤ *n* ≤ 20 | One qubit per sample; statevector memory is 2ⁿ (`EXACT_MAX_VERTICES`). A lower default (for example 12) is an open decision |
 | Noise subset size | 2 ≤ *n* ≤ 8 | Gate noise simulates a density matrix (`MAX_GATE_NOISE_QUBITS`); the readout calibration has 8 rows |
-| Noise angles | frozen (`parameters`), no optimizer | `run_qaoa_experiment` rejects optimization under noise (#49) |
+| Noise angles | gate noise: frozen (`parameters`), no optimizer; readout noise: frozen or optimized | `run_qaoa_experiment` rejects optimization under gate noise; readout noise is applied during training since #55 |
 | QAOA depth *p* | ≥ 1 | Two-qubit gates grow as *p*·*n*(*n*−1)/2 |
 | QAOA shots | final ≥ 1; training ≥ 0 (0 = exact expectation) | `QAOAConfig` |
 | Spectral / graph subset | 2 ≤ *n* ≤ 569; k-NN needs neighbours < *n* | Dense *n*×*n* matrices; fine at WDBC size |
@@ -229,12 +229,12 @@ Base path `/api/v1`, JSON over HTTP. Field names follow the Python records
 | Method and path | Purpose |
 |---|---|
 | `GET /capabilities` | Supported, planned and unavailable options, with limits and reasons |
-| `GET /datasets` | Prepared datasets the server can load |
 | `POST /datasets/validate` | Validate a prepared dataset (or, later, an uploaded CSV) and return its schema |
 | `POST /runs` | Submit one comparison: one run per selected method |
 | `GET /comparisons/{comparison_id}` | Status of every run in a submission |
 | `GET /runs/{run_id}/status` | Lightweight status for polling |
 | `GET /runs/{run_id}` | The v1 run record in an envelope with download links |
+| `GET /datasets` | `{"datasets": [{dataset_id, name, license, n_rows}]}` (`n_rows` null when the file is absent or invalid) |
 | `GET /runs` | Summary rows of saved runs (`summary_rows`), newest first |
 | `GET /runs/{run_id}/exports/{file}` | Download `record.json`, `record.csv`, `summary.csv` or `input_features.csv` |
 
@@ -332,8 +332,10 @@ and `initial_parameters` to run fixed angles:
 **Noise conditions (#49).** A request may contain one QAOA entry per condition, all with the
 same frozen angles and seed, so the conditions are paired. `noise` selects the server's declared
 models (rates and calibration come from `configs/noise_experiments.json`, not from the client);
-`null` is ideal. Noise requires `parameters` and at most 8 samples; the API answers
-`422 noise_requires_frozen_angles` or `422 limit_exceeded` otherwise.
+`null` is ideal. Noise needs at most 8 samples, and gate noise needs `parameters`; the API answers
+`422 limit_exceeded` or `422 noise_requires_frozen_angles` otherwise. Since #55, a readout-only
+entry may instead carry `optimizer`, `budget` and `initial_parameters` (readout noise then applies
+during training too); the paired comparison above still uses frozen angles.
 `parameter_source_run_id` records which optimized run the angles came from:
 
 ```json
@@ -365,10 +367,14 @@ Errors use one shape:
 
 | Status | `code` examples |
 |---|---|
-| `422` | `invalid_field`, `limit_exceeded`, `reference_column_as_feature`, `unknown_feature` |
+| `422` | `invalid_field`, `limit_exceeded`, `reference_column_as_feature`, `unknown_feature`, `noise_requires_frozen_angles`, `idempotency_key_required`, `dataset_invalid` (the prepared file cannot be loaded) |
 | `409` | `idempotency_conflict` (same key, different body) |
 | `501` | `capability_planned` (for example a CSV upload or zero-noise extrapolation today) |
-| `404` | `dataset_not_found`, `run_not_found` |
+| `404` | `dataset_not_found`, `run_not_found`, `comparison_not_found`, `run_incomplete`, `export_not_found` |
+
+Unknown fields are rejected (`422 invalid_field` naming the field), so a misspelt setting never
+runs with a default. ARI is scored in the shared evaluation space, where the package always reports
+Silhouette too, so `"metrics": ["ari"]` alone is refused; send both or neither.
 
 Run IDs are reserved at submission, so the IDs shown while queued are the IDs of the
 saved records. Each method runs through its existing `run_*_experiment` function with
@@ -385,6 +391,10 @@ those IDs.
 A QAOA status also carries `"noise"`: `ideal`, `gate`, `readout` or `gate_and_readout`, the
 condition it was submitted with, so paired runs can be told apart before their records exist
 (`null` for other methods).
+
+The backend's stages are `subset`, `evaluation_space` and then the method name while its wrapper
+runs. `error` is `null` unless the job ended before the package wrote a record (then `state` is
+`failed`, `error` names the exception, and `GET /runs/{run_id}` answers `404 run_incomplete`).
 
 `state` is one of `queued`, `running`, `completed`, `failed` or `lost`. These are
 backend job states: the v1 record is written only when a run ends, so it cannot
@@ -463,7 +473,9 @@ Rules for the frontend:
 
 Returns `summary_rows(records)` from `run_records.py`, which includes a `method` field
 (`kmeans`, `spectral`, `qaoa`, or `fixture`, from `run_records.method_of`), one row per saved attempt
-including failures, newest first, with `?limit=` and `?cursor=` paging. Each row
+including failures, newest first, with `?limit=` (1–500, default 50) and `?cursor=` paging. The
+body is the array of rows; when more rows exist, the `X-Next-Cursor` response header holds the
+cursor for the next page. Each row
 includes `run_id`, `status`, `valid`, `reason`, `end_to_end_seconds`,
 `cluster_sizes`, `metric_ari`, `metric_ari_reason`, `metric_silhouette`,
 `metric_silhouette_reason`, resource counters and `code_commit`.
@@ -493,8 +505,8 @@ nothing is executed").
 These need team agreement. None of them is implemented, and the UI must not present
 them as working.
 
-1. **Backend owner and issue: resolved.** #39 covers the FastAPI endpoints and is
-   assigned. FastAPI is not yet a dependency.
+1. **Backend owner and issue: resolved.** #39 implements the FastAPI endpoints in
+   `app/backend/`; FastAPI is the optional `api` dependency group.
 2. **QAOA as an experiment: resolved by #37.** `run_qaoa_experiment` saves QAOA runs
    as v1 records with timed stages, optimizer (training) and final-sampling resources,
    and the decoding summary under `outputs.qaoa`. Still open: the default QAOA subset
@@ -504,14 +516,14 @@ them as working.
    space, labelled "display projection", as a separate field or endpoint. The
    alternative is adding coordinates to the record. Either way it must stay distinct
    from the clustering representation.
-4. **Job state outside the record.** The runner is synchronous and writes a record
-   only at the end. The backend needs its own job table (queued, running, stage).
-   If the process dies, no record exists: report `lost`, not `failed` with an
-   invented reason. Cancellation is not supported by the runner.
-5. **Comparison grouping.** v1 records have no comparison ID. Proposal: store
-   `comparison_id` in `configuration`, which the schema already allows as a free JSON
-   object, rather than changing the schema. The `run_*_experiment` wrappers do not yet
-   take an extra configuration field, so they would need a small parameter for it.
+4. **Job state outside the record: implemented in #39.** The backend keeps its own job table
+   (queued, running, stage), saved to disk. A job still queued or running when the server
+   stops is reported `lost` on the next start, not `failed` with an invented reason.
+   Cancellation is not supported by the runner.
+5. **Comparison grouping.** v1 records have no comparison ID. #39 keeps the grouping in the
+   backend's job table, so records stay unchanged; a run saved before that table (or copied
+   from another server) has `comparison_id: null`. Storing it in `configuration` would need a
+   small wrapper parameter and is still open.
 6. **Default sizes.** Preset subset sizes (40 for classical methods; QAOA at most 20,
    perhaps 12 by default) and the evaluation fit population need agreement with the
    experiment owners.
