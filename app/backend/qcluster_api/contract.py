@@ -64,7 +64,8 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
                         f"{noise['gate']['per_wire_after_two_qubit']} per wire after two-qubit gates; frozen angles only")},
             {"area": "execution", "id": "readout_noise", "status": "supported",
              "limits": {"n_samples": {"min": 2, "max": len(noise["readout_wires"])}},
-             "reason": "Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); frozen angles only"},
+             "reason": ("Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); "
+                        "applies to training and final sampling, so angles may be frozen or optimized")},
             planned("execution", "zne", "Zero-noise extrapolation is a separate follow-up study"),
             planned("execution", "hardware", "No hardware backend"),
             planned("mode", "classification", "A later, separate mode"),

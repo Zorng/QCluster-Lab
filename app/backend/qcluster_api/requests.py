@@ -195,9 +195,9 @@ def _qaoa(entry: MethodEntry, n: int, index: int, noise_models: dict[str, Any]) 
         kwargs["parameters"] = np.array(entry.parameters, dtype=float)
         kwargs["parameter_source_run_id"] = entry.parameter_source_run_id
     else:
-        if noisy:
+        if entry.noise is not None and entry.noise.gate:     # readout noise may be trained (#55); gate noise may not
             raise ApiError(422, "noise_requires_frozen_angles",
-                           "Noise conditions run at fixed angles; send parameters, not an optimizer", field=f"{where}.parameters")
+                           "Gate noise runs at fixed angles; send parameters, not an optimizer", field=f"{where}.parameters")
         if entry.optimizer is None or entry.budget is None or entry.initial_parameters is None:
             raise ApiError(422, "invalid_field", "An optimized QAOA run needs optimizer, budget and initial_parameters "
                            "(or send parameters for fixed angles)", field=where)

@@ -160,8 +160,8 @@ class RequestValidation(ApiTestCase):
         self.assert_error(self.submit(body(n=6, methods=[knn])), 422, "limit_exceeded", "methods[0].graph.n_neighbors")
 
     def test_noise_rules(self):
-        noisy_optimizer = qaoa_entry(noise={"gate": True, "readout": False})
-        self.assert_error(self.submit(body(methods=[noisy_optimizer])), 422, "noise_requires_frozen_angles")
+        for noise in ({"gate": True, "readout": False}, {"gate": True, "readout": True}):
+            self.assert_error(self.submit(body(methods=[qaoa_entry(noise=noise)])), 422, "noise_requires_frozen_angles")
         self.assert_error(self.submit(body(n=10, methods=[frozen({"gate": True, "readout": False})])),
                           422, "limit_exceeded", "subset.n_samples")
         self.assert_error(self.submit(body(methods=[frozen(None) | {"parameters": [0.3]}])), 422, "invalid_field")
@@ -213,6 +213,15 @@ class Runs(ApiTestCase):
         self.assertEqual([bool(n and n["gate"]) for n in noise], [False, True, False, True])
         self.assertEqual(len(noise[3]["readout"]["wires"]), 4)                  # one calibration row per wire
         self.assertTrue(all(r["configuration"]["parameters"]["fixed"] == [0.3, 0.4] for r in records))
+
+    def test_readout_noise_can_be_trained(self):
+        # Since #55 the package applies readout noise during training too; only gate noise needs frozen angles.
+        submitted = self.run_to_end(body(n=4, methods=[qaoa_entry(noise={"gate": False, "readout": True})]))
+        record = self.client.get(f"/api/v1/runs/{submitted['runs'][0]['run_id']}").json()["record"]
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["configuration"]["parameters"]["mode"], "optimized")
+        self.assertIsNotNone(record["configuration"]["execution"]["noise"]["readout"])
+        self.assertEqual(record["outputs"]["qaoa"]["exact_probability_expectation"]["distribution"], "noise_configured")
 
     def test_idempotency(self):
         first = self.submit(body(), key="same")

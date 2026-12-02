@@ -121,7 +121,7 @@
      "max": 8
     }
    },
-   "reason": "Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); frozen angles only"
+   "reason": "Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); applies to training and final sampling, so angles may be frozen or optimized"
   },
   {
    "area": "execution",
