@@ -1,8 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { EXPORT_FILES, type ApiClient, type ExportFile, type RunEnvelope, type RunRecord } from "../api/types";
-import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatusBadge } from "../components/common";
+import { ArrowLeft, Download } from "lucide-react";
+import { EXPORT_FILES, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
+import { conditionOf } from "../api/fixtureClient";
+import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatCard, StatusBadge } from "../components/common";
+import { CircuitDiagram } from "../components/CircuitDiagram";
 import { ProjectionPlot } from "../components/ProjectionPlot";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { METHOD_LABELS, describeError, formatNumber, formatSeconds, humanReason, shortId } from "../state/format";
+import { NOISE_LABELS } from "../state/form";
 import type { Loadable } from "../state/loadable";
 
 const COST_NOTES: Record<string, string> = {
@@ -33,13 +39,20 @@ export function ResultsScreen({ api, runIds, onBack, onOpen }: Props) {
 
   return (
     <>
-      <div className="actions"><button type="button" onClick={onBack}>← Back to runs</button></div>
-      {runs.status === "loading" && <p role="status">Loading results…</p>}
-      {runs.status === "error" && <p role="alert">Could not load the results: {runs.message}</p>}
-      {runs.status === "ready" && runs.data.length === 1 && <RunDetail api={api} run={runs.data[0]} />}
+      <Button variant="ghost" size="sm" className="press -ml-2 text-muted-foreground" onClick={onBack}>
+        <ArrowLeft className="size-4" aria-hidden="true" />Back to runs
+      </Button>
+      {runs.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading results…</p>}
+      {runs.status === "error" && <p role="alert" className="reason text-sm text-destructive">Could not load the results: {runs.message}</p>}
+      {runs.status === "ready" && runs.data.length === 1 && <RunDetail api={api} run={runs.data[0]} onOpen={onOpen} />}
       {runs.status === "ready" && runs.data.length > 1 && <ComparisonTable runs={runs.data} onOpen={onOpen} />}
     </>
   );
+}
+
+/** A QAOA run's condition (#49), or null for other methods. */
+function noiseOf(run: RunEnvelope): NoiseCondition | null {
+  return run.method === "qaoa" ? conditionOf(run) : null;
 }
 
 /** Read from the record's own execution block, so an unfamiliar method is not mislabelled. */
@@ -48,10 +61,26 @@ function executionLabel(run: RunEnvelope): string {
   if (run.record.kind === "fixture") return "Synthetic fixture run (predetermined outcome)";
   if (execution?.mode === "simulation") {
     const qubits = execution.qubits === undefined ? "" : ` · ${execution.qubits} qubits`;
-    return `Ideal simulation (${execution.backend ?? "simulator"}) · hardware: ${execution.hardware ? "yes" : "no"}${qubits}`;
+    const condition = noiseOf(run);
+    const kind = condition && condition !== "ideal" ? `Noisy simulation, ${NOISE_LABELS[condition].toLowerCase()}` : "Ideal simulation";
+    return `${kind} (${execution.backend ?? "simulator"}) · hardware: ${execution.hardware ? "yes" : "no"}${qubits}`;
   }
   if (execution?.mode === "classical") return "Classical computation · no quantum resources";
   return `Execution mode: ${execution?.mode ?? "not recorded"}`;
+}
+
+/** The plain-language headline (from the Report design). */
+function summarySentence(run: RunEnvelope): string {
+  const r = run.record;
+  const label = METHOD_LABELS[run.method] ?? humanReason(run.method);
+  if (r.status === "failed") return `${label} failed before returning a partition.`;
+  const sizes = r.outputs.partition?.cluster_sizes;
+  const split = sizes ? `into groups of ${Object.values(sizes).join(" and ")}` : "but returned no groups";
+  const condition = noiseOf(run);
+  const how = r.kind === "fixture" ? "as a synthetic fixture"
+    : condition === null ? "classically"
+    : condition === "ideal" ? "on an ideal quantum simulator" : `on a simulator with ${NOISE_LABELS[condition].toLowerCase()}`;
+  return `${label} split ${r.sample_ids.length} samples ${split} ${how}.`;
 }
 
 /** Say plainly when an optimizer used its whole budget; keep the backend's own wording too. */
@@ -66,115 +95,201 @@ function optimizerSummary(r: RunRecord): string {
   return [method.toUpperCase(), usage, reason && `stop reason: ${reason}`].filter(Boolean).join(" · ");
 }
 
-function RunDetail({ api, run }: { api: ApiClient; run: RunEnvelope }) {
+function Facts({ items, single }: { items: [string, ReactNode][]; single?: boolean }) {
+  return (
+    <dl className={`grid gap-x-8 gap-y-3 text-sm ${single ? "" : "sm:grid-cols-2"}`}>
+      {items.map(([k, v]) => (
+        <div key={k} className="min-w-0"><dt className="text-muted-foreground">{k}</dt><dd className="mt-0.5">{v}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+const mono = "rounded bg-muted px-1 font-mono text-xs break-token";
+const muted = "text-muted-foreground";
+const tabContent = "mt-3 space-y-5 data-[state=inactive]:hidden";
+
+function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onOpen: (ids: string[]) => void }) {
   const r = run.record;
   const { partition, solver, qaoa } = r.outputs;
   const fs = qaoa?.final_sampling;
+  const noise = r.configuration.execution?.noise ?? null;
+  const parameters = r.configuration.parameters;
   const references = r.outputs.evaluation?.reference_labels;
   const referenceMap = references
     ? Object.fromEntries(references.sample_ids.map((id, i) => [id, references.diagnosis[i]]))
     : null;
   const selection = r.dataset.selection;
+  const exact = qaoa?.exact_probability_expectation;
 
   return (
     <>
-      <Section title={`${METHOD_LABELS[run.method] ?? run.method} · ${r.kind}`} id="run-title">
-        <p>Run <code>{r.run_id}</code></p>
-        <p><StatusBadge state={run.state} valid={r.validity.valid} />
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span className="font-medium">{METHOD_LABELS[run.method] ?? run.method} · {r.kind}</span>
+          <StatusBadge state={run.state} valid={r.validity.valid} />
           {r.validity.reason && r.validity.reason !== r.failure_reason && (
-            <span className="muted reason"> — {humanReason(r.validity.reason)}</span>)}</p>
-        {r.failure_reason && <p role="alert" className="reason">Failure: {r.failure_reason}</p>}
-        <p className="execution">{executionLabel(run)}</p>
-        {selection && (
-          <p className="muted">
-            Dataset {r.dataset.id} · subset of {selection.n_samples} samples, seed {selection.seed} · labels used for selection: {String(selection.labels_used)}
-          </p>
-        )}
-      </Section>
-
-      <Section title="Clusters" id="clusters-title">
-        <ClusterSizes sizes={partition?.cluster_sizes} />
-        {partition?.singleton_count != null && <p className="muted">Singletons: {partition.singleton_count}</p>}
-      </Section>
-
-      <Section title="Metrics" id="metrics-title">
-        <table>
-          <tbody>
-            <tr><th scope="row">Silhouette (shared scaled original space)</th><td><MetricValue metric={r.metrics.silhouette} /></td></tr>
-            <tr><th scope="row">ARI against reference diagnoses</th><td><MetricValue metric={r.metrics.ari} /></td></tr>
-            <tr><th scope="row">Davies–Bouldin</th><td><span className="unavailable">unavailable</span> <span className="muted">(planned)</span></td></tr>
-            <tr>
-              <th scope="row">Own cost <span className="muted">({COST_NOTES[run.method] ?? "method cost"}; not comparable across methods)</span></th>
-              <td><CounterValue value={solver?.objective_value} emptyText="not reported" /></td>
-            </tr>
-          </tbody>
-        </table>
-      </Section>
-
-      {qaoa && (
-        <Section title="QAOA details" id="qaoa-title">
-          {fs ? (
-            <dl className="facts">
-              <dt>Selected assignment</dt>
-              <dd>
-                <code>{fs.selected?.bitstring ?? "none"}</code> · cost {formatNumber(fs.selected?.cost)} ·{" "}
-                {formatNumber(fs.selected?.count)} of {formatNumber(fs.shots)} shots
-              </dd>
-              <dt>Sampled mean cost</dt>
-              <dd>{formatNumber(fs.sampled_mean_cost)} <span className="muted">(estimates the expectation; not the answer’s cost)</span></dd>
-              <dt>Most frequent string</dt>
-              <dd><code>{fs.most_frequent.bitstring}</code> · {formatNumber(fs.most_frequent.count)} shots <span className="muted">(for contrast only)</span></dd>
-              <dt>Two-group shots</dt><dd>{formatNumber(fs.valid_shots)} of {formatNumber(fs.shots)}</dd>
-              <dt>Selection policy</dt><dd><code>{fs.policy}</code></dd>
-              <dt>Ideal expected cost</dt><dd>{formatNumber(qaoa.ideal_expected_cost)} <span className="muted">(uncharged simulator diagnostic)</span></dd>
-              <dt>Circuit</dt>
-              <dd>{qaoa.circuit.resources.qubits} qubits · {qaoa.circuit.p} {qaoa.circuit.p === 1 ? "layer" : "layers"} · {qaoa.circuit.resources.rzz_per_layer} two-qubit gates per layer</dd>
-              <dt>Optimizer</dt><dd>{optimizerSummary(r)}</dd>
-            </dl>
-          ) : <p className="muted">No final sampling: the run ended before it.</p>}
-        </Section>
-      )}
-
-      <Section title="Display projection" id="projection-title">
-        <ProjectionPlot projection={run.display_projection} sampleIds={r.sample_ids}
-          labels={solver?.labels ?? null} references={referenceMap} />
-      </Section>
-
-      <Section title="Resources and time" id="resources-title">
-        <div className="table-scroll">
-          <table className="stack-sm">
-            <thead><tr><th scope="col">Phase</th><th scope="col">Circuits</th><th scope="col">Shots</th><th scope="col">Objective evaluations</th><th scope="col">Gradients</th></tr></thead>
-            <tbody>
-              <CountersRow label="Training" counters={r.resources.training} />
-              <CountersRow label="Final sampling" counters={r.resources.final} />
-              <CountersRow label="Total" counters={r.resources.total} />
-            </tbody>
-          </table>
+            <span className={`reason ${muted}`}>— {humanReason(r.validity.reason)}</span>)}
         </div>
-        {Object.entries(r.resources.unavailable).map(([phase, note]) => (
-          <p key={phase} className="muted">{phase}: {note}</p>
-        ))}
-        <p>
-          {formatSeconds(r.timing.end_to_end_seconds)} from preprocessing to partition · metrics {formatSeconds(r.timing.metrics_seconds)}
-          <span className="muted"> (boundary: {r.timing.boundary})</span>
+        <h2 id="run-title" className="max-w-3xl text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">{summarySentence(run)}</h2>
+        {r.failure_reason && <p role="alert" className="reason text-sm text-destructive">Failure: {r.failure_reason}</p>}
+        <p className="text-sm">{executionLabel(run)}</p>
+        <p className={`text-sm ${muted}`}>
+          Run <code className={mono}>{r.run_id}</code>
+          {selection && <> · Dataset {r.dataset.id} · subset of {selection.n_samples} samples, seed {selection.seed} · labels used for selection: {String(selection.labels_used)}</>}
         </p>
-        <p className="muted">
-          Stages: {Object.entries(r.timing.components_seconds).map(([k, v]) => `${k} ${formatSeconds(v)}`).join(" · ") || "none recorded"}
-        </p>
-      </Section>
+      </header>
 
-      <Section title="Provenance and export" id="export-title">
-        <p className="muted">
-          Commit <code>{r.code.commit?.slice(0, 7) ?? "unknown"}</code>{r.code.dirty ? " (uncommitted changes)" : ""} ·
-          dataset checksum {r.dataset.sha256 ? <code>{r.dataset.sha256.slice(0, 8)}…</code> : "none (synthetic)"} ·
-          seeds {Object.entries(r.seeds).map(([k, v]) => `${k}=${v ?? "unused"}`).join(", ")}
-        </p>
-        <details>
-          <summary>Configuration snapshot (JSON)</summary>
-          <pre>{JSON.stringify(r.configuration, null, 2)}</pre>
-        </details>
-        <Exports api={api} runId={r.run_id} />
-      </Section>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Silhouette" hint="shared scaled space"><MetricValue metric={r.metrics.silhouette} /></StatCard>
+        <StatCard label="ARI" hint="vs reference diagnoses"><MetricValue metric={r.metrics.ari} /></StatCard>
+        <StatCard label="Own cost" hint="not comparable across methods"><CounterValue value={solver?.objective_value} emptyText="not reported" /></StatCard>
+        <StatCard label="Time" hint="preprocessing → partition"><span className="tabular">{formatSeconds(r.timing.end_to_end_seconds)}</span></StatCard>
+      </div>
+
+      <Tabs defaultValue="overview">
+        <TabsList className="max-w-full overflow-x-auto">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          {qaoa && <TabsTrigger value="qaoa">QAOA</TabsTrigger>}
+          {qaoa && <TabsTrigger value="circuit">Circuit</TabsTrigger>}
+          {noise && <TabsTrigger value="noise">Noise</TabsTrigger>}
+          <TabsTrigger value="resources">Resources</TabsTrigger>
+          <TabsTrigger value="provenance">Provenance</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" forceMount className={tabContent}>
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+            <Section title="Clusters" id="clusters-title" description="Group sizes of the returned partition">
+              <ClusterSizes sizes={partition?.cluster_sizes} />
+              {partition?.singleton_count != null && <p className={`mt-3 text-sm ${muted}`}>Singletons: {partition.singleton_count}</p>}
+              <div className="mt-5 border-t pt-4">
+                <Facts single items={[
+                  ["Davies–Bouldin", <span className={muted}><span className="italic">unavailable</span> (planned)</span>],
+                  [`Own cost: ${COST_NOTES[run.method] ?? "method cost"}`, <CounterValue value={solver?.objective_value} emptyText="not reported" />],
+                ]} />
+              </div>
+            </Section>
+            <Section title="Display projection" id="projection-title">
+              <ProjectionPlot projection={run.display_projection} sampleIds={r.sample_ids}
+                labels={solver?.labels ?? null} references={referenceMap} />
+            </Section>
+          </div>
+        </TabsContent>
+
+        {qaoa && (
+          <TabsContent value="qaoa" forceMount className={tabContent}>
+            <Section title="QAOA details" id="qaoa-title">
+              {fs ? (
+                <Facts items={[
+                  ["Selected assignment", <><code className={mono}>{fs.selected?.bitstring ?? "none"}</code> · cost {formatNumber(fs.selected?.cost)} · {formatNumber(fs.selected?.count)} of {formatNumber(fs.shots)} shots</>],
+                  ["Sampled mean cost", <>{formatNumber(fs.sampled_mean_cost)} <span className={muted}>(estimates the expectation; not the answer’s cost)</span></>],
+                  ["Most frequent string", <><code className={mono}>{fs.most_frequent.bitstring}</code> · {formatNumber(fs.most_frequent.count)} shots <span className={muted}>(for contrast only)</span></>],
+                  ["Two-group shots", `${formatNumber(fs.valid_shots)} of ${formatNumber(fs.shots)}`],
+                  ["Selection policy", <code className={mono}>{fs.policy}</code>],
+                  exact
+                    ? [exact.distribution === "noise_configured" ? "Exact expected cost under the configured noise" : "Exact expected cost (ideal)",
+                      <>{formatNumber(exact.value)} <span className={muted}>(uncharged simulator diagnostic)</span></>]
+                    : ["Ideal expected cost", <>{formatNumber(qaoa.ideal_expected_cost)} <span className={muted}>(uncharged simulator diagnostic)</span></>],
+                  ["Circuit", `${qaoa.circuit.resources.qubits} qubits · ${qaoa.circuit.p} ${qaoa.circuit.p === 1 ? "layer" : "layers"} · ${qaoa.circuit.resources.rzz_per_layer} two-qubit gates per layer`],
+                  ["Optimizer", optimizerSummary(r)],
+                  ...(parameters?.mode === "fixed" && parameters.fixed ? [["Frozen angles",
+                    <span className="font-mono text-xs">{parameters.names.map((n, i) => `${n} = ${parameters.fixed![i].toFixed(4)}`).join(" · ")}</span>] as [string, ReactNode]] : []),
+                ]} />
+              ) : <p className={`text-sm ${muted}`}>No final sampling: the run ended before it.</p>}
+            </Section>
+          </TabsContent>
+        )}
+
+        {qaoa && (
+          <TabsContent value="circuit" forceMount className={tabContent}>
+            <Section title="Simulated circuit" id="circuit-title"
+              description="Rebuilt from this run's record (graph weights, penalty and angles) with the same gate order as the Python package.">
+              <CircuitDiagram record={r} />
+            </Section>
+          </TabsContent>
+        )}
+
+        {noise && (
+          <TabsContent value="noise" forceMount className={tabContent}>
+            <Section title="Noise model" id="noise-title"
+              description="Simulated noise from the server's declared settings (#49). Angles are frozen, so differences come from noise alone.">
+              <div className="space-y-5 text-sm">
+                {parameters?.source_run_id && (
+                  <p>Angles copied from{" "}
+                    <button type="button" className="press font-mono text-xs text-primary underline underline-offset-2" onClick={() => onOpen([parameters.source_run_id!])}>
+                      {shortId(parameters.source_run_id)}
+                    </button>{" "}<span className={muted}>(optimized under ideal simulation)</span></p>
+                )}
+                <div>
+                  <h3 className="font-medium">Gate noise</h3>
+                  {noise.gate ? (
+                    <p className="mt-1">{humanReason(noise.gate.channel)}, {humanReason(noise.gate.placement)}: p = {noise.gate.after_one_qubit} after each one-qubit gate,
+                      p = {noise.gate.per_wire_after_two_qubit} per wire after each two-qubit gate{noise.gate.source && <span className={muted}> · {noise.gate.source}</span>}</p>
+                  ) : <p className={`mt-1 ${muted}`}>off</p>}
+                </div>
+                <div>
+                  <h3 className="font-medium">Readout noise</h3>
+                  {noise.readout ? (
+                    <>
+                      <p className={`mt-1 ${muted}`}>{humanReason(noise.readout.channel)}, {humanReason(noise.readout.placement)}. {noise.readout.source}</p>
+                      <div className="mt-2 overflow-x-auto rounded-md border">
+                        <table className="w-full text-sm">
+                          <thead className="bg-muted text-left text-xs text-muted-foreground">
+                            <tr><th scope="col" className="px-3 py-1.5">Wire</th><th scope="col" className="px-3 py-1.5 text-right">P(read 0 | prepared 1)</th><th scope="col" className="px-3 py-1.5 text-right">P(read 1 | prepared 0)</th></tr>
+                          </thead>
+                          <tbody>
+                            {noise.readout.wires.map((w) => (
+                              <tr key={w.wire} className="border-t"><td className="px-3 py-1">{w.wire}</td><td className="tabular px-3 py-1 text-right">{w.p_meas0_prep1}</td><td className="tabular px-3 py-1 text-right">{w.p_meas1_prep0}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  ) : <p className={`mt-1 ${muted}`}>off</p>}
+                </div>
+              </div>
+            </Section>
+          </TabsContent>
+        )}
+
+        <TabsContent value="resources" forceMount className={tabContent}>
+          <Section title="Resources and time" id="resources-title">
+            <div className="overflow-x-auto">
+              <table className="stack-sm w-full text-sm">
+                <thead className="border-b text-xs uppercase tracking-wide text-muted-foreground">
+                  <tr><th scope="col" className="px-3 py-2 text-left font-medium">Phase</th><th scope="col" className="px-3 py-2 text-right font-medium">Circuits</th><th scope="col" className="px-3 py-2 text-right font-medium">Shots</th><th scope="col" className="px-3 py-2 text-right font-medium">Objective evaluations</th><th scope="col" className="px-3 py-2 text-right font-medium">Gradients</th></tr>
+                </thead>
+                <tbody>
+                  <CountersRow label="Training" counters={r.resources.training} />
+                  <CountersRow label="Final sampling" counters={r.resources.final} />
+                  <CountersRow label="Total" counters={r.resources.total} />
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4 space-y-1 text-sm">
+              {Object.entries(r.resources.unavailable).map(([phase, note]) => <p key={phase} className={muted}>{phase}: {note}</p>)}
+              <p>{formatSeconds(r.timing.end_to_end_seconds)} from preprocessing to partition · metrics {formatSeconds(r.timing.metrics_seconds)}
+                <span className={muted}> (boundary: {r.timing.boundary})</span></p>
+              <p className={muted}>Stages: {Object.entries(r.timing.components_seconds).map(([k, v]) => `${k} ${formatSeconds(v)}`).join(" · ") || "none recorded"}</p>
+            </div>
+          </Section>
+        </TabsContent>
+
+        <TabsContent value="provenance" forceMount className={tabContent}>
+          <Section title="Provenance and export" id="export-title">
+            <Facts items={[
+              ["Commit", <><code className={mono}>{r.code.commit?.slice(0, 7) ?? "unknown"}</code>{r.code.dirty ? " (uncommitted changes)" : ""}</>],
+              ["Dataset checksum", r.dataset.sha256 ? <code className={mono}>{r.dataset.sha256.slice(0, 8)}…</code> : "none (synthetic)"],
+              ["Seeds", <span className="font-mono text-xs break-token">{Object.entries(r.seeds).map(([k, v]) => `${k}=${v ?? "unused"}`).join(", ")}</span>],
+            ]} />
+            <details className="mt-4 text-sm">
+              <summary className={`cursor-pointer ${muted} hover:text-foreground`}>Configuration snapshot (JSON)</summary>
+              <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs">{JSON.stringify(r.configuration, null, 2)}</pre>
+            </details>
+            <Exports api={api} runId={r.run_id} />
+          </Section>
+        </TabsContent>
+      </Tabs>
     </>
   );
 }
@@ -198,17 +313,20 @@ function Exports({ api, runId }: { api: ApiClient; runId: string }) {
     }
   };
   return (
-    <div className="actions">
+    <div className="mt-5 flex flex-wrap items-center gap-2">
       {EXPORT_FILES.map((file) => (
-        <button key={file} type="button" onClick={() => void download(file)}>{file}</button>
+        <Button key={file} variant="outline" size="sm" className="press" onClick={() => void download(file)}>
+          <Download className="size-4" aria-hidden="true" />{file}
+        </Button>
       ))}
-      <span role="status" className="muted">{message}</span>
+      <span role="status" className="reason text-sm text-muted-foreground">{message}</span>
     </div>
   );
 }
 
 /** Rows of the comparison table: one label and one renderer each, so they cannot drift apart. */
-const COMPARISON_ROWS: { label: string; render: (run: RunEnvelope) => ReactNode }[] = [
+type Row = { label: string; render: (run: RunEnvelope) => ReactNode };
+const COMPARISON_ROWS: Row[] = [
   { label: "Status", render: (run) => <StatusBadge state={run.state} valid={run.record.validity.valid} /> },
   { label: "Cluster sizes", render: (run) => {
     const sizes = run.record.outputs.partition?.cluster_sizes;
@@ -223,32 +341,71 @@ const COMPARISON_ROWS: { label: string; render: (run: RunEnvelope) => ReactNode 
   { label: "Shots", render: (run) => <CounterValue value={run.record.resources.total.shots} /> },
 ];
 
+const exactOf = (run: RunEnvelope) => run.record.outputs.qaoa?.exact_probability_expectation?.value ?? null;
+
+/** Extra rows when the set is a paired noise study: each condition against the ideal run at the same angles. */
+function noiseRows(runs: RunEnvelope[]): Row[] {
+  const qaoa = runs.filter((r) => r.method === "qaoa");
+  if (!qaoa.some((r) => noiseOf(r) !== "ideal")) return [];
+  const anglesKey = (r: RunEnvelope) => JSON.stringify(r.record.configuration.parameters?.fixed ?? null);
+  const idealAt = (run: RunEnvelope) => qaoa.find((r) => noiseOf(r) === "ideal" && anglesKey(r) === anglesKey(run));
+  return [
+    { label: "Angles", render: (run) => run.method !== "qaoa" ? "—" : run.record.configuration.parameters?.mode === "fixed" ? "frozen" : "optimized" },
+    { label: "Exact expected cost (under its own noise)", render: (run) => <CounterValue value={exactOf(run)} emptyText="—" /> },
+    { label: "Shift from ideal at the same angles", render: (run) => {
+      const ideal = run.method === "qaoa" ? idealAt(run) : undefined;
+      const [a, b] = [exactOf(run), ideal ? exactOf(ideal) : null];
+      if (a === null || b === null || ideal === run) return "—";
+      const d = a - b;
+      return <span className="tabular">{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(3)}</span>;
+    } },
+    { label: "Selected assignment cost", render: (run) => <CounterValue value={run.record.outputs.qaoa?.final_sampling?.selected?.cost} emptyText="—" /> },
+  ];
+}
+
 function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
+  const extra = noiseRows(runs);
+  const rows = [...COMPARISON_ROWS, ...extra];
   return (
-    <Section title="Comparison" id="comparison-title">
-      <p className="muted">One column per run on the same subset. Runs are never averaged or combined into one score.</p>
-      <div className="table-scroll">
-        <table>
+    <Section title="Comparison" id="comparison-title"
+      description={extra.length
+        ? "Paired runs on the same subset, seed and frozen angles: only the noise differs. Never averaged or combined into one score."
+        : "One column per run on the same subset. Runs are never averaged or combined into one score."}>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
           <thead>
-            <tr>
-              <th scope="col">Measure</th>
-              {runs.map((run) => (
-                <th key={run.run_id} scope="col">
-                  {METHOD_LABELS[run.method] ?? run.method}<br />
-                  <button type="button" className="link" onClick={() => onOpen([run.run_id])}>
-                    <code>{shortId(run.run_id)}</code>
-                  </button>
-                </th>
-              ))}
+            <tr className="border-b">
+              <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">Measure</th>
+              {runs.map((run) => {
+                const condition = noiseOf(run);
+                return (
+                  <th key={run.run_id} scope="col" className="px-3 py-2 text-left align-bottom font-medium">
+                    {METHOD_LABELS[run.method] ?? run.method}
+                    {extra.length > 0 && condition && <span className="block text-xs font-normal text-muted-foreground">{NOISE_LABELS[condition]}</span>}
+                    <button type="button" className="press block font-mono text-xs font-normal text-primary underline underline-offset-2" onClick={() => onOpen([run.run_id])}>
+                      {shortId(run.run_id)}
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {COMPARISON_ROWS.map((row) => (
-              <tr key={row.label}><th scope="row">{row.label}</th>{runs.map((run) => <td key={run.run_id}>{row.render(run)}</td>)}</tr>
+            {rows.map((row) => (
+              <tr key={row.label} className="border-b last:border-0">
+                <th scope="row" className="px-3 py-2 text-left font-normal text-muted-foreground">{row.label}</th>
+                {runs.map((run) => <td key={run.run_id} className="tabular px-3 py-2">{row.render(run)}</td>)}
+              </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {extra.length > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          The expected cost is computed from each run's exact output distribution, so the shift is noise only, not
+          sampling error. The selected assignment can stay the same even when the expectation moves.
+        </p>
+      )}
     </Section>
   );
 }

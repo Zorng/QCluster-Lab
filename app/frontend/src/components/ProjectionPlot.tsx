@@ -35,7 +35,7 @@ export function ProjectionPlot({ projection, sampleIds, labels, references }: Pr
   }, [projection, sampleIds, labels]);
 
   if (!points) {
-    return <p className="muted">No display projection: {projection.reason ?? "not available for this run"}.</p>;
+    return <p className="text-sm text-muted-foreground">No display projection: {projection.reason ?? "not available for this run"}.</p>;
   }
   const reference = (id: string) => (showReference && references ? references[id] : null);
   const describe = (p: (typeof points)[number]) =>
@@ -43,64 +43,64 @@ export function ProjectionPlot({ projection, sampleIds, labels, references }: Pr
   const hovered = active === null ? null : points[active];
 
   return (
-    <figure className="projection">
-      <figcaption>{projection.label}</figcaption>
-      <div className="plot-area" onPointerLeave={() => setActive(null)}>
-        <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} role="group"
+    <figure className="space-y-3">
+      <figcaption className="text-sm text-muted-foreground">{projection.label}</figcaption>
+      <div className="relative inline-block max-w-full" onPointerLeave={() => setActive(null)}>
+        <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} role="group" className="h-auto max-w-full rounded-lg bg-muted/60"
           aria-label={`Display projection of ${points.length} samples; marker shape and colour show the cluster. Points are focusable.`}>
-          <rect x="0" y="0" width={SIZE} height={SIZE} fill="#fafafa" />
           {points.map((p, i) => {
             const style = p.label === null ? null : CLUSTER_STYLE[p.label % 2];
-            const fill = style?.color ?? "#9c9c9c";
-            const ring = active === i ? "#1f2933" : "#fff";
+            const fill = style?.color ?? "var(--muted-foreground)";
+            const ring = active === i ? "var(--foreground)" : "var(--card)";
             return (
-              <g key={p.id} tabIndex={0} role="img" className="point" aria-label={describe(p)}
+              <g key={p.id} tabIndex={0} role="img" aria-label={describe(p)} className="cursor-default outline-none [&:focus-visible>.point-hit]:stroke-ring [&:focus-visible>.point-hit]:[stroke-width:3]"
                 onPointerEnter={() => setActive(i)} onFocus={() => setActive(i)} onBlur={() => setActive(null)}>
                 {style?.shape === "square" ? (
                   <rect x={p.cx - 5.5} y={p.cy - 5.5} width={11} height={11} rx={2} fill={fill} stroke={ring} strokeWidth={2} />
                 ) : (
                   <circle cx={p.cx} cy={p.cy} r={6} fill={fill} stroke={ring} strokeWidth={2} />
                 )}
-                <circle cx={p.cx} cy={p.cy} r={12} fill="transparent" className="hit" />
-                {reference(p.id) && <text x={p.cx + 8} y={p.cy + 4} fontSize={10} fill="#333">{reference(p.id)}</text>}
+                <circle cx={p.cx} cy={p.cy} r={12} fill="transparent" className="point-hit" />
+                {reference(p.id) && <text x={p.cx + 8} y={p.cy + 4} fontSize={10} fill="var(--foreground)">{reference(p.id)}</text>}
               </g>
             );
           })}
         </svg>
         {hovered && (
-          <div className="plot-tooltip" role="tooltip" style={{ left: hovered.cx + 14, top: hovered.cy - 10 }}>
+          <div role="tooltip" className="pointer-events-none absolute z-10 flex flex-col rounded-md border bg-popover px-2 py-1 text-xs shadow-md"
+            style={{ left: `${(hovered.cx / SIZE) * 100}%`, top: `${(hovered.cy / SIZE) * 100}%`, transform: "translate(14px, -50%)" }}>
             <strong>Cluster {hovered.label ?? "none"}</strong>
-            <span>Sample {hovered.id}</span>
-            {reference(hovered.id) && <span>Reference {reference(hovered.id)}</span>}
+            <span className="font-mono text-muted-foreground">Sample {hovered.id}</span>
+            {reference(hovered.id) && <span className="text-muted-foreground">Reference {reference(hovered.id)}</span>}
           </div>
         )}
       </div>
-      <ul className="legend" aria-label="Legend">
+      <ul className="flex flex-wrap gap-4 text-xs text-muted-foreground" aria-label="Legend">
         {CLUSTER_STYLE.map((s, i) => (
-          <li key={s.shape}>
-            <svg width="12" height="12" aria-hidden="true">
-              {s.shape === "square" ? <rect width="10" height="10" x="1" y="1" fill={s.color} /> : <circle cx="6" cy="6" r="5" fill={s.color} />}
-            </svg>{" "}
+          <li key={s.shape} className="inline-flex items-center gap-1.5">
+            <span className={s.shape === "square" ? "size-2.5 rounded-[2px]" : "size-2.5 rounded-full"} style={{ background: s.color }} aria-hidden="true" />
             Cluster {i} ({s.shape})
           </li>
         ))}
       </ul>
       {references && (
-        <label className="inline">
-          <input type="checkbox" checked={showReference} onChange={(e) => setShowReference(e.target.checked)} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4 accent-primary" checked={showReference} onChange={(e) => setShowReference(e.target.checked)} />
           Show reference diagnoses (evaluation only; never used for clustering)
         </label>
       )}
-      <details>
-        <summary>Coordinates as a table</summary>
-        <table>
-          <thead><tr><th scope="col">Sample</th><th scope="col">x</th><th scope="col">y</th><th scope="col">Cluster</th></tr></thead>
-          <tbody>
-            {points.map((p) => (
-              <tr key={p.id}><td>{p.id}</td><td>{p.x.toFixed(3)}</td><td>{p.y.toFixed(3)}</td><td>{p.label ?? "none"}</td></tr>
-            ))}
-          </tbody>
-        </table>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Coordinates as a table</summary>
+        <div className="mt-2 max-h-64 overflow-auto rounded-md border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted text-left"><tr><th scope="col" className="px-3 py-1.5">Sample</th><th scope="col" className="px-3 py-1.5">x</th><th scope="col" className="px-3 py-1.5">y</th><th scope="col" className="px-3 py-1.5">Cluster</th></tr></thead>
+            <tbody>
+              {points.map((p) => (
+                <tr key={p.id} className="border-t"><td className="px-3 py-1 font-mono">{p.id}</td><td className="tabular px-3 py-1">{p.x.toFixed(3)}</td><td className="tabular px-3 py-1">{p.y.toFixed(3)}</td><td className="px-3 py-1">{p.label ?? "none"}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </figure>
   );

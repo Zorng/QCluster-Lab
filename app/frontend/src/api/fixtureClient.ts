@@ -17,6 +17,7 @@ import {
   type ExportFile,
   type JobState,
   type RunEnvelope,
+  type NoiseCondition,
   type RunStatus,
   type RunSummaryRow,
   type SubmitRequest,
@@ -25,7 +26,21 @@ import {
 
 const capabilities = capabilitiesJson as Capabilities;
 export type RunIndex = Map<string, RunEnvelope>;
-export type FixtureComparison = { comparison_id: string; subset_seed: number | null; runs: { method: string; run_id: string }[] };
+export type FixtureComparison = {
+  comparison_id: string; subset_seed: number | null; noise?: boolean; runs: { method: string; run_id: string }[];
+};
+
+/** The paired-study condition of a QAOA run, read from its own execution block. */
+export function conditionOf(run: RunEnvelope): NoiseCondition {
+  const { gate, readout } = noiseFlags(run);
+  return gate && readout ? "gate_and_readout" : gate ? "gate" : readout ? "readout" : "ideal";
+}
+
+/** Which noise models a saved run used, read from its own execution block. */
+export function noiseFlags(run: RunEnvelope): { gate: boolean; readout: boolean } {
+  const noise = run.record.configuration.execution?.noise;
+  return { gate: !!noise?.gate, readout: !!noise?.readout };
+}
 
 /** Everything the fixture API serves. A dev-only scenario (src/fixtures/scenarios.ts) can replace parts of it. */
 export interface FixtureData {
@@ -159,6 +174,22 @@ export class FixtureApiClient implements ApiClient {
         this.fail(422, "limit_exceeded", `QAOA needs at most ${qaoaMax} samples (one qubit per sample).`,
           { field: "subset.n_samples", limit: qaoaMax, value: n });
       }
+      if (entry.noise && (entry.noise.gate || entry.noise.readout)) {
+        if (!entry.parameters || entry.optimizer) {
+          this.fail(422, "noise_requires_frozen_angles", "Noise conditions run at fixed angles; send `parameters`, not an optimizer.",
+            { field: "methods.parameters" });
+        }
+        for (const [on, id] of [[entry.noise.gate, "gate_noise"], [entry.noise.readout, "readout_noise"]] as const) {
+          if (!on) continue;
+          const cap = capabilities.options.find((o) => o.area === "execution" && o.id === id);
+          if (!cap || cap.status !== "supported") this.fail(501, "capability_planned", cap?.reason ?? `${id} is not available.`, { field: "methods.noise" });
+          const max = cap.limits?.n_samples?.max;
+          if (max !== undefined && n > max) {
+            this.fail(422, "limit_exceeded", `${id === "gate_noise" ? "Gate" : "Readout"} noise supports at most ${max} samples.`,
+              { field: "subset.n_samples", limit: max, value: n });
+          }
+        }
+      }
     }
   }
 
@@ -173,10 +204,39 @@ export class FixtureApiClient implements ApiClient {
     const data = await this.data();
     this.check(request, data);
     const runs = data.runs;
-    // Replay a saved example comparison: seed 7 shows methods that disagree, anything else seed 0.
-    const example = data.comparisons.find((c) => c.subset_seed === (request.subset.seed === 7 ? 7 : 0)) ?? data.comparisons[0];
-    const wanted = new Set(request.methods.map((m) => m.method));
-    const runIds = example.runs.filter((r) => wanted.has(r.method as never)).map((r) => r.run_id);
+    // Replay saved examples. Frozen-angle or noisy QAOA requests replay the paired noise study (#49),
+    // each entry matched to the run with the same noise models; everything else replays seed 7 or seed 0.
+    const frozenQaoa = request.methods.some((m) => m.method === "qaoa" && (m.parameters || m.noise));
+    const noiseStudy = data.comparisons.find((c) => c.noise);
+    const example = data.comparisons.find((c) => !c.noise && c.subset_seed === (request.subset.seed === 7 ? 7 : 0))
+      ?? data.comparisons.find((c) => !c.noise);
+    // Each entry must map to a saved run. A request the saved examples cannot answer is refused with
+    // the entries named, never replayed as an empty or partial comparison.
+    const runIds: string[] = [];
+    const unmatched: string[] = [];
+    for (const m of request.methods) {
+      let id: string | undefined;
+      if (frozenQaoa) {
+        // The noise study is its own subset (8 samples, seed 4801): only frozen-angle QAOA entries replay from it.
+        const want = { gate: !!m.noise?.gate, readout: !!m.noise?.readout };
+        id = m.method !== "qaoa" ? undefined : noiseStudy?.runs.map((r) => runs.get(r.run_id))
+          .find((r) => r && r.record.configuration.parameters?.mode === "fixed"
+            && noiseFlags(r).gate === want.gate && noiseFlags(r).readout === want.readout && !runIds.includes(r.run_id))?.run_id;
+      } else {
+        id = example?.runs.find((r) => r.method === m.method && !runIds.includes(r.run_id))?.run_id;
+      }
+      if (id) runIds.push(id);
+      else unmatched.push(m.method !== "qaoa" ? m.method : !frozenQaoa ? "QAOA"
+        : m.noise ? `QAOA (${[m.noise.gate && "gate", m.noise.readout && "readout"].filter(Boolean).join(" + ")} noise)` : "QAOA (ideal, frozen angles)");
+    }
+    if (unmatched.length) {
+      const why = !frozenQaoa ? ""
+        : !noiseStudy ? " This data set has no saved noise study."
+        : request.methods.some((m) => m.method !== "qaoa")
+          ? " The saved noise study has only frozen-angle QAOA runs on its own subset, so run other methods in a separate experiment." : "";
+      this.fail(422, "no_fixture_example",
+        `Fixture mode has no saved example for: ${unmatched.join(", ")}.${why} The live API would run it.`, { field: "methods" });
+    }
     const comparisonId = `cmp-fixture-${++this.counter}`;
     this.comparisons.set(comparisonId, {
       runIds, submittedAt: new Date().toISOString(), steps: new Map(runIds.map((id) => [id, 0])),
@@ -205,6 +265,7 @@ export class FixtureApiClient implements ApiClient {
     const submitted = entry?.submittedAt ?? null;
     return {
       run_id: runId, comparison_id: cid ?? envelope.comparison_id, method: envelope.method, state,
+      noise: envelope.method === "qaoa" ? conditionOf(envelope) : null,
       stage: state === "running" ? runningStage(envelope) : null,
       submitted_at: submitted, started_at: step >= 1 ? submitted : null, finished_at: step >= 2 ? submitted : null,
     };

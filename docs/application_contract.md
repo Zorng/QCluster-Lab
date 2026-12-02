@@ -65,7 +65,9 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Metrics | Silhouette (shared scaled original space), ARI | supported | #22 |
 | Metrics | Davies–Bouldin, resampling stability | **planned** | Deferred in #22 |
 | Execution | Ideal simulation | supported | PennyLane `default.qubit` |
-| Execution | Noise models, ZNE, hardware | **planned** | Not implemented |
+| Execution | Gate noise (independent Pauli depolarization after each executed gate; synthetic rates 0.002 / 0.01) | supported, frozen angles only, ≤ 8 samples | `QAOANoise(gate=…)` (#49), `default.mixed` density matrix |
+| Execution | Readout noise (assignment errors from the IBM `ibm_boston` calibration screenshot, one row per wire) | supported, frozen angles only, ≤ 8 samples | `QAOANoise(readout=…)` (#49) |
+| Execution | Zero-noise extrapolation, hardware | **planned** | Not implemented |
 | Mode | Classification | **later, separate mode** | Out of scope for this interface |
 | Export | `record.json`, `record.csv`, `summary.csv`, `input_features.csv` | supported | #11 runner |
 
@@ -74,6 +76,8 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Limit | Value | Why |
 |---|---|---|
 | QAOA subset size | 2 ≤ *n* ≤ 20 | One qubit per sample; statevector memory is 2ⁿ (`EXACT_MAX_VERTICES`). A lower default (for example 12) is an open decision |
+| Noise subset size | 2 ≤ *n* ≤ 8 | Gate noise simulates a density matrix (`MAX_GATE_NOISE_QUBITS`); the readout calibration has 8 rows |
+| Noise angles | frozen (`parameters`), no optimizer | `run_qaoa_experiment` rejects optimization under noise (#49) |
 | QAOA depth *p* | ≥ 1 | Two-qubit gates grow as *p*·*n*(*n*−1)/2 |
 | QAOA shots | final ≥ 1; training ≥ 0 (0 = exact expectation) | `QAOAConfig` |
 | Spectral / graph subset | 2 ≤ *n* ≤ 569; k-NN needs neighbours < *n* | Dense *n*×*n* matrices; fine at WDBC size |
@@ -201,6 +205,18 @@ qubits and two-qubit gates per layer, and training versus final-sampling circuit
 shots. A completed run with no two-group sample is shown as invalid with reason
 `no_two_group_assignment_sampled`; a failed optimizer shows `optimizer_failed: …`.
 
+**The circuit** of a QAOA run is drawn by the client from the record itself, so the record must
+keep `outputs.graph.weights`, `configuration.qaoa.penalty`, `outputs.qaoa.circuit.p` and the angles
+(`configuration.parameters.fixed`, or `outputs.qaoa.parameters` for optimized runs). No extra
+endpoint is needed. Display settings and run defaults are client-only and never sent.
+
+**Noisy runs** also show `configuration.execution.noise` (the gate rates and placement, and the
+per-wire readout probabilities with their source), the simulator (`default.mixed` for gate
+noise), the frozen angles and their source run, and
+`outputs.qaoa.exact_probability_expectation` labelled as the expectation **under the configured
+noise**. A noise comparison shows each condition's shift from the ideal run at the same angles,
+next to the selected assignment's cost, which may not change.
+
 **Empty states:** no runs yet ("Run an experiment to see results"); a metric that is
 not configured; an invalid partition (metrics hidden, reason shown); a failed run
 (failure reason, partial timing and resources, no cluster sizes).
@@ -313,6 +329,20 @@ and `initial_parameters` to run fixed angles:
  "initial_parameters": [0.2, 0.2]}
 ```
 
+**Noise conditions (#49).** A request may contain one QAOA entry per condition, all with the
+same frozen angles and seed, so the conditions are paired. `noise` selects the server's declared
+models (rates and calibration come from `configs/noise_experiments.json`, not from the client);
+`null` is ideal. Noise requires `parameters` and at most 8 samples; the API answers
+`422 noise_requires_frozen_angles` or `422 limit_exceeded` otherwise.
+`parameter_source_run_id` records which optimized run the angles came from:
+
+```json
+{"method": "qaoa", "graph": {"kind": "full_rbf", "sigma": "median_pairwise_distance"},
+ "config": {"p": 1, "penalty": 1.0, "final_shots": 1024, "seed": 4901},
+ "parameters": [0.31, 0.42], "parameter_source_run_id": "run-7ed78a24…",
+ "noise": {"gate": true, "readout": false}}
+```
+
 Response `202`:
 
 ```json
@@ -337,7 +367,7 @@ Errors use one shape:
 |---|---|
 | `422` | `invalid_field`, `limit_exceeded`, `reference_column_as_feature`, `unknown_feature` |
 | `409` | `idempotency_conflict` (same key, different body) |
-| `501` | `capability_planned` (for example a CSV upload or a noise model today) |
+| `501` | `capability_planned` (for example a CSV upload or zero-noise extrapolation today) |
 | `404` | `dataset_not_found`, `run_not_found` |
 
 Run IDs are reserved at submission, so the IDs shown while queued are the IDs of the
@@ -351,6 +381,10 @@ those IDs.
  "state": "running", "stage": "graph", "submitted_at": "2026-12-01T07:02:11Z",
  "started_at": "2026-12-01T07:02:12Z", "finished_at": null}
 ```
+
+A QAOA status also carries `"noise"`: `ideal`, `gate`, `readout` or `gate_and_readout`, the
+condition it was submitted with, so paired runs can be told apart before their records exist
+(`null` for other methods).
 
 `state` is one of `queued`, `running`, `completed`, `failed` or `lost`. These are
 backend job states: the v1 record is written only when a run ends, so it cannot

@@ -111,3 +111,42 @@ describe("FixtureApiClient", () => {
     expect(methods).toEqual(new Set(["kmeans", "spectral", "qaoa", "fixture"]));
   });
 });
+
+describe("FixtureApiClient noise (#49)", () => {
+  const api = new FixtureApiClient({ delayMs: 0 });
+  const base = () => ({ ...qaoaRequest(), subset: { n_samples: 8, seed: 4801 } });
+  const qaoaEntry = (noise: { gate: boolean; readout: boolean } | null) => ({
+    method: "qaoa" as const, config: { p: 1 }, parameters: [0.3, 0.4], noise,
+  });
+
+  it("rejects noise with an optimizer or above the 8-sample limit", async () => {
+    const withOptimizer = { ...base(), methods: [{ ...qaoaEntry({ gate: true, readout: false }), parameters: undefined, optimizer: { method: "cobyla" } }] };
+    await expectApiError(api.submitRuns(withOptimizer, "n1"), 422, "noise_requires_frozen_angles");
+    const tooMany = { ...base(), subset: { n_samples: 12, seed: 0 }, methods: [qaoaEntry({ gate: true, readout: false })] };
+    await expectApiError(api.submitRuns(tooMany, "n2"), 422, "limit_exceeded");
+  });
+
+  it("refuses, naming the entries, what the saved examples cannot replay (never an empty or partial comparison)", async () => {
+    const mixed = { ...base(), methods: [{ method: "kmeans" as const, config: { n_init: 10, random_state: 42 } }, qaoaEntry({ gate: true, readout: false })] };
+    const error = await api.submitRuns(mixed, "n4").catch((e) => e);
+    expect(error).toMatchObject({ status: 422, body: { code: "no_fixture_example" } });
+    expect(error.body.message).toMatch(/no saved example for: kmeans\. The saved noise study has only frozen-angle QAOA runs on its own subset/);
+
+    const one = new FixtureApiClient({ delayMs: 0, scenario: "one" });
+    const noise = await one.submitRuns({ ...base(), methods: [qaoaEntry({ gate: true, readout: true })] }, "n5").catch((e) => e);
+    expect(noise.body.message).toBe("Fixture mode has no saved example for: QAOA (gate + readout noise). This data set has no saved noise study. The live API would run it.");
+  });
+
+  it("replays the paired noise study, each entry with the matching noise models", async () => {
+    const request = { ...base(), methods: [qaoaEntry(null), qaoaEntry({ gate: true, readout: false }),
+      qaoaEntry({ gate: false, readout: true }), qaoaEntry({ gate: true, readout: true })] };
+    const { runs } = await api.submitRuns(request, "n3");
+    const envelopes = await Promise.all(runs.map((r) => api.getRun(r.run_id)));
+    const flags = envelopes.map((e) => e.record.configuration.execution?.noise);
+    expect(flags.map((n) => [!!n?.gate, !!n?.readout])).toEqual([[false, false], [true, false], [false, true], [true, true]]);
+    const source = new Set(envelopes.map((e) => e.record.configuration.parameters?.source_run_id));
+    expect(source.size).toBe(1);                                        // same frozen angles for every condition
+    const exact = envelopes.map((e) => e.record.outputs.qaoa!.exact_probability_expectation!.value);
+    expect(exact[1]).toBeGreaterThan(exact[0]);                         // gate noise raises the expected cost here
+  });
+});

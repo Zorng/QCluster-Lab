@@ -56,6 +56,10 @@ export interface DatasetValidation {
 
 export type MethodId = "kmeans" | "spectral" | "qaoa";
 
+/** QAOA execution conditions from #49. Noise uses the server's declared rates and calibration. */
+export type NoiseCondition = "ideal" | "gate" | "readout" | "gate_and_readout";
+export const NOISE_CONDITIONS: NoiseCondition[] = ["ideal", "gate", "readout", "gate_and_readout"];
+
 export interface MethodRequest {
   method: MethodId;
   config?: Record<string, unknown>;
@@ -63,7 +67,12 @@ export interface MethodRequest {
   optimizer?: Record<string, unknown>;
   budget?: Record<string, unknown>;
   initial_parameters?: number[];
+  /** Frozen angles (γ₀, β₀, …); required when `noise` is set. */
   parameters?: number[];
+  /** QAOA only: which noise models to apply (null = ideal). */
+  noise?: { gate: boolean; readout: boolean } | null;
+  /** Run whose optimized angles were frozen, for provenance. */
+  parameter_source_run_id?: string | null;
 }
 
 export interface SubmitRequest {
@@ -92,6 +101,8 @@ export interface RunStatus {
   run_id: string;
   comparison_id: string | null;
   method: string;
+  /** QAOA only: the execution condition the run was submitted with (#49); null otherwise. */
+  noise?: NoiseCondition | null;
   state: JobState;
   stage: string | null;
   submitted_at: string | null;
@@ -140,7 +151,7 @@ export interface SampledPartition {
 }
 
 export interface QaoaOutput {
-  circuit: { p: number; resources: { qubits: number; rzz_per_layer: number } };
+  circuit: { p: number; parameter_names?: string[]; resources: { qubits: number; rzz_per_layer: number } };
   final_sampling?: {
     policy: string;
     shots: number;
@@ -149,7 +160,10 @@ export interface QaoaOutput {
     selected: SampledPartition | null;
     most_frequent: SampledPartition;
   };
-  ideal_expected_cost?: number;
+  ideal_expected_cost?: number | null;
+  /** #49: expectation of the configured (possibly noisy) distribution at the run's angles. */
+  exact_probability_expectation?: { value: number; distribution: "ideal" | "noise_configured" } | null;
+  parameters?: number[];
 }
 
 export interface RecordOutputs {
@@ -162,9 +176,18 @@ export interface RecordOutputs {
   [key: string]: unknown;
 }
 
+export interface NoiseConfig {
+  gate: { channel: string; placement: string; after_one_qubit: number; per_wire_after_two_qubit: number; source: string | null } | null;
+  readout: { channel: string; placement: string; source: string | null;
+    wires: { wire: number; p_meas0_prep1: number; p_meas1_prep0: number }[] } | null;
+}
+
 export interface RecordConfiguration {
   method?: string;
-  execution?: { mode?: string; backend?: string; hardware?: boolean; qubits?: number } | null;
+  execution?: { mode?: string; backend?: string; hardware?: boolean; qubits?: number; noise?: NoiseConfig | null;
+    gate_basis?: string[]; decomposition?: string | null } | null;
+  parameters?: { names: string[]; mode: "fixed" | "optimized"; fixed: number[] | null; initial: number[] | null;
+    source_run_id?: string | null } | null;
   optimizer?: { method: string } | null;
   budget?: { max_objective_evaluations: number; max_shots: number } | null;
   [key: string]: unknown;
