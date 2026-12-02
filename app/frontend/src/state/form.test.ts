@@ -131,3 +131,11 @@ describe("noise conditions (#49)", () => {
     expect(runCount(frozen)).toBe(2 + 3);
   });
 });
+
+describe("metrics (#39: matches the backend)", () => {
+  it("needs Silhouette whenever ARI is selected", () => {
+    const form = { ...defaultForm(features), metrics: { silhouette: false, ari: true } };
+    expect(validateForm(form, features, capabilities).metrics).toMatch(/keep Silhouette selected/);
+    expect(validateForm({ ...form, metrics: { silhouette: true, ari: false } }, features, capabilities).metrics).toBeUndefined();
+  });
+});

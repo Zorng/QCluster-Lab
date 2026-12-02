@@ -1,0 +1,75 @@
+# QCluster Lab backend (FastAPI)
+
+The HTTP API from [Issue #39](https://github.com/Zorng/QCluster-Lab/issues/39), implementing
+[docs/application_contract.md](../../docs/application_contract.md) (Issue #24). It is a thin layer
+over the `quantum_clustering` package: every run goes through the existing
+`run_kmeans_experiment`, `run_spectral_experiment` or `run_qaoa_experiment`, and a completed run is
+returned as the unchanged v1 run record. The API reimplements no algorithm, metric or record format.
+Connecting the React interface to it is Issue #26.
+
+## Run it
+
+From the repository root, with the project environment and the downloaded dataset (see
+[data/README.md](../../data/README.md)):
+
+```sh
+uv pip install --python .venv/bin/python -e ".[api]"          # FastAPI, uvicorn, httpx2
+.venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000
+```
+
+Interactive documentation: http://localhost:8000/api/docs. Quick check:
+
+```sh
+curl localhost:8000/api/v1/capabilities
+curl -X POST localhost:8000/api/v1/datasets/validate -H 'Content-Type: application/json' -d '{"dataset_id": "wdbc"}'
+```
+
+Settings (environment variables, all optional):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QCLUSTER_RESULTS_DIR` | `results/api` | Where run folders and the job table are written (git-ignored) |
+| `QCLUSTER_WDBC_PATH` | the path in `configs/end_to_end_comparison.json` | The prepared WDBC file |
+| `QCLUSTER_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Origins allowed to call the API (the Vite dev server) |
+| `QCLUSTER_PROJECT_ROOT` | the repository | Where `configs/` is read from |
+
+## Tests
+
+```sh
+.venv/bin/python -m unittest discover -s app/backend/tests -v
+```
+
+17 tests, about 2 seconds, fully offline: a small file in the WDBC format stands in for the real
+data. They cover the documented shapes, request validation (reference column, unknown features,
+misspelt fields), every limit, noise rules, idempotency, job states (queued → running → completed or
+failed, and lost after a restart), failed and invalid records, paging, exports and path hiding.
+
+## How it works
+
+| File | Role |
+|---|---|
+| `qcluster_api/app.py` | Routes and the contract's single error shape |
+| `qcluster_api/requests.py` | Validates a `POST /runs` body into run plans: builds the package's own config objects (their errors become 422s) and re-checks the contract's limits |
+| `qcluster_api/jobs.py` | Job table (saved as JSON after every change), idempotency keys, and the worker |
+| `qcluster_api/contract.py` | Response shapes (capabilities, validation, envelope, display projection, path scrubbing), shared with `app/frontend/scripts/export_fixtures.py` so fixture mode matches the live API |
+
+- **Run IDs are reserved at submission** and passed to the wrapper, so the ID shown while a run is
+  queued is the ID of its saved record and its exports.
+- **One worker thread** runs jobs in submission order. Runs are CPU-bound simulations; one at a time
+  keeps PennyLane and scikit-learn free of shared-state surprises.
+- **Stages** are the steps the backend knows: `subset`, `evaluation_space`, then the method name
+  while its wrapper runs (the wrappers do not report finer stages).
+- **Lost, not failed:** a job still queued or running when the server stops has no record. On the
+  next start it is reported as `lost`, never as failed with an invented reason.
+- **Failed runs:** an error inside a method's pipeline is recorded by the package's runner as a
+  failed v1 record (`failure_reason`). An error before the wrapper writes anything leaves no record;
+  the status shows `state: failed` and `error`, and `GET /runs/{id}` answers `404 run_incomplete`.
+- **Noise (#49):** rates and the readout calibration come from `configs/noise_experiments.json`; a
+  request only says which models to use. The readout calibration's first *n* rows are used for *n*
+  qubits.
+- **Metrics:** Silhouette and ARI are scored in a z-score space fitted on all rows of the selected
+  features, without labels. ARI needs that space, where the package always reports Silhouette too,
+  so "ARI only" is refused (`422`) rather than silently scoring both.
+- **Paths:** run IDs must match `run-<32 hex>` and exports come from a fixed list, so no request
+  can name another file. The absolute results directory is removed from `record.json` (response and
+  export) and from every exported file.

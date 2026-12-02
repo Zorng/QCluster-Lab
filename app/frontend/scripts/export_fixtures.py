@@ -27,42 +27,21 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "app/backend"))
+
+# Response shapes are shared with the live API (Issue #39), so fixture mode cannot drift from it.
+from qcluster_api.contract import capabilities as _capabilities, envelope, validation_from_data  # noqa: E402
 
 from quantum_clustering.comparison import (  # noqa: E402
     file_sha256, load_comparison_config, run_comparison, settings_from_config,
 )
-from quantum_clustering.data import FEATURE_NAMES, FeatureData, load_wdbc, select_subset  # noqa: E402
+from quantum_clustering.data import FEATURE_NAMES, load_wdbc, select_subset  # noqa: E402
 from quantum_clustering.experiments import load_configuration, run_fixture_experiment  # noqa: E402
-from quantum_clustering.objective import EXACT_MAX_VERTICES  # noqa: E402
-from quantum_clustering.pca import fit_pca  # noqa: E402
 from quantum_clustering.run_records import method_of, summary_rows  # noqa: E402
 
 OUT = ROOT / "app/frontend/src/fixtures"
 SUBSET_SEEDS = (0, 7)   # seed 0: methods mostly agree; seed 7: they differ
 EXPORTS = ("record.json", "record.csv", "summary.csv", "input_features.csv")
-
-
-def envelope(record: dict, comparison_id: str | None) -> dict:
-    record = json.loads(json.dumps(record))
-    record["outputs"]["artifacts"].pop("directory", None)   # never expose server paths
-    method = method_of(record)
-    links = {name: f"/api/v1/runs/{record['run_id']}/exports/{name}" for name in EXPORTS}
-    return {"run_id": record["run_id"], "comparison_id": comparison_id, "method": method,
-            "state": record["status"], "links": links, "display_projection": projection(record),
-            "record": record}
-
-
-def projection(record: dict) -> dict:
-    evaluation = record["outputs"].get("evaluation") or {}
-    x = evaluation.get("X")
-    if x is None:
-        return {"available": False, "reason": "no shared evaluation space in this record"}
-    space = FeatureData(tuple(evaluation["sample_ids"]), tuple(evaluation["feature_names"]), np.asarray(x, dtype=float))
-    coords = fit_pca(space, 2).transform(space).X      # the package's own PCA, with its checks
-    coords = coords * np.where(coords.sum(axis=0) < 0, -1, 1)   # fixed sign, for display only
-    return {"available": True, "method": "pca_2_of_shared_evaluation_space",
-            "label": "Display projection: PCA-2 of the scaled evaluation space. Not the clustering representation.",
-            "sample_ids": evaluation["sample_ids"], "coordinates": np.round(coords, 6).tolist()}
 
 
 def saved_exports(record: dict) -> dict:
@@ -75,73 +54,13 @@ def saved_exports(record: dict) -> dict:
     return files
 
 
-def noise_capability_settings() -> dict:
-    from quantum_clustering.noise import MAX_GATE_NOISE_QUBITS
-
-    settings = json.loads((ROOT / "configs/noise_experiments.json").read_text(encoding="utf-8"))
-    return {"gate": settings["gate_noise"], "readout_wires": len(settings["readout_noise"]["wires"]),
-            "max_gate_noise_qubits": MAX_GATE_NOISE_QUBITS}
-
-
 def capabilities() -> dict:
-    noise_settings = noise_capability_settings()
-    planned = lambda area, id_, reason: {"area": area, "id": id_, "status": "planned", "reason": reason}
-    return {
-        "api_version": 1,
-        "execution": {"mode": "simulation", "hardware": False, "device": "default.qubit"},
-        "options": [
-            {"area": "dataset", "id": "wdbc", "status": "supported"},
-            planned("dataset", "csv_upload", "No general CSV loader exists; only the WDBC format is read"),
-            {"area": "preprocessing", "id": "zscore", "status": "supported"},
-            {"area": "preprocessing", "id": "range", "status": "supported"},
-            {"area": "preprocessing", "id": "classical_pca", "status": "supported"},
-            {"area": "preprocessing", "id": "quantum_pca", "status": "demonstration_only",
-             "reason": "Two original features, k = 1, simulator; not a clustering input"},
-            {"area": "method", "id": "kmeans", "status": "supported"},
-            {"area": "method", "id": "spectral", "status": "supported"},
-            {"area": "method", "id": "qaoa", "status": "supported",
-             "limits": {"n_samples": {"min": 2, "max": EXACT_MAX_VERTICES}, "p": {"min": 1},
-                        "final_shots": {"min": 1}, "optimization_shots": {"min": 0}},
-             "optimizers": ["cobyla", "spsa", "adam"]},
-            {"area": "graph", "id": "full_rbf", "status": "supported"},
-            {"area": "graph", "id": "knn_rbf", "status": "supported"},
-            {"area": "metric", "id": "silhouette", "status": "supported"},
-            {"area": "metric", "id": "ari", "status": "supported"},
-            planned("metric", "davies_bouldin", "Deferred in Issue #22"),
-            {"area": "execution", "id": "gate_noise", "status": "supported",
-             "limits": {"n_samples": {"min": 2, "max": noise_settings["max_gate_noise_qubits"]}},
-             "reason": (f"Synthetic depolarizing rates {noise_settings['gate']['after_one_qubit']} after one-qubit gates and "
-                        f"{noise_settings['gate']['per_wire_after_two_qubit']} per wire after two-qubit gates; frozen angles only")},
-            {"area": "execution", "id": "readout_noise", "status": "supported",
-             "limits": {"n_samples": {"min": 2, "max": noise_settings["readout_wires"]}},
-             "reason": "Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); frozen angles only"},
-            planned("execution", "zne", "Zero-noise extrapolation is a separate follow-up study"),
-            planned("execution", "hardware", "No hardware backend"),
-            planned("mode", "classification", "A later, separate mode"),
-        ],
-        "missing_data_policy": "reject",
-        "n_clusters": [2],
-        "limits": {"n_samples": {"min": 2, "max": 569}},
-    }
+    return _capabilities(ROOT)
 
 
 def dataset_validation(features, labels, checksum: str, expected: str) -> dict:
-    x = features.X
-    counts = {c: labels.diagnosis.count(c) for c in sorted(set(labels.diagnosis))}
-    return {
-        "dataset_id": "wdbc", "valid": True,
-        "source": {"name": "UCI WDBC", "license": "CC BY 4.0", "sha256": checksum,
-                   "checksum_matches_documented": checksum == expected},
-        "n_rows": len(features.sample_ids),
-        "id_field": "first field: original sample ID, kept as a string",
-        "features": [{"name": n, "group": n.split("_", 1)[0]} for n in FEATURE_NAMES],
-        "reference": {"name": "diagnosis", "role": "evaluation_only", "counts": counts},
-        "checks": {"unique_ids": len(set(features.sample_ids)) == len(features.sample_ids),
-                   "missing_values": int(np.isnan(x).sum()), "nonfinite_values": int((~np.isfinite(x)).sum()),
-                   "duplicate_feature_rows": int(len(x) - len(np.unique(x, axis=0))),
-                   "zero_variance_features": [n for n, s in zip(FEATURE_NAMES, x.std(axis=0)) if s == 0]},
-        "problems": [],
-    }
+    return validation_from_data("wdbc", features, labels, name="UCI WDBC", license_="CC BY 4.0",
+                                checksum=checksum, documented=expected)
 
 
 def broken_dataset_validation(raw: Path) -> dict:
