@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from quantum_clustering.comparison import (  # noqa: E402
     file_sha256, load_comparison_config, run_comparison, settings_from_config,
 )
-from quantum_clustering.data import FEATURE_NAMES, FeatureData, load_wdbc  # noqa: E402
+from quantum_clustering.data import FEATURE_NAMES, FeatureData, load_wdbc, select_subset  # noqa: E402
 from quantum_clustering.experiments import load_configuration, run_fixture_experiment  # noqa: E402
 from quantum_clustering.objective import EXACT_MAX_VERTICES  # noqa: E402
 from quantum_clustering.pca import fit_pca  # noqa: E402
@@ -75,7 +75,16 @@ def saved_exports(record: dict) -> dict:
     return files
 
 
+def noise_capability_settings() -> dict:
+    from quantum_clustering.noise import MAX_GATE_NOISE_QUBITS
+
+    settings = json.loads((ROOT / "configs/noise_experiments.json").read_text(encoding="utf-8"))
+    return {"gate": settings["gate_noise"], "readout_wires": len(settings["readout_noise"]["wires"]),
+            "max_gate_noise_qubits": MAX_GATE_NOISE_QUBITS}
+
+
 def capabilities() -> dict:
+    noise_settings = noise_capability_settings()
     planned = lambda area, id_, reason: {"area": area, "id": id_, "status": "planned", "reason": reason}
     return {
         "api_version": 1,
@@ -99,7 +108,14 @@ def capabilities() -> dict:
             {"area": "metric", "id": "silhouette", "status": "supported"},
             {"area": "metric", "id": "ari", "status": "supported"},
             planned("metric", "davies_bouldin", "Deferred in Issue #22"),
-            planned("execution", "noise_model", "Noise and ZNE are not implemented"),
+            {"area": "execution", "id": "gate_noise", "status": "supported",
+             "limits": {"n_samples": {"min": 2, "max": noise_settings["max_gate_noise_qubits"]}},
+             "reason": (f"Synthetic depolarizing rates {noise_settings['gate']['after_one_qubit']} after one-qubit gates and "
+                        f"{noise_settings['gate']['per_wire_after_two_qubit']} per wire after two-qubit gates; frozen angles only")},
+            {"area": "execution", "id": "readout_noise", "status": "supported",
+             "limits": {"n_samples": {"min": 2, "max": noise_settings["readout_wires"]}},
+             "reason": "Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); frozen angles only"},
+            planned("execution", "zne", "Zero-noise extrapolation is a separate follow-up study"),
             planned("execution", "hardware", "No hardware backend"),
             planned("mode", "classification", "A later, separate mode"),
         ],
@@ -165,6 +181,49 @@ def full_dataset_run(features, labels, checksum: str, output_dir: str) -> dict:
     return envelope(record, "cmp-worst-case-full-dataset")
 
 
+def noise_comparison(features, labels, checksum: str, output_dir: str) -> list[dict]:
+    """Real #49 noise runs: frozen angles from an ideal optimized run, re-run ideal / gate / readout / both.
+
+    Follows configs/noise_experiments.json and notebook 17 (8-sample WDBC subset 4801, same seed per
+    condition so the comparison is paired). Gate noise is limited to 8 qubits.
+    """
+    import numpy as np
+    from quantum_clustering.evaluation import prepare_evaluation_space
+    from quantum_clustering.graphs import GraphConfig
+    from quantum_clustering.interfaces import OptimizationBudget
+    from quantum_clustering.noise import GateNoise, QAOANoise, ReadoutError
+    from quantum_clustering.optimizers import OptimizerConfig
+    from quantum_clustering.qaoa import QAOAConfig, run_qaoa_experiment
+
+    settings = json.loads((ROOT / "configs/noise_experiments.json").read_text(encoding="utf-8"))
+    subset = select_subset(features, 8, settings["wdbc_source"]["subset_seed"])
+    common = dict(dataset={"id": "wdbc", "sha256": checksum,
+                           "selection": {"method": "select_subset", "n_samples": 8,
+                                         "seed": settings["wdbc_source"]["subset_seed"], "labels_used": False}},
+                  graph_config=GraphConfig("full_rbf"), scaling="zscore", pca_components=2,
+                  evaluation_space=prepare_evaluation_space(features, evaluation_features=subset),
+                  evaluation_labels=labels, project_root=ROOT, output_dir=output_dir)
+    trained = run_qaoa_experiment(subset, config=QAOAConfig(p=1, penalty=1.0, final_shots=1024, seed=4901),
+                                  optimizer=OptimizerConfig("cobyla"), budget=OptimizationBudget(60, 0),
+                                  initial_parameters=np.array([0.2, 0.2]), **common)
+    angles = np.array(trained["outputs"]["qaoa"]["parameters"])
+    gate = GateNoise(**settings["gate_noise"])
+    readout = tuple(ReadoutError(**row) for row in settings["readout_noise"]["wires"][:8])
+    source = settings["readout_noise"]["source"]
+    conditions = {
+        "ideal": None,
+        "gate": QAOANoise(gate=gate),
+        "readout": QAOANoise(readout=readout, readout_source=source),
+        "gate_and_readout": QAOANoise(gate=gate, readout=readout, readout_source=source),
+    }
+    runs = [envelope(trained, "cmp-fixture-noise")]
+    for name, noise in conditions.items():
+        record = run_qaoa_experiment(subset, config=QAOAConfig(p=1, penalty=1.0, final_shots=1024, seed=4901),
+                                     parameters=angles, noise=noise, parameter_source_run_id=trained["run_id"], **common)
+        runs.append(envelope(record, "cmp-fixture-noise"))
+    return runs
+
+
 def main() -> None:
     config = load_comparison_config(ROOT / "configs/end_to_end_comparison.json")
     config["subsets"]["seeds"] = list(SUBSET_SEEDS)
@@ -185,6 +244,11 @@ def main() -> None:
             runs += [envelope(r, comparison_id) for r in group]
             exports.update({r["run_id"]: saved_exports(r) for r in group})
         worst = full_dataset_run(features, labels, checksum, temporary)
+        noisy = noise_comparison(features, labels, checksum, temporary)
+        runs += noisy
+        exports.update({run["run_id"]: saved_exports(run["record"] | {"outputs": {**run["record"]["outputs"], "artifacts": {"directory": str(Path(temporary) / run["run_id"])}}}) for run in noisy})
+        comparisons.append({"comparison_id": "cmp-fixture-noise", "subset_seed": None, "noise": True,
+                            "runs": [{"method": method_of(r["record"]), "run_id": r["run_id"]} for r in noisy]})
         fixture_config = load_configuration(ROOT / "configs/fixture_experiment.json")
         for outcome in ("failed", "invalid"):
             fixture_config["solver"]["outcome"] = outcome
@@ -218,6 +282,9 @@ def main() -> None:
                               "subset_seeds": list(SUBSET_SEEDS), "dataset_sha256": checksum,
                               "note": "Real pipeline records; fixture mode replays them and executes nothing."})
     print(f"wrote {len(runs)} run envelopes to {OUT.relative_to(ROOT)}")
+    # Re-simulate every QAOA record and refresh the circuit reference the frontend test checks against.
+    import check_circuits  # noqa: PLC0415  (same folder)
+    check_circuits.main()
 
 
 if __name__ == "__main__":

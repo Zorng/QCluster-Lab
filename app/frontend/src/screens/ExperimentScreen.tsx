@@ -1,9 +1,16 @@
-import type { Capabilities, MethodId } from "../api/types";
-import { FieldError, NumberField, Section } from "../components/common";
-import { METHOD_LABELS } from "../state/format";
-import { PRESETS, applyPreset, selectedMethods, type FieldErrors, type FormState, type PresetId } from "../state/form";
+import { useState } from "react";
+import { Atom, Gauge, Network, Sparkles } from "lucide-react";
+import { NOISE_CONDITIONS, type ApiClient, type Capabilities, type MethodId, type NoiseCondition } from "../api/types";
+import { FieldError, NumberField, Section, inputClass } from "../components/common";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { METHOD_LABELS, describeError } from "../state/format";
+import {
+  NOISE_LABELS, PRESETS, applyPreset, noiseSupported, runCount, type FieldErrors, type FormState, type PresetId,
+} from "../state/form";
 
 interface Props {
+  api: ApiClient;
   capabilities: Capabilities | null;
   form: FormState;
   errors: FieldErrors;
@@ -14,9 +21,17 @@ interface Props {
 }
 
 type Group = "graph" | "kmeans" | "qaoa";
+const PRESET_ICONS: Record<PresetId, typeof Atom> = { classical: Network, small_qaoa: Atom, noise_study: Gauge };
+const NOISE_HELP: Record<NoiseCondition, string> = {
+  ideal: "Statevector simulation, no noise",
+  gate: "Depolarization after every executed gate",
+  readout: "Measurement errors from IBM ibm_boston calibration",
+  gate_and_readout: "Both models together",
+};
+const checkRow = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
 
-export function ExperimentScreen({ capabilities, form, errors, submitting, submitError, onChange, onSubmit }: Props) {
-  const methods = selectedMethods(form);
+export function ExperimentScreen({ api, capabilities, form, errors, submitting, submitError, onChange, onSubmit }: Props) {
+  const count = runCount(form);
   const valid = Object.keys(errors).length === 0;
   const methodOption = (id: MethodId) => capabilities?.options.find((o) => o.area === "method" && o.id === id);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => onChange({ ...form, [key]: value });
@@ -24,143 +39,225 @@ export function ExperimentScreen({ capabilities, form, errors, submitting, submi
   const setIn = <G extends Group, K extends keyof FormState[G]>(group: G, key: K) =>
     (value: FormState[G][K]) => onChange({ ...form, [group]: { ...form[group], [key]: value } });
   const usesGraph = form.methods.spectral || form.methods.qaoa;
+  const q = form.qaoa;
+  const [lookup, setLookup] = useState<string | null>(null);
+
+  /** Copy the angles of the most recent optimized, ideal QAOA run (for frozen-angle noise runs). */
+  const useLatestAngles = async () => {
+    setLookup("Looking for an optimized QAOA run…");
+    try {
+      for (const row of (await api.listRuns()).filter((r) => r.method === "qaoa" && r.status === "completed")) {
+        const run = await api.getRun(row.run_id);
+        const angles = run.record.outputs.qaoa?.parameters;
+        if (run.record.configuration.parameters?.mode === "optimized" && !run.record.configuration.execution?.noise && angles) {
+          onChange({ ...form, qaoa: { ...q, p: angles.length / 2, angles: "frozen", frozenAngles: [...angles], sourceRunId: run.run_id } });
+          setLookup(`Copied ${angles.length} angles from ${run.run_id.slice(0, 16)}…`);
+          return;
+        }
+      }
+      setLookup("No optimized ideal QAOA run found; run one first or enter angles.");
+    } catch (error) {
+      setLookup(describeError(error));
+    }
+  };
+
+  const setFrozen = (i: number, v: number) => {
+    const next = Array.from({ length: 2 * q.p }, (_, k) => q.frozenAngles[k] ?? Number.NaN);
+    next[i] = v;
+    setIn("qaoa", "frozenAngles")(next);
+  };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (valid && !submitting) onSubmit(); }}>
-      <Section title="Preset" id="preset-title">
-        <fieldset className="presets">
-          <legend>Start from a prepared setup</legend>
-          {(Object.keys(PRESETS) as PresetId[]).map((id) => (
-            <button key={id} type="button" className="preset" onClick={() => onChange(applyPreset(form, id, capabilities))}>
-              <strong>{PRESETS[id].label}</strong>
-              <span>{PRESETS[id].description}</span>
-            </button>
-          ))}
-        </fieldset>
+    <form onSubmit={(e) => { e.preventDefault(); if (valid && !submitting) onSubmit(); }} className="space-y-5">
+      <Section title="Preset" id="preset-title" description="Start from a prepared setup, then adjust anything below.">
+        <div className="grid gap-3 md:grid-cols-3">
+          {(Object.keys(PRESETS) as PresetId[]).map((id) => {
+            const Icon = PRESET_ICONS[id];
+            return (
+              <button key={id} type="button" onClick={() => onChange(applyPreset(form, id, capabilities))}
+                className="press flex items-start gap-3 rounded-lg border p-4 text-left hover:border-primary/50 hover:bg-muted/50">
+                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary text-secondary-foreground"><Icon className="size-4" aria-hidden="true" /></span>
+                <span><strong className="block text-sm">{PRESETS[id].label}</strong><span className="text-sm text-muted-foreground">{PRESETS[id].description}</span></span>
+              </button>
+            );
+          })}
+        </div>
       </Section>
 
       <Section title="Experiment" id="experiment-title">
-        <fieldset>
-          <legend>Subset (random rows, chosen without labels)</legend>
-          <div className="row">
-            <NumberField label="Samples" value={form.nSamples} onChange={(v) => set("nSamples", v)} error={errors.nSamples} min={2} />
-            <NumberField label="Seed" value={form.subsetSeed} onChange={(v) => set("subsetSeed", v)} error={errors.subsetSeed} min={0} />
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Methods</legend>
-          {(["kmeans", "spectral", "qaoa"] as MethodId[]).map((id) => {
-            const option = methodOption(id);
-            const supported = option?.status === "supported";
-            const checked = form.methods[id];
-            return (
-              <label key={id} className={`check ${supported ? "" : "disabled"}`}>
-                {/* An unsupported method can always be unticked, never ticked. */}
-                <input type="checkbox" checked={checked} disabled={!supported && !checked}
-                  onChange={(e) => set("methods", { ...form.methods, [id]: e.target.checked })} />
-                {METHOD_LABELS[id]}
-                {id === "qaoa" && <span className="muted"> (ideal simulation, one qubit per sample)</span>}
-                {!supported && <span className="muted"> — {option?.reason ?? "not available"}</span>}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <fieldset className="space-y-3">
+            <legend className="mb-1 text-sm font-medium">Subset (random rows, chosen without labels)</legend>
+            <div className="flex flex-wrap gap-3">
+              <NumberField label="Samples" value={form.nSamples} onChange={(v) => set("nSamples", v)} error={errors.nSamples} min={2} />
+              <NumberField label="Seed" value={form.subsetSeed} onChange={(v) => set("subsetSeed", v)} error={errors.subsetSeed} min={0} />
+            </div>
+          </fieldset>
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">Methods</legend>
+            {(["kmeans", "spectral", "qaoa"] as MethodId[]).map((id) => {
+              const option = methodOption(id);
+              const supported = option?.status === "supported";
+              const checked = form.methods[id];
+              return (
+                <label key={id} className={checkRow}>
+                  {/* An unsupported method can always be unticked, never ticked. */}
+                  <input type="checkbox" className="mt-1 size-4 accent-primary" checked={checked} disabled={!supported && !checked}
+                    onChange={(e) => set("methods", { ...form.methods, [id]: e.target.checked })} />
+                  <span className="text-sm">
+                    <span className="font-medium">{METHOD_LABELS[id]}</span>
+                    {id === "qaoa" && <span className="text-muted-foreground"> (simulation, one qubit per sample)</span>}
+                    {!supported && <span className="text-muted-foreground"> — {option?.reason ?? "not available"}</span>}
+                  </span>
+                </label>
+              );
+            })}
+            <FieldError id="methods-error" message={errors.methods} />
+          </fieldset>
+        </div>
+        <fieldset className="mt-5 space-y-2">
+          <legend className="mb-1 text-sm font-medium">Evaluation (diagnoses are used only after clustering)</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {(["silhouette", "ari"] as const).map((m) => (
+              <label key={m} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4 accent-primary" checked={form.metrics[m]} onChange={(e) => set("metrics", { ...form.metrics, [m]: e.target.checked })} />
+                {m === "ari" ? "ARI against reference diagnoses" : "Silhouette (shared scaled original space)"}
               </label>
-            );
-          })}
-          <FieldError id="methods-error" message={errors.methods} />
-        </fieldset>
-        <fieldset>
-          <legend>Evaluation (diagnoses are used only after clustering)</legend>
-          {(["silhouette", "ari"] as const).map((m) => (
-            <label key={m} className="check">
-              <input type="checkbox" checked={form.metrics[m]} onChange={(e) => set("metrics", { ...form.metrics, [m]: e.target.checked })} />
-              {m === "ari" ? "ARI against reference diagnoses" : "Silhouette (shared scaled original space)"}
-            </label>
-          ))}
+            ))}
+          </div>
           <FieldError id="metrics-error" message={errors.metrics} />
         </fieldset>
+      </Section>
 
-        <details className="advanced">
-          <summary>Advanced settings</summary>
+      {form.methods.qaoa && (
+        <Section title="QAOA conditions" id="qaoa-title" description="Each selected condition is one run, paired at the same angles and seed.">
+          <fieldset className="grid gap-2 sm:grid-cols-2">
+            <legend className="sr-only">Noise conditions</legend>
+            {NOISE_CONDITIONS.map((c) => {
+              const supported = noiseSupported(capabilities, c);
+              return (
+                <label key={c} className={checkRow}>
+                  <input type="checkbox" className="mt-1 size-4 accent-primary" checked={q.conditions[c]} disabled={!supported && !q.conditions[c]}
+                    onChange={(e) => setIn("qaoa", "conditions")({ ...q.conditions, [c]: e.target.checked })} />
+                  <span className="text-sm"><span className="block font-medium">{NOISE_LABELS[c]}</span>
+                    <span className="text-muted-foreground">{supported ? NOISE_HELP[c] : "not available on this server"}</span></span>
+                </label>
+              );
+            })}
+          </fieldset>
+          <FieldError id="conditions-error" message={errors.qaoaConditions} />
+
+          <fieldset className="mt-5 min-w-0 space-y-2">
+            <legend className="mb-1 text-sm font-medium">Angles</legend>
+            <div className="flex flex-wrap gap-2">
+              {([["optimize", "Optimize (ideal simulation)"], ["frozen", "Frozen angles"]] as const).map(([value, label]) => (
+                <label key={value} className={cn(checkRow, "py-2")}>
+                  <input type="radio" name="angles" className="mt-0.5 size-4 accent-primary" checked={q.angles === value} onChange={() => setIn("qaoa", "angles")(value)} />
+                  <span className="text-sm font-medium">{label}</span>
+                </label>
+              ))}
+            </div>
+            <FieldError id="angles-error" message={errors.qaoaAngles} />
+            {q.angles === "frozen" && (
+              <div className="space-y-3 rounded-lg bg-muted/50 p-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="outline" size="sm" className="press h-auto min-h-8 whitespace-normal py-1.5 text-left" onClick={() => void useLatestAngles()}>
+                    <Sparkles className="size-4" aria-hidden="true" />Use angles from the latest optimized QAOA run
+                  </Button>
+                  {lookup && <span role="status" className="reason text-sm text-muted-foreground">{lookup}</span>}
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  {Array.from({ length: 2 * q.p }, (_, i) => (
+                    <NumberField key={i} label={`${i % 2 === 0 ? "γ" : "β"}${Math.floor(i / 2)}`} step={0.01} className="max-w-48"
+                      value={q.frozenAngles[i] ?? Number.NaN} onChange={(v) => setFrozen(i, v)} />
+                  ))}
+                </div>
+                <FieldError id="frozen-error" message={errors.qaoaFrozen} />
+                <label className="flex max-w-xl flex-col gap-1.5 text-sm font-medium">
+                  Source run (provenance, optional)
+                  <input type="text" className={cn(inputClass, "font-mono")} value={q.sourceRunId} placeholder="run-…"
+                    onChange={(e) => setIn("qaoa", "sourceRunId")(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+                </label>
+              </div>
+            )}
+          </fieldset>
+        </Section>
+      )}
+
+      <details className="group rounded-xl border bg-card p-5 shadow-xs">
+        <summary className="cursor-pointer text-base font-semibold tracking-tight">Advanced settings</summary>
+        <div className="mt-4 space-y-5">
           {usesGraph && (
-            <fieldset>
-              <legend>Similarity graph (spectral and QAOA)</legend>
-              <label className="field">
-                Kind
-                <select value={form.graph.kind} onChange={(e) => setIn("graph", "kind")(e.target.value as FormState["graph"]["kind"])}>
-                  <option value="full_rbf">Full RBF</option>
-                  <option value="knn_rbf">k-NN RBF</option>
-                </select>
-              </label>
-              <label className="field">
-                σ
-                <select value={form.graph.sigmaMode} onChange={(e) => setIn("graph", "sigmaMode")(e.target.value as "median" | "fixed")}>
-                  <option value="median">Median pairwise distance</option>
-                  <option value="fixed">Fixed value</option>
-                </select>
-              </label>
-              {form.graph.sigmaMode === "fixed" && (
-                <NumberField label="σ value" step={0.1} value={form.graph.sigma} error={errors.sigma} onChange={setIn("graph", "sigma")} />
-              )}
-              {form.graph.kind === "knn_rbf" && (
-                <>
-                  <NumberField label="Neighbours" value={form.graph.nNeighbors} error={errors.nNeighbors} min={1}
-                    onChange={setIn("graph", "nNeighbors")} />
-                  <label className="field">
-                    Symmetrize
-                    <select value={form.graph.symmetrization}
-                      onChange={(e) => setIn("graph", "symmetrization")(e.target.value as "union" | "mutual")}>
-                      <option value="union">union (either chose the other)</option>
-                      <option value="mutual">mutual (both chose each other)</option>
-                    </select>
-                  </label>
-                </>
-              )}
+            <fieldset className="space-y-3">
+              <legend className="mb-1 text-sm font-medium">Similarity graph (spectral and QAOA)</legend>
+              <div className="flex flex-wrap gap-3">
+                <label className="flex min-w-36 flex-1 flex-col gap-1.5 text-sm font-medium">Kind
+                  <select className={inputClass} value={form.graph.kind} onChange={(e) => setIn("graph", "kind")(e.target.value as FormState["graph"]["kind"])}>
+                    <option value="full_rbf">Full RBF</option><option value="knn_rbf">k-NN RBF</option>
+                  </select>
+                </label>
+                <label className="flex min-w-36 flex-1 flex-col gap-1.5 text-sm font-medium">σ
+                  <select className={inputClass} value={form.graph.sigmaMode} onChange={(e) => setIn("graph", "sigmaMode")(e.target.value as "median" | "fixed")}>
+                    <option value="median">Median pairwise distance</option><option value="fixed">Fixed value</option>
+                  </select>
+                </label>
+                {form.graph.sigmaMode === "fixed" && (
+                  <NumberField label="σ value" step={0.1} value={form.graph.sigma} error={errors.sigma} onChange={setIn("graph", "sigma")} />
+                )}
+                {form.graph.kind === "knn_rbf" && (
+                  <>
+                    <NumberField label="Neighbours" value={form.graph.nNeighbors} error={errors.nNeighbors} min={1} onChange={setIn("graph", "nNeighbors")} />
+                    <label className="flex min-w-36 flex-1 flex-col gap-1.5 text-sm font-medium">Symmetrize
+                      <select className={inputClass} value={form.graph.symmetrization} onChange={(e) => setIn("graph", "symmetrization")(e.target.value as "union" | "mutual")}>
+                        <option value="union">union (either chose the other)</option><option value="mutual">mutual (both chose each other)</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
             </fieldset>
           )}
           {form.methods.kmeans && (
-            <fieldset>
-              <legend>K-Means</legend>
-              <div className="row">
+            <fieldset className="space-y-3">
+              <legend className="mb-1 text-sm font-medium">K-Means</legend>
+              <div className="flex flex-wrap gap-3">
                 <NumberField label="Starts" value={form.kmeans.nInit} error={errors.kmeansNInit} min={1} onChange={setIn("kmeans", "nInit")} />
-                <NumberField label="K-Means seed" value={form.kmeans.randomState} error={errors.kmeansRandomState} min={0}
-                  onChange={setIn("kmeans", "randomState")} />
+                <NumberField label="K-Means seed" value={form.kmeans.randomState} error={errors.kmeansRandomState} min={0} onChange={setIn("kmeans", "randomState")} />
               </div>
             </fieldset>
           )}
           {form.methods.qaoa && (
-            <fieldset>
-              <legend>QAOA</legend>
-              <div className="row">
-                <NumberField label="Depth p" value={form.qaoa.p} error={errors.qaoaP} min={1} onChange={setIn("qaoa", "p")} />
-                <NumberField label="Penalty λ" step={0.1} value={form.qaoa.penalty} error={errors.qaoaPenalty} min={0}
-                  onChange={setIn("qaoa", "penalty")} />
-                <NumberField label="Training shots (0 = exact)" value={form.qaoa.optimizationShots} error={errors.qaoaOptimizationShots}
-                  min={0} onChange={setIn("qaoa", "optimizationShots")} />
-                <NumberField label="Final shots" value={form.qaoa.finalShots} error={errors.qaoaFinalShots} min={1}
-                  onChange={setIn("qaoa", "finalShots")} />
+            <fieldset className="space-y-3">
+              <legend className="mb-1 text-sm font-medium">QAOA</legend>
+              <div className="flex flex-wrap gap-3">
+                <NumberField label="Depth p" value={q.p} error={errors.qaoaP} min={1} onChange={setIn("qaoa", "p")} />
+                <NumberField label="Penalty λ" step={0.1} value={q.penalty} error={errors.qaoaPenalty} min={0} onChange={setIn("qaoa", "penalty")} />
+                <NumberField label="Final shots" value={q.finalShots} error={errors.qaoaFinalShots} min={1} onChange={setIn("qaoa", "finalShots")} />
               </div>
-              <div className="row">
-                <label className="field">
-                  Optimizer
-                  <select value={form.qaoa.optimizer} onChange={(e) => setIn("qaoa", "optimizer")(e.target.value as FormState["qaoa"]["optimizer"])}>
-                    {(methodOption("qaoa")?.optimizers ?? ["cobyla"]).map((o) => <option key={o} value={o}>{o.toUpperCase()}</option>)}
-                  </select>
-                </label>
-                <NumberField label="Budget (evaluations)" value={form.qaoa.maxEvaluations} error={errors.qaoaBudget} min={1}
-                  onChange={setIn("qaoa", "maxEvaluations")} />
-                <NumberField label="Starting angle" step={0.1} value={form.qaoa.initialAngle} error={errors.qaoaInitial}
-                  onChange={setIn("qaoa", "initialAngle")} />
-              </div>
+              {q.angles === "optimize" && (
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex min-w-36 flex-1 flex-col gap-1.5 text-sm font-medium">Optimizer
+                    <select className={inputClass} value={q.optimizer} onChange={(e) => setIn("qaoa", "optimizer")(e.target.value as FormState["qaoa"]["optimizer"])}>
+                      {(methodOption("qaoa")?.optimizers ?? ["cobyla"]).map((o) => <option key={o} value={o}>{o.toUpperCase()}</option>)}
+                    </select>
+                  </label>
+                  <NumberField label="Training shots (0 = exact)" value={q.optimizationShots} error={errors.qaoaOptimizationShots} min={0} onChange={setIn("qaoa", "optimizationShots")} />
+                  <NumberField label="Budget (evaluations)" value={q.maxEvaluations} error={errors.qaoaBudget} min={1} onChange={setIn("qaoa", "maxEvaluations")} />
+                  <NumberField label="Starting angle" step={0.1} value={q.initialAngle} error={errors.qaoaInitial} onChange={setIn("qaoa", "initialAngle")} />
+                </div>
+              )}
             </fieldset>
           )}
-        </details>
-
-        {submitError && <p className="field-error" role="alert">Submission failed: {submitError}</p>}
-        <div className="actions">
-          <button type="submit" className="primary" disabled={!valid || submitting} aria-describedby={!valid ? "run-blocked" : undefined}>
-            {submitting ? "Submitting…" : `Run ${methods.length} experiment${methods.length === 1 ? "" : "s"}`}
-          </button>
-          {!valid && <span id="run-blocked" className="muted">Fix the highlighted settings to run.</span>}
         </div>
-      </Section>
+      </details>
+
+      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur">
+        {submitError && <p role="alert" className="reason mr-auto text-sm text-destructive">Submission failed: {submitError}</p>}
+        {!valid && <span id="run-blocked" className="mr-auto text-sm text-muted-foreground">Fix the highlighted settings to run.</span>}
+        <Button type="submit" className="press" disabled={!valid || submitting} aria-describedby={!valid ? "run-blocked" : undefined}>
+          {submitting ? "Submitting…" : `Run ${count} experiment${count === 1 ? "" : "s"}`}
+        </Button>
+      </div>
     </form>
   );
 }

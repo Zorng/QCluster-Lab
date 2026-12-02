@@ -1,7 +1,8 @@
 // Experiment form: defaults, presets, validation and serialization to the contract's
 // POST /runs body. Pure functions, so the rules are tested without rendering anything.
 
-import type { Capabilities, MethodId, MethodRequest, SubmitRequest } from "../api/types";
+import { DEFAULT_SETTINGS, type RunDefaults } from "./settings";
+import { NOISE_CONDITIONS, type Capabilities, type MethodId, type MethodRequest, type NoiseCondition, type SubmitRequest } from "../api/types";
 
 /** Used only before capabilities/validation have loaded; afterwards the server's values apply. */
 export const REFERENCE_COLUMN = "diagnosis";
@@ -34,33 +35,68 @@ export interface FormState {
     optimizer: "cobyla" | "spsa" | "adam";
     maxEvaluations: number;
     initialAngle: number;
+    /** Paired conditions to run at the same angles and seed (one QAOA entry each). */
+    conditions: Record<NoiseCondition, boolean>;
+    angles: "optimize" | "frozen";
+    frozenAngles: number[];
+    sourceRunId: string;
   };
 }
 
-export type PresetId = "classical" | "small_qaoa";
+export const NOISE_LABELS: Record<NoiseCondition, string> = {
+  ideal: "Ideal", gate: "Gate noise", readout: "Readout noise", gate_and_readout: "Gate + readout",
+};
+const usesGate = (c: NoiseCondition) => c === "gate" || c === "gate_and_readout";
+const usesReadout = (c: NoiseCondition) => c === "readout" || c === "gate_and_readout";
+
+export function selectedConditions(form: FormState): NoiseCondition[] {
+  return form.methods.qaoa ? NOISE_CONDITIONS.filter((c) => form.qaoa.conditions[c]) : [];
+}
+
+/** One run per K-Means/spectral selection, plus one per selected QAOA condition. */
+export function runCount(form: FormState): number {
+  return Number(form.methods.kmeans) + Number(form.methods.spectral) + selectedConditions(form).length;
+}
+
+function executionLimit(capabilities: Capabilities | null, id: "gate_noise" | "readout_noise"): number {
+  return capabilities?.options.find((o) => o.area === "execution" && o.id === id)?.limits?.n_samples?.max ?? 8;
+}
+
+export function noiseSupported(capabilities: Capabilities | null, condition: NoiseCondition): boolean {
+  if (condition === "ideal" || !capabilities) return true;
+  const supported = (id: string) => capabilities.options.some((o) => o.area === "execution" && o.id === id && o.status === "supported");
+  return (!usesGate(condition) || supported("gate_noise")) && (!usesReadout(condition) || supported("readout_noise"));
+}
+
+export type PresetId = "classical" | "small_qaoa" | "noise_study";
 
 export const PRESETS: Record<PresetId, { label: string; description: string }> = {
   classical: { label: "Classical baselines", description: "K-Means + spectral · 40 samples · seed 42" },
   small_qaoa: { label: "Small QAOA", description: "QAOA p = 1 + K-Means + spectral · 12 samples" },
+  noise_study: { label: "Noise study", description: "QAOA at frozen angles: ideal, gate, readout, both · 8 samples" },
 };
 
-export function defaultForm(features: string[], datasetId = "wdbc"): FormState {
+/** A new form: the "classical" preset on top of the user's run defaults (Settings page). */
+export function defaultForm(features: string[], datasetId = "wdbc", defaults: RunDefaults = DEFAULT_SETTINGS.runDefaults): FormState {
+  const d = defaults;
   return applyPreset(
     {
       datasetId,
       features: [...features],
-      scaling: "zscore",
+      scaling: d.scaling,
       reduction: "pca",
-      pcaComponents: 2,
+      pcaComponents: d.pcaComponents,
       nSamples: 40,
       subsetSeed: 42,
       methods: { kmeans: true, spectral: true, qaoa: false },
       metrics: { silhouette: true, ari: true },
       graph: { kind: "knn_rbf", sigmaMode: "median", sigma: 1, nNeighbors: 10, symmetrization: "union" },
-      kmeans: { nInit: 10, randomState: 42 },
+      kmeans: { nInit: d.kmeansNInit, randomState: d.kmeansSeed },
       qaoa: {
-        p: 1, penalty: 1, optimizationShots: 0, finalShots: 1024, seed: 1234,
-        optimizer: "cobyla", maxEvaluations: 80, initialAngle: 0.2,
+        p: d.qaoaP, penalty: d.penalty, optimizationShots: d.optimizationShots, finalShots: d.finalShots, seed: d.qaoaSeed,
+        optimizer: d.optimizer, maxEvaluations: d.maxEvaluations, initialAngle: d.initialAngle,
+        conditions: { ideal: true, gate: false, readout: false, gate_and_readout: false },
+        angles: "optimize", frozenAngles: Array.from({ length: 2 * d.qaoaP }, () => d.initialAngle), sourceRunId: "",
       },
     },
     "classical",
@@ -78,7 +114,9 @@ export function applyPreset(form: FormState, preset: PresetId, capabilities: Cap
   const next = presetForm(form, preset);
   const methods = { ...next.methods };
   (Object.keys(methods) as MethodId[]).forEach((m) => { methods[m] = methods[m] && methodSupported(capabilities, m); });
-  return { ...next, methods };
+  const conditions = { ...next.qaoa.conditions };
+  NOISE_CONDITIONS.forEach((c) => { conditions[c] = conditions[c] && noiseSupported(capabilities, c); });
+  return { ...next, methods, qaoa: { ...next.qaoa, conditions } };
 }
 
 function presetForm(form: FormState, preset: PresetId): FormState {
@@ -89,11 +127,20 @@ function presetForm(form: FormState, preset: PresetId): FormState {
       graph: { ...form.graph, kind: "knn_rbf", sigmaMode: "median", nNeighbors: 10, symmetrization: "union" },
     };
   }
+  if (preset === "noise_study") {
+    return {
+      ...form, nSamples: 8, subsetSeed: 4801,
+      methods: { kmeans: false, spectral: false, qaoa: true },
+      graph: { ...form.graph, kind: "full_rbf", sigmaMode: "median" },
+      qaoa: { ...form.qaoa, p: 1, angles: "frozen", frozenAngles: form.qaoa.frozenAngles.slice(0, 2),
+        conditions: { ideal: true, gate: true, readout: true, gate_and_readout: true } },
+    };
+  }
   return {
     ...form, nSamples: 12, subsetSeed: 42,
     methods: { kmeans: true, spectral: true, qaoa: true },
     graph: { ...form.graph, kind: "full_rbf", sigmaMode: "median" },
-    qaoa: { ...form.qaoa, p: 1 },
+    qaoa: { ...form.qaoa, p: 1, angles: "optimize", conditions: { ideal: true, gate: false, readout: false, gate_and_readout: false } },
   };
 }
 
@@ -170,6 +217,23 @@ export function validateForm(
     if (!isInt(q.finalShots) || q.finalShots < 1) errors.qaoaFinalShots = "Final shots must be a whole number ≥ 1.";
     if (!isInt(q.maxEvaluations) || q.maxEvaluations < 1) errors.qaoaBudget = "Budget must be a whole number ≥ 1.";
     if (!Number.isFinite(q.initialAngle)) errors.qaoaInitial = "Starting angle must be a number.";
+    const conditions = selectedConditions(form);
+    const noisy = conditions.filter((c) => c !== "ideal");
+    if (conditions.length === 0) errors.qaoaConditions = "Select at least one QAOA condition.";
+    if (noisy.length && q.angles !== "frozen") {
+      errors.qaoaAngles = "Noise conditions run at frozen angles: choose “Frozen angles” (optimizing under noise is not supported).";
+    }
+    if (q.angles === "frozen" && (q.frozenAngles.length !== 2 * q.p || !q.frozenAngles.every(Number.isFinite))) {
+      errors.qaoaFrozen = `Enter ${2 * q.p} frozen angles (γ and β for each of the ${q.p} layer${q.p === 1 ? "" : "s"}).`;
+    }
+    const limit = Math.min(
+      ...(noisy.some(usesGate) ? [executionLimit(capabilities, "gate_noise")] : []),
+      ...(noisy.some(usesReadout) ? [executionLimit(capabilities, "readout_noise")] : []),
+    );
+    if (Number.isFinite(limit) && form.nSamples > limit && !errors.nSamples) {
+      errors.nSamples = `Noise simulation supports at most ${limit} samples (gate noise simulates a density matrix; the readout `
+        + `calibration has ${executionLimit(capabilities, "readout_noise")} wires). Current: ${form.nSamples}.`;
+    }
   }
   if (form.methods.kmeans && (!isInt(form.kmeans.nInit) || form.kmeans.nInit < 1)) {
     errors.kmeansNInit = "Starts must be a whole number ≥ 1.";
@@ -191,25 +255,26 @@ function graphPayload(form: FormState): Record<string, unknown> {
 
 /** The contract's POST /runs body. All 30 features selected -> `features` omitted. */
 export function serializeForm(form: FormState, allFeatures: string[]): SubmitRequest {
-  const methods: MethodRequest[] = selectedMethods(form).map((method) => {
+  const methods = selectedMethods(form).map((method): MethodRequest | never[] => {
     if (method === "kmeans") {
       return { method, config: { n_init: form.kmeans.nInit, random_state: form.kmeans.randomState } };
     }
     if (method === "spectral") return { method, graph: graphPayload(form) };
-    const q = form.qaoa;
-    const isShotBudget = q.optimizationShots > 0;
-    return {
-      method,
-      graph: graphPayload(form),
+    return [];   // QAOA entries are added per condition below
+  }).filter((m): m is MethodRequest => !Array.isArray(m));
+  const q = form.qaoa;
+  for (const condition of selectedConditions(form)) {
+    const base: MethodRequest = {
+      method: "qaoa", graph: graphPayload(form),
       config: { p: q.p, penalty: q.penalty, optimization_shots: q.optimizationShots, final_shots: q.finalShots, seed: q.seed },
-      optimizer: { method: q.optimizer },
-      budget: {
-        max_objective_evaluations: q.maxEvaluations,
-        max_shots: isShotBudget ? q.maxEvaluations * q.optimizationShots : 0,
-      },
-      initial_parameters: Array.from({ length: 2 * q.p }, () => q.initialAngle),
+      noise: condition === "ideal" ? null : { gate: usesGate(condition), readout: usesReadout(condition) },
     };
-  });
+    methods.push(q.angles === "frozen"
+      ? { ...base, parameters: [...q.frozenAngles], parameter_source_run_id: q.sourceRunId.trim() || null }
+      : { ...base, optimizer: { method: q.optimizer },
+          budget: { max_objective_evaluations: q.maxEvaluations, max_shots: q.optimizationShots > 0 ? q.maxEvaluations * q.optimizationShots : 0 },
+          initial_parameters: Array.from({ length: 2 * q.p }, () => q.initialAngle) });
+  }
   const allSelected = form.features.length === allFeatures.length && allFeatures.every((f) => form.features.includes(f));
   return {
     dataset_id: form.datasetId,

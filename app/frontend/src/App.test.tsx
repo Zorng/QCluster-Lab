@@ -87,15 +87,67 @@ describe("App in fixture mode", () => {
     expect(screen.getByText(/labels used for selection: false/)).toBeInTheDocument();
   });
 
+  it("runs the paired noise study at frozen angles and shows each condition's shift from ideal (#49)", async () => {
+    const { api, user } = setup();
+    const submit = vi.spyOn(api, "submitRuns");
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Noise study/ }));
+    // Noise needs frozen angles: copy them from the latest optimized ideal QAOA run.
+    await user.click(screen.getByRole("button", { name: /Use angles from the latest optimized QAOA run/ }));
+    expect(await screen.findByText(/Copied 2 angles from/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
+
+    const body = submit.mock.calls[0][0];
+    expect(body.subset.n_samples).toBe(8);
+    expect(body.methods.map((m) => m.noise)).toEqual([null, { gate: true, readout: false }, { gate: false, readout: true }, { gate: true, readout: true }]);
+    expect(new Set(body.methods.map((m) => m.parameter_source_run_id)).size).toBe(1);
+
+    await user.click(await screen.findByRole("button", { name: "Compare these 4 runs" }, { timeout: 2000 }));
+    expect(await screen.findByText("Shift from ideal at the same angles")).toBeInTheDocument();
+    expect(screen.getByText(/only the noise differs/)).toBeInTheDocument();
+
+    const gateLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.includes("Gate noise"))!;
+    await user.click(gateLink);
+    expect(await screen.findByText(/Noisy simulation, gate noise/)).toBeInTheDocument();
+    expect(screen.getByText("Exact expected cost under the configured noise")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Noise" })).toBeInTheDocument();
+    expect(screen.getByText(/after each one-qubit gate/)).toBeInTheDocument();
+  });
+
+  it("draws the simulated circuit of a QAOA run, and settings change how numbers are shown", async () => {
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: /^Runs$/ }));
+    const saved = await screen.findByRole("region", { name: "Saved runs" });
+    await waitFor(() => expect(within(saved).getAllByRole("row").length).toBeGreaterThan(5));
+    const qaoaRow = within(saved).getAllByRole("row").find((r) => r.textContent?.startsWith("QAOA"))!;
+    await user.click(within(qaoaRow).getByRole("button", { name: /^View/ }));
+    await user.click(await screen.findByRole("tab", { name: "Circuit" }));
+    expect(screen.getByRole("img", { name: /QAOA circuit as executed: \d+ qubits/ })).toBeInTheDocument();
+    expect(screen.getByText(/Operations as a table/)).toBeInTheDocument();
+    const silhouette = screen.getByText("Silhouette").parentElement!;
+    expect(silhouette.textContent).toMatch(/\d\.\d{3}(?!\d)/);
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("radio", { name: "0.12" }));
+    await user.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(document.documentElement).toHaveClass("dark");
+    await user.click(screen.getByRole("button", { name: /^Runs$/ }));
+    const again = await screen.findByRole("region", { name: "Saved runs" });
+    await waitFor(() => expect(within(again).getAllByRole("row").length).toBeGreaterThan(5));
+    expect(within(again).getAllByRole("row").find((r) => r.textContent?.startsWith("QAOA"))!.textContent).toMatch(/\d\.\d{2}(?!\d)/);
+    document.documentElement.classList.remove("dark");
+    localStorage.clear();
+  });
+
   it("lists saved runs including failed and invalid ones, with unavailable metrics explained", async () => {
     const { user } = setup();
-    await user.click(await screen.findByRole("button", { name: "④ Runs" }));
+    await user.click(await screen.findByRole("button", { name: /^Runs$/ }));
     const saved = await screen.findByRole("region", { name: "Saved runs" });
     await waitFor(() => expect(within(saved).getAllByRole("row").length).toBeGreaterThan(8));
-    expect(within(saved).getByText(/✕/).closest("tr")).toHaveTextContent("failed");
+    expect(within(saved).getByText("failed", { exact: true }).closest("tr")).toHaveTextContent("failed");
     expect(within(saved).getByText(/completed but invalid/)).toBeInTheDocument();
 
-    const failedRow = within(saved).getByText(/✕/).closest("tr")!;
+    const failedRow = within(saved).getByText("failed", { exact: true }).closest("tr")!;
     await user.click(within(failedRow).getByRole("button", { name: /^View/ }));
     expect(await screen.findByText(/Failure: fixture_solver_failure/)).toBeInTheDocument();
     expect(screen.getByText(/No clusters: the run returned no partition/)).toBeInTheDocument();

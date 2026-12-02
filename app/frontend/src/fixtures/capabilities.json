@@ -101,9 +101,33 @@
   },
   {
    "area": "execution",
-   "id": "noise_model",
+   "id": "gate_noise",
+   "status": "supported",
+   "limits": {
+    "n_samples": {
+     "min": 2,
+     "max": 8
+    }
+   },
+   "reason": "Synthetic depolarizing rates 0.002 after one-qubit gates and 0.01 per wire after two-qubit gates; frozen angles only"
+  },
+  {
+   "area": "execution",
+   "id": "readout_noise",
+   "status": "supported",
+   "limits": {
+    "n_samples": {
+     "min": 2,
+     "max": 8
+    }
+   },
+   "reason": "Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); frozen angles only"
+  },
+  {
+   "area": "execution",
+   "id": "zne",
    "status": "planned",
-   "reason": "Noise and ZNE are not implemented"
+   "reason": "Zero-noise extrapolation is a separate follow-up study"
   },
   {
    "area": "execution",

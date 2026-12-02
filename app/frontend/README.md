@@ -17,15 +17,45 @@ npm test           # UI checks (Vitest + Testing Library)
 npm run build      # type-check and production build into dist/
 ```
 
+## Look and layout
+
+A sidebar app shell (workflow steps and recent runs; a drawer on phones) built with Tailwind CSS v4
+and shadcn/ui components (`src/components/ui/`, Radix primitives), lucide icons and the Fira Sans /
+Fira Code fonts. The design tokens (colours, cluster palette, radii) are CSS variables in
+`src/styles.css`; every text colour pair meets WCAG AA. Results open with a plain-language summary
+sentence, four headline numbers and tabs (Overview, QAOA, Circuit, Noise, Resources, Provenance).
+
+**Circuit tab.** The QAOA circuit the run simulated, drawn as the simulator executed it: H on every
+qubit, then per layer one IsingZZ(2γJᵢⱼ) per pair with Jᵢⱼ = (λ − wᵢⱼ)/2 and RX(2β) on every qubit,
+then measurement. With gate noise, each ZZ is drawn as CNOT · RZ · CNOT with every depolarizing
+channel where it acts; readout error is marked on the measurement. `src/state/circuit.ts` rebuilds
+it from the run's own record (`outputs.graph.weights`, `configuration.qaoa.penalty`, depth and the
+θ final sampling used), and refuses to draw (with the reason) if the record is incomplete or
+disagrees with its own resource counts.
+
+How it is checked: `scripts/check_circuits.py` (also run by `export_fixtures.py`) rebuilds every
+QAOA fixture run from the record alone, re-simulates it with the package's `QAOAObjective` and
+requires the expectation the record saved, then stores the operations PennyLane queued in
+`src/state/circuit_reference.json`. `circuit.test.ts` requires the browser's operation list to be
+identical (names, qubits, parameters to 12 decimals) for every run: ideal, gate, readout and
+gate + readout, at 8 and 12 qubits.
+
+**Settings page.** Kept in this browser only (`localStorage`), never sent to the server:
+- Display: theme (system, light, dark), decimals for scores and angles (2–4), reduced motion.
+- Run defaults: scaling, PCA components, K-Means starts and seed, QAOA depth, penalty, seed, shots,
+  optimizer, budget and starting angle. A new experiment form starts from them; presets still set
+  their own subset, seed and methods. Stored values are checked on load, and anything invalid falls
+  back to the built-in default.
+
 ## What it shows
 
 | Screen | Content and states |
 |---|---|
 | ① Dataset | Prepared WDBC with its real validation (rows, IDs, missing-value policy, checksum, reference column marked evaluation-only); a demo dataset that fails validation (row and column of the problem); CSV upload shown disabled as *planned* |
 | ② Features | 30 features grouped mean / SE / worst, select all / clear, the diagnosis never offered; scaling and classical PCA; quantum PCA disabled as *demonstration only* |
-| ③ Experiment | Presets, subset size and seed, methods, metrics, advanced graph / K-Means / QAOA settings; limits checked before sending (QAOA ≤ 20 samples, one qubit each); the Run button names how many runs it creates and cannot submit twice |
+| ③ Experiment | Presets, subset size and seed, methods, metrics, advanced graph / K-Means / QAOA settings; limits checked before sending (QAOA ≤ 20 samples, one qubit each); QAOA conditions (ideal, gate noise, readout noise, both: #49), each one paired run at the same frozen angles and seed, with a button that copies the angles of the latest optimized ideal QAOA run; noise needs frozen angles and ≤ 8 samples; the Run button names how many runs it creates and cannot submit twice |
 | ④ Runs | The submitted comparison polled through queued → running (with stage) → completed, invalid or failed, stopping when all finish or the view is left; saved runs including failed and invalid ones |
-| Results | Run ID, status and validity reason, execution label (ideal simulation vs classical, hardware: no), cluster sizes, Silhouette and ARI or their unavailability reasons, each method's own cost marked not comparable, QAOA details (selected cost vs sampled mean cost, most frequent string, valid shots, policy), the labelled display projection with an optional reference overlay and a table view, resources with unknown counters, timing, provenance, configuration, exports; a side-by-side comparison that never averages runs |
+| Results | Summary sentence, run ID, status and validity reason, execution label (ideal simulation vs classical, hardware: no), cluster sizes, Silhouette and ARI or their unavailability reasons, each method's own cost marked not comparable, QAOA details (selected cost vs sampled mean cost, most frequent string, valid shots, policy), the labelled display projection with an optional reference overlay and a table view, resources with unknown counters, timing, provenance, configuration, exports; a side-by-side comparison that never averages runs. Noisy runs add the noise model (gate rates, per-wire readout errors and their source), the frozen angles and their source run, and the exact expected cost under that noise; a noise comparison shows each condition's shift from ideal at the same angles |
 
 ## Fixtures
 
@@ -39,7 +69,7 @@ repository root (needs the project environment and the downloaded dataset):
 | File | Content |
 |---|---|
 | `exports.json` | The runner's saved `record.csv`, `summary.csv` and `input_features.csv` per run, paths removed; loaded only when a download is clicked |
-| `runs.json` | Run envelopes: K-Means, spectral and QAOA on WDBC subsets with seeds 0 and 7 from `configs/end_to_end_comparison.json` (12 samples), plus one failed and one completed-but-invalid record from the synthetic fixture runner. Absolute server paths are removed, as the contract requires. Loaded lazily, as a separate chunk. |
+| `runs.json` | Run envelopes: K-Means, spectral and QAOA on WDBC subsets with seeds 0 and 7 from `configs/end_to_end_comparison.json` (12 samples), the noise study from `configs/noise_experiments.json` (8 samples, seed 4801: one optimized ideal QAOA run, then its angles frozen under ideal, gate, readout and gate + readout noise), plus one failed and one completed-but-invalid record from the synthetic fixture runner. Absolute server paths are removed, as the contract requires. Loaded lazily, as a separate chunk. |
 | `dataset_validation.json` | The real WDBC checks, and the real loader error on a copy with one value removed |
 | `capabilities.json`, `datasets.json`, `comparisons.json`, `run_summaries.json` | Contract responses built from the same data (`run_summaries.json` is `summary_rows` output, method included) |
 
@@ -50,7 +80,11 @@ projection.
 Fixture behaviour, stated in the UI:
 
 - A submission replays the saved comparison for subset seed 7 if you choose seed 7, otherwise
-  seed 0, for the methods you selected. Each results page shows the settings the record was
+  seed 0, for the methods you selected. A frozen-angle or noisy QAOA request replays the noise
+  study, each entry matched to the saved run with the same noise models.
+- A request the saved examples cannot answer (for example noise in the "One" data set, or K-Means
+  together with frozen-angle QAOA, whose saved study is a different subset) is refused with
+  `422 no_fixture_example` naming the entries. It is never replayed as an empty or partial comparison. Each results page shows the settings the record was
   really produced with.
 - Each status poll moves a replayed run one step: queued, then running at its last recorded
   stage, then its saved outcome.

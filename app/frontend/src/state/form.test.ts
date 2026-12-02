@@ -1,7 +1,7 @@
 import capabilitiesJson from "../fixtures/capabilities.json";
 import validationJson from "../fixtures/dataset_validation.json";
 import type { Capabilities, DatasetValidation } from "../api/types";
-import { REFERENCE_COLUMN, applyPreset, defaultForm, serializeForm, validateForm } from "./form";
+import { REFERENCE_COLUMN, applyPreset, defaultForm, runCount, serializeForm, validateForm } from "./form";
 
 const capabilities = capabilitiesJson as Capabilities;
 const features = (validationJson as Record<string, DatasetValidation>).wdbc.features.map((f) => f.name);
@@ -37,6 +37,7 @@ describe("serializeForm", () => {
       method: "qaoa",
       graph: { kind: "full_rbf", sigma: "median_pairwise_distance" },
       config: { p: 2, penalty: 1, optimization_shots: 100, final_shots: 1024, seed: 1234 },
+      noise: null,
       optimizer: { method: "cobyla" },
       budget: { max_objective_evaluations: 50, max_shots: 5000 },
       initial_parameters: [0.2, 0.2, 0.2, 0.2],
@@ -102,5 +103,31 @@ describe("review fixes", () => {
     };
     expect(applyPreset(valid, "small_qaoa", planned).methods).toEqual({ kmeans: true, spectral: true, qaoa: false });
     expect(applyPreset(valid, "small_qaoa", capabilities).methods.qaoa).toBe(true);
+  });
+});
+
+describe("noise conditions (#49)", () => {
+  const small = { ...applyPreset(defaultForm(features), "small_qaoa"), nSamples: 8 };
+  const noisy = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: true, gate: true, readout: true, gate_and_readout: false } } };
+
+  it("needs frozen angles for noise and says why", () => {
+    expect(validateForm(noisy, features, capabilities).qaoaAngles).toMatch(/frozen angles/);
+    const frozen = { ...noisy, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42] } };
+    expect(validateForm(frozen, features, capabilities)).toEqual({});
+    const wrongLength = { ...frozen, qaoa: { ...frozen.qaoa, p: 2 } };
+    expect(validateForm(wrongLength, features, capabilities).qaoaFrozen).toMatch(/Enter 4 frozen angles/);
+  });
+
+  it("limits noise runs to 8 samples", () => {
+    const frozen = { ...noisy, nSamples: 12, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42] } };
+    expect(validateForm(frozen, features, capabilities).nSamples).toMatch(/at most 8 samples/);
+  });
+
+  it("serializes one QAOA entry per condition, paired at the same angles", () => {
+    const frozen = { ...noisy, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42], sourceRunId: "run-abc" } };
+    const qaoa = serializeForm(frozen, features).methods.filter((m) => m.method === "qaoa");
+    expect(qaoa.map((m) => m.noise)).toEqual([null, { gate: true, readout: false }, { gate: false, readout: true }]);
+    expect(qaoa.every((m) => JSON.stringify(m.parameters) === "[0.31,0.42]" && m.parameter_source_run_id === "run-abc" && !m.optimizer)).toBe(true);
+    expect(runCount(frozen)).toBe(2 + 3);
   });
 });
