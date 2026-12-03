@@ -31,12 +31,24 @@ def _projection(scores: dict, sample_ids: tuple[str, ...]) -> FeatureData:
 
 
 def _sign_check(projection: FeatureData, config: GraphConfig) -> dict:
-    flipped = FeatureData(projection.sample_ids, projection.feature_names, -projection.X)
-    distance_error = np.abs(pairwise_squared_distances(projection.X) - pairwise_squared_distances(flipped.X)).max()
+    return _geometry_check(projection, -projection.X, config, SIGN_TOLERANCE)
+
+
+def _geometry_check(projection: FeatureData, transformed: np.ndarray, config: GraphConfig, tolerance: float) -> dict:
+    rotated = FeatureData(projection.sample_ids, projection.feature_names, transformed)
+    distance_error = np.abs(pairwise_squared_distances(projection.X) - pairwise_squared_distances(rotated.X)).max()
     weight_error = np.abs(build_similarity_graph(projection, config).weights
-                          - build_similarity_graph(flipped, config).weights).max()
+                          - build_similarity_graph(rotated, config).weights).max()
     return {"distance_sq_max_abs": float(distance_error), "graph_weight_max_abs": float(weight_error),
-            "tolerance": SIGN_TOLERANCE, "passed": bool(max(distance_error, weight_error) <= SIGN_TOLERANCE)}
+            "tolerance": tolerance, "passed": bool(max(distance_error, weight_error) <= tolerance)}
+
+
+def check_projection_rotation(projection: FeatureData, rotation: np.ndarray, config: GraphConfig) -> dict:
+    """Check the geometry that downstream solvers consume after a basis rotation."""
+    k = projection.X.shape[1]
+    if rotation.shape != (k, k) or not np.allclose(rotation.T @ rotation, np.eye(k), rtol=0, atol=1e-12):
+        raise ValueError("the basis change must be orthonormal and match the retained dimension")
+    return _geometry_check(projection, projection.X @ rotation, config, 1e-10)
 
 
 def _outcome(record: dict | None) -> str:
@@ -47,8 +59,8 @@ def _outcome(record: dict | None) -> str:
     return "valid" if record["outputs"]["partition"]["valid"] else "invalid"
 
 
-def _pair(method: str, classical: dict, quantum: dict | None, attempt: dict) -> dict:
-    left = classical["outputs"]
+def _pair(method: str, classical: dict | None, quantum: dict | None, attempt: dict, *, classical_reason=None) -> dict:
+    left = {} if classical is None else classical["outputs"]
     right = {} if quantum is None else quantum["outputs"]
     statuses = (_outcome(classical), _outcome(quantum))
     paired_valid = statuses == ("valid", "valid")
@@ -63,26 +75,41 @@ def _pair(method: str, classical: dict, quantum: dict | None, attempt: dict) -> 
         differences = weights[np.triu_indices(weights.shape[0], 1)]
         graph_mae, graph_max = float(differences.mean()), float(differences.max())
 
-    def metric(record: dict | None, name: str) -> dict:
-        return {"value": None, "reason": attempt["reason"]} if record is None else record["metrics"][name]
+    def metric(record: dict | None, name: str, reason: str | None) -> dict:
+        return {"value": None, "reason": reason} if record is None else record["metrics"][name]
 
     row = {
         "method": method, "quantum_seed": attempt["quantum_seed"],
         "quantum_pca_id": attempt["representation_id"], "quantum_pca_status": attempt["status"],
         "quantum_pca_reason": attempt["reason"],
-        "classical_run_id": classical["run_id"], "quantum_run_id": None if quantum is None else quantum["run_id"],
+        "classical_run_id": None if classical is None else classical["run_id"],
+        "quantum_run_id": None if quantum is None else quantum["run_id"],
         "classical_outcome": statuses[0], "quantum_outcome": statuses[1],
         "graph_weight_mae": graph_mae, "graph_weight_max_abs": graph_max,
         "partition_ari": agreement, "same_partition": None if agreement is None else agreement == 1.0,
     }
     for name in ("silhouette", "ari"):
-        first, second = metric(classical, name), metric(quantum, name)
+        first, second = metric(classical, name, classical_reason), metric(quantum, name, attempt["reason"])
         row[f"classical_{name}"], row[f"quantum_{name}"] = first["value"], second["value"]
         row[f"classical_{name}_reason"], row[f"quantum_{name}_reason"] = first["reason"], second["reason"]
         row[f"{name}_delta"] = (
             second["value"] - first["value"] if first["value"] is not None and second["value"] is not None else None
         )
     return row
+
+
+def run_projection_clustering(projected: FeatureData, *, kmeans: KMeansConfig, qaoa: QAOAConfig,
+                              optimizer: OptimizerConfig, budget: OptimizationBudget, initial_parameters,
+                              graph_config: GraphConfig, options: dict, graph_setup_seconds: float = 0.) -> dict:
+    """Run the three established solvers on already-fitted coordinates without refitting."""
+    spectral = SpectralConfig(n_clusters=kmeans.n_clusters, kmeans=kmeans)
+    graph_options = {**options, "shared_setup_seconds": options.get("shared_setup_seconds", 0.) + graph_setup_seconds}
+    return {
+        "kmeans": run_kmeans_experiment(projected, config=kmeans, **options),
+        "spectral": run_spectral_experiment(projected, config=spectral, graph_config=graph_config, **graph_options),
+        "qaoa": run_qaoa_experiment(projected, config=qaoa, graph_config=graph_config, optimizer=optimizer, budget=budget,
+                                   initial_parameters=initial_parameters, **graph_options),
+    }
 
 
 def run_pca_clustering(
@@ -98,7 +125,6 @@ def run_pca_clustering(
     if len(set(seeds)) != len(seeds):
         raise ValueError("quantum PCA measurement seeds must be unique per case")
     kmeans = KMeansConfig(**protocol["kmeans"])
-    spectral = SpectralConfig(n_clusters=kmeans.n_clusters, kmeans=kmeans)
     qaoa_settings = protocol["qaoa"]
     qaoa = QAOAConfig(**qaoa_settings["circuit"])
     optimizer = OptimizerConfig(**qaoa_settings["optimizer"])
@@ -125,13 +151,9 @@ def run_pca_clustering(
             "bandwidth_policy": protocol["graph"]["sigma_policy"],
         }
         options = dict(**common, representation_metadata=metadata, shared_setup_seconds=attempt["preprocessing_seconds"])
-        graph_options = {**options, "shared_setup_seconds": attempt["preprocessing_seconds"] + bandwidth_seconds}
-        runs = {
-            "kmeans": run_kmeans_experiment(projected, config=kmeans, **options),
-            "spectral": run_spectral_experiment(projected, config=spectral, graph_config=graph, **graph_options),
-            "qaoa": run_qaoa_experiment(projected, config=qaoa, graph_config=graph, optimizer=optimizer, budget=budget,
-                                       initial_parameters=qaoa_settings["initial_parameters"], **graph_options),
-        }
+        runs = run_projection_clustering(projected, kmeans=kmeans, qaoa=qaoa, optimizer=optimizer, budget=budget,
+                                         initial_parameters=qaoa_settings["initial_parameters"], graph_config=graph,
+                                         options=options, graph_setup_seconds=bandwidth_seconds)
         attempt["downstream_run_ids"] = {method: record["run_id"] for method, record in runs.items()}
         attempt["sign_check"] = _sign_check(projected, graph)
         return runs
