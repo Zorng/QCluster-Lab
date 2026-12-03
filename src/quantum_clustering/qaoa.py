@@ -46,7 +46,7 @@ from .interfaces import (
     ObjectiveEvaluation, ObjectiveFailure, ObjectiveSpec, OptimizationBudget, ResourceUsage, RunRecord, SolverResult,
     WeightedGraph, _json_copy, validate_representation,
 )
-from .noise import GATE_NOISE_BASIS, GateNoise, QAOANoise
+from .noise import GATE_NOISE_BASIS, ZNE_SCALES, GateNoise, QAOANoise, queue_executed_gate
 from .objective import (
     EXACT_MAX_VERTICES, TIE_TOLERANCE, IsingHamiltonian, is_valid_partition, objective_configuration,
     original_cost, to_ising,
@@ -145,28 +145,25 @@ class QAOACircuit:
             raise ValueError(f"theta must be a finite vector of length {2 * self.p}")
         return self.parameter_map @ theta
 
-    def apply(self, gate_angles: Sequence[float], gate_noise: GateNoise | None = None) -> None:
-        """Queue the circuit's operations (inside a PennyLane QNode or tape)."""
+    def apply(self, gate_angles: Sequence[float], gate_noise: GateNoise | None = None, *,
+              fold_scale: int | None = None) -> None:
+        """Queue operations. An explicit fold scale selects the decomposed basis."""
+        if fold_scale is not None and (type(fold_scale) is not int or fold_scale not in ZNE_SCALES):
+            raise ValueError(f"fold_scale must be one of {ZNE_SCALES}")
+        scale = 1 if fold_scale is None else fold_scale
+        decompose = gate_noise is not None or fold_scale is not None
         for wire in range(self.n):
-            qml.Hadamard(wires=wire)
-            if gate_noise is not None:
-                gate_noise.apply((wire,))
+            queue_executed_gate(qml.Hadamard, (wire,), scale=scale, noise=gate_noise)
         for kind, wires, angle in zip(self.gate_types, self.gate_wires, gate_angles):
-            if kind == "RZZ" and gate_noise is not None:
-                # default.mixed decomposes IsingZZ. Attach noise to each primitive.
-                qml.CNOT(wires=wires)
-                gate_noise.apply(wires)
-                qml.RZ(angle, wires=wires[1])
-                gate_noise.apply((wires[1],))
-                qml.CNOT(wires=wires)
+            if kind == "RZZ" and decompose:
+                queue_executed_gate(qml.CNOT, wires, scale=scale, noise=gate_noise)
+                queue_executed_gate(qml.RZ, (wires[1],), angle=angle, scale=scale, noise=gate_noise)
+                queue_executed_gate(qml.CNOT, wires, scale=scale, noise=gate_noise)
             elif kind == "RZZ":
                 qml.IsingZZ(angle, wires=list(wires))
-            elif kind == "RZ":
-                qml.RZ(angle, wires=wires[0])
             else:
-                qml.RX(angle, wires=wires[0])
-            if gate_noise is not None:
-                gate_noise.apply(wires)
+                gate = qml.RZ if kind == "RZ" else qml.RX
+                queue_executed_gate(gate, wires, angle=angle, scale=scale, noise=gate_noise)
 
     def resources(self) -> dict[str, Any]:
         """Logical (uncompiled) counts. Compiled depth and gate counts are backend-specific."""
