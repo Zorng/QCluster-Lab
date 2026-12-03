@@ -1,0 +1,9 @@
+{
+  "data_path": "data/raw/wdbc.data",
+  "scaling": "zscore",
+  "components": [2, 4],
+  "phase_bits": 12,
+  "discovery_shots": 1048576,
+  "tomography_shots_per_basis": 8192,
+  "seeds": [7, 42, 101]
+}

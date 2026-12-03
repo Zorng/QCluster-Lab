@@ -208,3 +208,5 @@ over this package: runs go through `run_kmeans_experiment`, `run_spectral_experi
 Install the `api` extra and start it with
 `.venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000`;
 test it with `.venv/bin/python -m unittest discover -s app/backend/tests`.
+
+The full-feature PCA representation study is described in [docs/full_feature_quantum_pca.md](docs/full_feature_quantum_pca.md) and run by `notebooks/20_full_feature_pca_comparison.ipynb`. Its two- and four-dimensional measured subspaces are compared against classical PCA on the same scaled 30 features; the earlier two-feature validation remains separate.
