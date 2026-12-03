@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 
 MAX_GATE_NOISE_QUBITS = 8
 GATE_NOISE_BASIS = ("Hadamard", "RZ", "RX", "CNOT")
+ZNE_SCALES = (1, 3, 5)
 
 
 def _probability(value: float, name: str) -> float:
@@ -40,6 +41,21 @@ class GateNoise:
         if probability:
             for wire in wires:
                 qml.DepolarizingChannel(probability, wires=wire)
+
+
+def queue_executed_gate(gate, wires: Sequence[int], *, angle: float | None = None,
+                        scale: int = 1, noise: GateNoise | None = None) -> None:
+    """Queue G(G†G)^k for one gate in the executed basis, with noise after each copy.
+
+    Hadamard and CNOT are self-inverse. RX and RZ invert by changing the angle sign.
+    """
+    for occurrence in range(scale):
+        if angle is None:
+            gate(wires=wires)
+        else:
+            gate(-angle if occurrence % 2 else angle, wires=wires)
+        if noise is not None:
+            noise.apply(wires)
 
 
 @dataclass(frozen=True)
