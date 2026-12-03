@@ -41,6 +41,13 @@ Run the offline tests and open the notebook using the project environment:
 # Then open notebooks/02_preprocessing.ipynb and notebooks/03_classical_pca.ipynb.
 ```
 
+On Windows (PowerShell or cmd):
+
+```powershell
+.venv\Scripts\python -m unittest discover -s tests -v
+.venv\Scripts\jupyter lab notebooks/01_data_preparation.ipynb
+```
+
 After the download, the notebooks read the local file and can run offline. Notebook 01 includes an optional active-kernel installation cell; leave it disabled for offline reruns. The notebooks use pandas for label-free exploratory summaries; notebook 02 compares scaling statistics, and notebook 03 shows classical PCA and an unreduced baseline. The data guide records source attribution, the expected checksum, schema, scaling policies, and the proposed label-free handoff. The preprocessing notebook exports its fitted settings and scaled coordinates to the ignored results directory. Dataset files under `data/raw/` and `data/private/` are ignored. Add only intentional small fixtures with documented provenance.
 
 ## Contributing
@@ -207,4 +214,5 @@ over this package: runs go through `run_kmeans_experiment`, `run_spectral_experi
 `run_qaoa_experiment` (ideal or noisy), and completed runs are returned as unchanged v1 records.
 Install the `api` extra and start it with
 `.venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000`;
-test it with `.venv/bin/python -m unittest discover -s app/backend/tests`.
+test it with `.venv/bin/python -m unittest discover -s app/backend/tests`
+(on Windows: `.venv\Scripts\python -m unittest discover -s app/backend/tests`).
