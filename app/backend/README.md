@@ -5,7 +5,8 @@ The HTTP API from [Issue #39](https://github.com/Zorng/QCluster-Lab/issues/39), 
 over the `quantum_clustering` package: every run goes through the existing
 `run_kmeans_experiment`, `run_spectral_experiment` or `run_qaoa_experiment`, and a completed run is
 returned as the unchanged v1 run record. The API reimplements no algorithm, metric or record format.
-Connecting the React interface to it is Issue #26.
+The React interface uses it in live mode (Issue #26): run this server, then `npm run dev:live` in
+`app/frontend/` (see its README).
 
 ## Run it
 

@@ -6,8 +6,9 @@ interface and a FastAPI backend, and where the boundary between them sits.
 
 **Status: agreed by the #24 owner on 2026-12-02; the open decisions below are still open.**
 The fixture-mode interface in `app/frontend/` (#25) implements these shapes against saved
-records. The FastAPI backend in `app/backend/` (#39) implements them live; #26 connects the
-interface to it. Both build their responses with `app/backend/qcluster_api/contract.py`.
+records. The FastAPI backend in `app/backend/` (#39) implements them live, and the interface's
+live mode (#26, `npm run dev:live`) calls it through `src/api/httpClient.ts`. Fixture and live
+responses are built with the same `app/backend/qcluster_api/contract.py`.
 
 The contract reuses what the pipeline already produces:
 

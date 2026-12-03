@@ -108,6 +108,8 @@ export interface RunStatus {
   submitted_at: string | null;
   started_at: string | null;
   finished_at: string | null;
+  /** Live API only: set when a job ended before the package wrote a record (then GET /runs/{id} is 404). */
+  error?: string | null;
 }
 
 export interface Comparison {

@@ -238,7 +238,9 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
             <span className="md:hidden">QCluster Lab · </span><span className="font-medium text-foreground">{TITLES[step]}</span>
           </h1>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            {api.mode === "fixture" && <Badge variant="outline" className="hidden border-highlight/40 bg-accent text-accent-foreground sm:inline-flex">Fixture mode</Badge>}
+            {api.mode === "fixture"
+              ? <Badge variant="outline" className="hidden border-highlight/40 bg-accent text-accent-foreground sm:inline-flex">Fixture mode</Badge>
+              : <Badge variant="outline" className="hidden border-success/40 bg-success/10 text-success sm:inline-flex">Live API</Badge>}
             {capabilities?.execution.hardware === false && <Badge variant="secondary">Simulation only</Badge>}
           </div>
         </header>

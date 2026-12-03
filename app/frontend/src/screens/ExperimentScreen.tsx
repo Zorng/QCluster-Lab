@@ -130,7 +130,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
       </Section>
 
       {form.methods.qaoa && (
-        <Section title="QAOA conditions" id="qaoa-title" description="Each selected condition is one run, paired at the same angles and seed.">
+        <Section title="QAOA conditions" id="qaoa-title" description="Each selected condition is one run with the same seed. With frozen angles they share the angles too, so only the noise differs; optimized runs train separately.">
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="sr-only">Noise conditions</legend>
             {NOISE_CONDITIONS.map((c) => {

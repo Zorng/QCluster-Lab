@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from qcluster_api import jobs  # noqa: E402
+from qcluster_api import contract, jobs  # noqa: E402
 from qcluster_api.app import Settings, create_app  # noqa: E402
 from qcluster_api.jobs import DatasetSource, JobStore  # noqa: E402
 from quantum_clustering.data import FEATURE_NAMES  # noqa: E402
@@ -197,6 +197,10 @@ class Runs(ApiTestCase):
                 self.assertEqual(exported.status_code, 200, name)
                 self.assertNotIn(str(self.results), exported.text, name)     # server paths never leave
                 self.assertIn(run_id, exported.headers["content-disposition"])
+                if name != "record.json":                                  # served unchanged, CRLF included
+                    with (self.results / run_id / name).open(encoding="utf-8", newline="") as source:
+                        on_disk = source.read()
+                    self.assertEqual(exported.text, contract.scrub_text(on_disk, str(self.results / run_id)))
         qaoa = self.client.get(f"/api/v1/runs/{submitted['runs'][2]['run_id']}").json()["record"]
         self.assertIsNotNone(qaoa["outputs"]["graph"]["weights"])                # the circuit view needs it
         self.assertEqual(self.client.get(f"/api/v1/runs/{submitted['runs'][2]['run_id']}/status").json()["noise"], "ideal")

@@ -344,18 +344,34 @@ const COMPARISON_ROWS: Row[] = [
 const exactOf = (run: RunEnvelope) => run.record.outputs.qaoa?.exact_probability_expectation?.value ?? null;
 
 /** Extra rows when the set is a paired noise study: each condition against the ideal run at the same angles. */
+/** The angles a QAOA run actually sampled with (frozen, or what its optimizer ended on). */
+const anglesOf = (run: RunEnvelope) => run.record.outputs.qaoa?.parameters
+  ?? (run.record.configuration.parameters?.mode === "fixed" ? run.record.configuration.parameters.fixed : null);
+const sameAngles = (a: RunEnvelope, b: RunEnvelope) => {
+  const [x, y] = [anglesOf(a), anglesOf(b)];
+  return !!x && !!y && x.length === y.length && x.every((v, i) => v === y[i]);
+};
+
+/** Paired: every QAOA run used frozen angles, and the same ones, so only the noise differs. */
+function isPaired(runs: RunEnvelope[]): boolean {
+  const qaoa = runs.filter((r) => r.method === "qaoa");
+  return qaoa.length > 1 && qaoa.every((r) => r.record.configuration.parameters?.mode === "fixed" && sameAngles(r, qaoa[0]));
+}
+
+/** Extra rows when QAOA runs differ in noise. A shift from ideal is shown only between runs at the same angles. */
 function noiseRows(runs: RunEnvelope[]): Row[] {
   const qaoa = runs.filter((r) => r.method === "qaoa");
   if (!qaoa.some((r) => noiseOf(r) !== "ideal")) return [];
-  const anglesKey = (r: RunEnvelope) => JSON.stringify(r.record.configuration.parameters?.fixed ?? null);
-  const idealAt = (run: RunEnvelope) => qaoa.find((r) => noiseOf(r) === "ideal" && anglesKey(r) === anglesKey(run));
+  const idealAt = (run: RunEnvelope) => qaoa.find((r) => noiseOf(r) === "ideal" && sameAngles(r, run));
   return [
     { label: "Angles", render: (run) => run.method !== "qaoa" ? "—" : run.record.configuration.parameters?.mode === "fixed" ? "frozen" : "optimized" },
     { label: "Exact expected cost (under its own noise)", render: (run) => <CounterValue value={exactOf(run)} emptyText="—" /> },
     { label: "Shift from ideal at the same angles", render: (run) => {
-      const ideal = run.method === "qaoa" ? idealAt(run) : undefined;
-      const [a, b] = [exactOf(run), ideal ? exactOf(ideal) : null];
-      if (a === null || b === null || ideal === run) return "—";
+      if (run.method !== "qaoa" || noiseOf(run) === "ideal") return "—";
+      const ideal = idealAt(run);
+      if (!ideal) return <span className="text-muted-foreground">not comparable: different angles</span>;
+      const [a, b] = [exactOf(run), exactOf(ideal)];
+      if (a === null || b === null) return "—";
       const d = a - b;
       return <span className="tabular">{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(3)}</span>;
     } },
@@ -365,12 +381,15 @@ function noiseRows(runs: RunEnvelope[]): Row[] {
 
 function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
   const extra = noiseRows(runs);
+  const paired = extra.length > 0 && isPaired(runs);
   const rows = [...COMPARISON_ROWS, ...extra];
   return (
     <Section title="Comparison" id="comparison-title"
-      description={extra.length
+      description={paired
         ? "Paired runs on the same subset, seed and frozen angles: only the noise differs. Never averaged or combined into one score."
-        : "One column per run on the same subset. Runs are never averaged or combined into one score."}>
+        : extra.length
+          ? "Runs on the same subset and seed, but each trained its own angles: differences mix the noise with what each optimizer found. Never averaged or combined into one score."
+          : "One column per run on the same subset. Runs are never averaged or combined into one score."}>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -402,8 +421,9 @@ function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: 
       </div>
       {extra.length > 0 && (
         <p className="mt-3 text-sm text-muted-foreground">
-          The expected cost is computed from each run's exact output distribution, so the shift is noise only, not
-          sampling error. The selected assignment can stay the same even when the expectation moves.
+          The expected cost is computed from each run's exact output distribution, so it has no sampling error.
+          {paired ? " At the same angles, the shift is the effect of noise alone." : " A shift from ideal is shown only between runs at the same angles."}
+          {" "}The selected assignment can stay the same even when the expectation moves.
         </p>
       )}
     </Section>

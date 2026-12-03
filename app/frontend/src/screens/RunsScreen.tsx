@@ -30,7 +30,9 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
   const [shown, setShown] = useState(PAGE);
   const [reload, setReload] = useState(0);
   const allFinished = statuses !== null && statuses.every((s) => FINISHED.has(s.state));
-  const comparable = (statuses ?? []).filter((s) => s.state !== "lost");   // a lost run has no record
+  // Lost runs, and runs that ended with an error before the package wrote a record, have nothing to open.
+  const hasRecord = (s: RunStatus) => s.state !== "lost" && !s.error;
+  const comparable = (statuses ?? []).filter(hasRecord);
 
   const poll = useCallback(async () => {
     if (!comparisonId) return true;
@@ -90,9 +92,11 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
                       </td>
                       <td data-label="Run" className={td}><code className="font-mono text-xs text-muted-foreground" title={s.run_id}>{shortId(s.run_id)}</code></td>
                       <td data-label="Status" className={td}><StatusBadge state={s.state} /></td>
-                      <td data-label="Stage" className={`${td} reason text-muted-foreground`}>{s.stage ? humanReason(s.stage) : "—"}</td>
+                      <td data-label="Stage" className={`${td} reason ${s.error ? "text-destructive" : "text-muted-foreground"}`}>
+                        {s.error ? <>No record saved: {s.error}</> : s.stage ? humanReason(s.stage) : "—"}
+                      </td>
                       <td className={`${td} text-right`}>
-                        <Button variant="outline" size="sm" className="press" disabled={!FINISHED.has(s.state) || s.state === "lost"} onClick={() => onOpen([s.run_id])}>
+                        <Button variant="outline" size="sm" className="press" disabled={!FINISHED.has(s.state) || !hasRecord(s)} onClick={() => onOpen([s.run_id])}>
                           View<span className="sr-only"> {METHOD_LABELS[s.method] ?? s.method}{s.noise ? ` ${NOISE_LABELS[s.noise]}` : ""} run</span>
                         </Button>
                       </td>
@@ -107,7 +111,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
               </div>
             )}
             {allFinished && comparable.length < statuses!.length && (
-              <p className={`${muted} mt-2`}>Lost runs have no saved record, so they are left out of the comparison.</p>
+              <p className={`${muted} mt-2`}>Lost runs, and runs that stopped before saving a record, are left out of the comparison.</p>
             )}
           </div>
         </Section>

@@ -122,6 +122,11 @@ describe("FixtureApiClient noise (#49)", () => {
   it("rejects noise with an optimizer or above the 8-sample limit", async () => {
     const withOptimizer = { ...base(), methods: [{ ...qaoaEntry({ gate: true, readout: false }), parameters: undefined, optimizer: { method: "cobyla" } }] };
     await expectApiError(api.submitRuns(withOptimizer, "n1"), 422, "noise_requires_frozen_angles");
+    // Readout noise may be optimized (#55), but fixture mode has no saved run trained under noise: it says so.
+    const readoutTrained = { ...base(), methods: [{ ...qaoaEntry({ gate: false, readout: true }), parameters: undefined,
+      optimizer: { method: "cobyla" }, budget: { max_objective_evaluations: 10, max_shots: 0 }, initial_parameters: [0.2, 0.2] }] };
+    const refused = await api.submitRuns(readoutTrained, "n1b").catch((e) => e);
+    expect(refused.body).toMatchObject({ code: "no_fixture_example", message: expect.stringMatching(/QAOA \(readout noise, optimized\)/) });
     const tooMany = { ...base(), subset: { n_samples: 12, seed: 0 }, methods: [qaoaEntry({ gate: true, readout: false })] };
     await expectApiError(api.submitRuns(tooMany, "n2"), 422, "limit_exceeded");
   });

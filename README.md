@@ -41,6 +41,13 @@ Run the offline tests and open the notebook using the project environment:
 # Then open notebooks/02_preprocessing.ipynb and notebooks/03_classical_pca.ipynb.
 ```
 
+On Windows (PowerShell or cmd):
+
+```powershell
+.venv\Scripts\python -m unittest discover -s tests -v
+.venv\Scripts\jupyter lab notebooks/01_data_preparation.ipynb
+```
+
 After the download, the notebooks read the local file and can run offline. Notebook 01 includes an optional active-kernel installation cell; leave it disabled for offline reruns. The notebooks use pandas for label-free exploratory summaries; notebook 02 compares scaling statistics, and notebook 03 shows classical PCA and an unreduced baseline. The data guide records source attribution, the expected checksum, schema, scaling policies, and the proposed label-free handoff. The preprocessing notebook exports its fitted settings and scaled coordinates to the ignored results directory. Dataset files under `data/raw/` and `data/private/` are ignored. Add only intentional small fixtures with documented provenance.
 
 ## Contributing
@@ -198,7 +205,8 @@ The React interface lives in [app/frontend](app/frontend/README.md). It follows 
 screens and API shapes of [docs/application_contract.md](docs/application_contract.md)
 and currently runs in **fixture mode**: requests are checked and serialized, then saved
 example records from the real pipeline are replayed; nothing is executed. Run it with
-`npm install && npm run dev` in `app/frontend/`. Connecting it to the backend below is Issue #26.
+`npm install && npm run dev` in `app/frontend/`. With the backend below running, `npm run dev:live`
+runs real experiments from the browser (Issue #26).
 
 ## Application backend (FastAPI)
 
@@ -207,6 +215,5 @@ over this package: runs go through `run_kmeans_experiment`, `run_spectral_experi
 `run_qaoa_experiment` (ideal or noisy), and completed runs are returned as unchanged v1 records.
 Install the `api` extra and start it with
 `.venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000`;
-test it with `.venv/bin/python -m unittest discover -s app/backend/tests`.
-
-The full-feature PCA representation study is described in [docs/full_feature_quantum_pca.md](docs/full_feature_quantum_pca.md) and run by `notebooks/20_full_feature_pca_comparison.ipynb`. Its two- and four-dimensional measured subspaces are compared against classical PCA on the same scaled 30 features; the earlier two-feature validation remains separate.
+test it with `.venv/bin/python -m unittest discover -s app/backend/tests`
+(on Windows: `.venv\Scripts\python -m unittest discover -s app/backend/tests`).
