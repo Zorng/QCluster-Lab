@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live": "vite --mode live",
     "build": "tsc --noEmit && vite build",
+    "build:live": "tsc --noEmit && vite build --mode live",
     "test": "vitest run",
+    "test:live": "vitest run src/live.test.tsx",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

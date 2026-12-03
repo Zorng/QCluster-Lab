@@ -49,7 +49,8 @@ def saved_exports(record: dict) -> dict:
     directory = record["outputs"]["artifacts"]["directory"]
     files = {}
     for name in ("record.csv", "summary.csv", "input_features.csv"):
-        text = (Path(directory) / name).read_text(encoding="utf-8")
+        with (Path(directory) / name).open(encoding="utf-8", newline="") as source:   # keep CRLF as written
+            text = source.read()
         files[name] = text.replace(json.dumps(directory)[1:-1], "").replace(directory, "")
     return files
 

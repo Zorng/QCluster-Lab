@@ -1,10 +1,14 @@
-# QCluster Lab frontend (fixture mode)
+# QCluster Lab frontend
 
 The React interface from [Issue #25](https://github.com/Zorng/QCluster-Lab/issues/25), built on
 the screens and API shapes in [docs/application_contract.md](../../docs/application_contract.md)
-(Issue #24). **It runs in fixture mode only:** a submission is checked and serialized exactly as
-it would be sent to the API, and then saved example records are replayed. **Nothing is executed.**
-Live FastAPI integration is Issue #26 (backend: Issue #39).
+(Issue #24). It runs in one of two clearly labelled modes:
+
+- **Fixture mode** (the default for `npm run dev`): a submission is checked and serialized exactly as
+  it would be sent to the API, then saved example records are replayed. **Nothing is executed.**
+- **Live mode** (Issue #26, `npm run dev:live`): the same screens talk to the FastAPI backend
+  ([app/backend](../backend/README.md), Issue #39), which runs the Python package and saves real
+  run records. A green "Live" banner and badge replace the fixture ones.
 
 ## Run it
 
@@ -15,6 +19,39 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # UI checks (Vitest + Testing Library)
 npm run build      # type-check and production build into dist/
+```
+
+### Live mode: frontend + backend
+
+Two terminals. Backend, from the repository root (needs the downloaded WDBC data, see
+[data/README.md](../../data/README.md)):
+
+```sh
+uv pip install --python .venv/bin/python -e ".[api]"
+.venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000
+```
+
+Frontend, from `app/frontend/`:
+
+```sh
+npm run dev:live   # http://localhost:5173, API calls go to /api and are proxied to :8000
+```
+
+The Vite dev server forwards `/api` to the backend, so the browser sees one origin (no CORS).
+Point it elsewhere with `QCLUSTER_API_PROXY=http://host:port npm run dev:live`. If the backend is
+not running, the screens say so and show the command above. `npm run build:live` builds the live
+app; serve it behind the same `/api` path, or set `VITE_API_BASE` to the API's full URL.
+
+### Acceptance check against a real backend (#26)
+
+`src/live.test.tsx` clicks through the UI (Small QAOA preset: K-Means, spectral, QAOA on 12 samples)
+against a running backend, then checks that run IDs, the submitted configuration, assignments,
+metrics, the displayed values and all four exports agree with the record files the backend saved.
+It is skipped unless both variables are set:
+
+```sh
+QCLUSTER_RESULTS_DIR=/tmp/qc-live .venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8765   # repo root
+QCLUSTER_API_URL=http://127.0.0.1:8765/api/v1 QCLUSTER_RESULTS_DIR=/tmp/qc-live npm run test:live                         # app/frontend
 ```
 
 ## Look and layout
@@ -108,7 +145,8 @@ dataset name. `src/breakUi.test.tsx` keeps these as regression tests.
 |---|---|
 | `src/api/types.ts` | Contract types and the `ApiClient` interface |
 | `src/api/fixtureClient.ts` | Fixture adapter: the contract's server-side checks (limits, reference column, unknown features, planned capabilities), idempotency keys, status steps, exports |
-| `src/api/index.ts` | The only place the client is chosen; #26 adds the live HTTP client here |
+| `src/api/index.ts` | The only place the client is chosen: fixture by default, live with `--mode live` |
+| `src/api/httpClient.ts` | Live adapter (#26): the same interface over `fetch`. Server errors become `ApiError` with the contract's code and field; an unreachable server is a plain error, so a retry reuses the same Idempotency-Key |
 | `src/state/form.ts` | Defaults, presets, validation and serialization to the `POST /runs` body |
 | `src/state/usePolling.ts` | Polling that stops when runs finish or the view unmounts |
 | `src/screens/`, `src/components/` | Screens and shared pieces (status in words, unavailable metrics with reasons) |

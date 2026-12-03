@@ -1,4 +1,5 @@
 import { FixtureApiClient, type Scenario } from "./fixtureClient";
+import { HttpApiClient } from "./httpClient";
 import type { ApiClient } from "./types";
 
 export const SCENARIOS: { id: Scenario; label: string }[] = [
@@ -16,7 +17,14 @@ export function scenarioFromUrl(): Scenario {
   return SCENARIOS.some((s) => s.id === value) ? (value as Scenario) : "demo";
 }
 
-/** The app's only API entry point. #26 adds the live HTTP client and selects it here. */
+/** Live when started with `--mode live` (npm run dev:live / build:live) or VITE_API_MODE=live. */
+export function apiMode(env: { MODE?: string; VITE_API_MODE?: string } = import.meta.env): "fixture" | "live" {
+  return env.VITE_API_MODE === "live" || env.MODE === "live" ? "live" : "fixture";
+}
+
+/** The app's only API entry point: the live HTTP client (#26) or the fixture replay (#25). */
 export function createApiClient(): ApiClient {
-  return new FixtureApiClient({ scenario: scenarioFromUrl() });
+  return apiMode() === "live"
+    ? new HttpApiClient(import.meta.env.VITE_API_BASE ?? "/api/v1")
+    : new FixtureApiClient({ scenario: scenarioFromUrl() });
 }

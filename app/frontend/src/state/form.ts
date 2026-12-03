@@ -224,8 +224,9 @@ export function validateForm(
     const conditions = selectedConditions(form);
     const noisy = conditions.filter((c) => c !== "ideal");
     if (conditions.length === 0) errors.qaoaConditions = "Select at least one QAOA condition.";
-    if (noisy.length && q.angles !== "frozen") {
-      errors.qaoaAngles = "Noise conditions run at frozen angles: choose “Frozen angles” (optimizing under noise is not supported).";
+    // Gate noise can only run at frozen angles; readout noise is also applied during training (#55).
+    if (noisy.some(usesGate) && q.angles !== "frozen") {
+      errors.qaoaAngles = "Gate noise runs at frozen angles: choose “Frozen angles”, or untick the gate-noise conditions to optimize under readout noise.";
     }
     if (q.angles === "frozen" && (q.frozenAngles.length !== 2 * q.p || !q.frozenAngles.every(Number.isFinite))) {
       errors.qaoaFrozen = `Enter ${2 * q.p} frozen angles (γ and β for each of the ${q.p} layer${q.p === 1 ? "" : "s"}).`;

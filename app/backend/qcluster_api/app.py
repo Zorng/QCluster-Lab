@@ -228,7 +228,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             path = results_dir / run_id / file
             if not path.is_file():
                 raise ApiError(404, "export_not_found", f"Run {run_id} has no {file}.")
-            text = path.read_text(encoding="utf-8")
+            # newline="" keeps the runner's CRLF line endings: the file is served unchanged.
+            with path.open(encoding="utf-8", newline="") as source:
+                text = source.read()
         text = contract.scrub_text(text, record["outputs"].get("artifacts", {}).get("directory"))
         return Response(text, media_type=MEDIA[file],
                         headers={"Content-Disposition": f'attachment; filename="{run_id}-{file}"'})
