@@ -29,7 +29,11 @@ Settings (environment variables, all optional):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `QCLUSTER_RESULTS_DIR` | `results/api` | Where run folders and the job table are written (git-ignored) |
+| `QCLUSTER_RESULTS_DIR` | `results/app_runs` | Temporary application storage: run folders, fits and the job table (git-ignored). `results/api` from earlier versions is left untouched |
+| `QCLUSTER_RETENTION_HOURS` | `168` | How long finished runs are kept without a browser receipt (#77) |
+| `QCLUSTER_CLEANUP` | off | Set `1` to delete received or expired submissions; off until the browser receipt flow is validated |
+| `QCLUSTER_CLEANUP_INTERVAL_SECONDS` | `300` | How often the cleanup pass runs |
+| `QCLUSTER_TOMBSTONE_DAYS` | `30` | How long removed submissions are explained (`410 results_removed`) |
 | `QCLUSTER_WDBC_PATH` | the path in `configs/end_to_end_comparison.json` | The prepared WDBC file |
 | `QCLUSTER_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Origins allowed to call the API (the Vite dev server) |
 | `QCLUSTER_PROJECT_ROOT` | the repository | Where `configs/` is read from |
@@ -59,7 +63,7 @@ A run can use the measured (quantum-assisted) PCA preset `wdbc_full_feature_v1`:
 fitted on **all** WDBC rows and 30 features (z-score, *k* = 2 or 4, the server's fixed budget from
 `configs/full_feature_pca.json`), then the selected subset is clustered. Request, limits, job stages
 and results are in the contract ("Quantum-assisted PCA runs"). The fit is made once per submission
-(`results/api/fits/<id>.json`, with its full measurement cost) and reused by that submission's runs;
+(`<results dir>/fits/<id>.json`, with its full measurement cost) and reused by that submission's runs;
 a failed reconstruction fails the runs with the reason, never falling back to classical PCA.
 
 Verification run (2026-12-04; Apple M2, macOS 26.6, Python 3.11.18, PennyLane 0.45.1, NumPy 2.4.6,

@@ -31,14 +31,14 @@ class ApiError(Exception):
     """An error in the contract's one shape: {"error": {code, message, field, limit, value}}."""
 
     def __init__(self, status: int, code: str, message: str, *, field: str | None = None,
-                 limit: Any = None, value: Any = None) -> None:
+                 limit: Any = None, value: Any = None, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
-        self.field, self.limit, self.value = field, limit, value
+        self.field, self.limit, self.value, self.details = field, limit, value, details
 
     def body(self) -> dict[str, Any]:
         error: dict[str, Any] = {"code": self.code, "message": self.message}
-        for key in ("field", "limit", "value"):
+        for key in ("field", "limit", "value", "details"):
             if getattr(self, key) is not None:
                 error[key] = getattr(self, key)
         return {"error": error}

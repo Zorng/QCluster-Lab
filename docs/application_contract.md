@@ -261,7 +261,7 @@ A request selects the bounded preset in `preprocessing`; everything else in the 
 The **fitting population** (all 569 rows, every feature) and the **clustered samples** (the
 label-free subset) are different and both recorded. One measured fit is made **per submission**
 and reused by its runs after checking the scaled input matches; it is saved as a fit record
-(`results/api/fits/<representation_id>.json`) that carries its full cost: discovery and tomography
+(`<results dir>/fits/<representation_id>.json`) that carries its full cost: discovery and tomography
 shots including rejected ones, settings, and fit time. Each run record names it in
 `configuration.representation.input_metadata` (`pca_source_id`, `fit_population`, `feature_order`,
 `fit_input_sha256`, `quantum_pca_seed`, `fit_cost_accounted_in`) and is charged nothing for PCA.
@@ -394,9 +394,13 @@ Response `202`:
   "runs": [
     {"method": "kmeans", "run_id": "run-28e47b2af8324291b324188319953bfd", "state": "queued"},
     {"method": "spectral", "run_id": "run-91bc…", "state": "queued"}
-  ]
+  ],
+  "job_token": "5c1e…(64 hex)"
 }
 ```
+
+`job_token` (#77) is the credential for this submission's result bundle and receipt; the client keeps
+it with its pending experiment (see *Result bundles, browser receipts and retention*).
 
 Errors use one shape:
 
@@ -530,6 +534,85 @@ includes `run_id`, `status`, `valid`, `reason`, `end_to_end_seconds`,
 `summary.csv`, `input_features.csv`. A run with no `record.json` is incomplete and its
 exports return `404 run_incomplete`. The runner writes the absolute result directory into
 both `record.json` and `record.csv`; the API removes it from both before serving them.
+
+## Result bundles, browser receipts and retention (#76, #77)
+
+The **browser owns experiment history** (#76). The server keeps a submission's outputs only in a
+temporary application area (`QCLUSTER_RESULTS_DIR`, default `results/app_runs/`) until the browser
+confirms it saved them, or until the retention period ends. Notebook studies, source datasets and
+earlier result folders (for example `results/api/`) are outside this scope and never cleaned up.
+
+### Ownership: the job token
+
+`POST /runs` answers with `job_token` (64 hex digits) beside `comparison_id` and `runs`. It is an
+HMAC of the comparison ID under a server secret (`<results dir>/_api/job_secret`, mode 0600), so
+nothing per job is stored, and a retried submission with the same `Idempotency-Key` receives the
+same token. Downloading the bundle and acknowledging receipt require the header
+`X-Job-Token: <job_token>`; a missing or wrong token is `403 job_token_invalid`. Knowing or
+guessing a run or comparison ID is not enough. Run and comparison status, run envelopes and exports
+stay readable as before.
+
+### `GET /comparisons/{comparison_id}/bundle`
+
+Available once every run is `completed`, `failed` or `lost` (otherwise `409
+comparison_not_finished`). The body is deterministic JSON (sorted keys, no whitespace, ASCII), so
+the same files always give the same bytes; the header `X-Bundle-SHA256` is the SHA-256 of the body.
+
+```json
+{
+  "kind": "qcluster_result_bundle", "bundle_version": 1, "api_version": "1",
+  "comparison_id": "cmp-…", "submitted_at": "2026-12-04T10:00:00Z", "finished_at": "2026-12-04T10:00:09Z",
+  "complete": true,
+  "runs": [{
+    "run_id": "run-…", "method": "kmeans", "noise": null, "optimizer": null, "representation": null,
+    "state": "completed", "error": null, "submitted_at": "…", "started_at": "…", "finished_at": "…",
+    "envelope": { "…": "exactly GET /runs/{run_id}" },
+    "exports": {"record.csv": "…", "summary.csv": "…", "input_features.csv": "…"}
+  }],
+  "fits": {"pca-…": { "…": "the full fit record, as representation_fit.json" }}
+}
+```
+
+A run that failed before writing a record, or was lost, has `envelope: null`, `exports: {}` and its
+`error`; `complete` is then `false`. Nothing is fabricated. `record.json` is the envelope's
+`record`; `representation_fit.json` is `fits[<pca_source_id>]`.
+
+### `POST /comparisons/{comparison_id}/receipt`
+
+Body `{"bundle_sha256": "<64 hex>"}`, header `X-Job-Token`. The server recomputes the digest of
+the bundle it holds; only a match is a receipt (`409 bundle_mismatch` otherwise, for example after
+an interrupted download). The answer is `{comparison_id, received_at, bundle_sha256, duplicate,
+cleanup: {enabled, eligible}}`. Repeating it is harmless (`duplicate: true`), also after cleanup.
+
+**The browser acknowledges only after its own storage transaction has committed** (#76): download
+as text → check the length and SHA-256 against `X-Bundle-SHA256` → parse and validate the schema
+→ write the bundle and the experiment in one IndexedDB transaction → wait for it to complete →
+`POST …/receipt`. A quota error, blocked storage or an interrupted download stops before the
+receipt, stays visible, and is retried from the start; nothing is confirmed early.
+
+### Retention and cleanup
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `QCLUSTER_RETENTION_HOURS` | `168` (7 days) | How long finished, failed or lost runs are kept when no receipt arrives, counted from the last run's end (for a lost run, from when the server noticed) |
+| `QCLUSTER_CLEANUP` | off | Deletion only happens when `1`/`true`/`on`. Off until the save-and-receipt flow is validated where the server runs |
+| `QCLUSTER_CLEANUP_INTERVAL_SECONDS` | `300` | How often the cleanup pass runs |
+| `QCLUSTER_TOMBSTONE_DAYS` | `30` | How long a removed submission is still explained, and its `Idempotency-Key` honoured |
+
+A submission becomes eligible when **every** run is terminal and either a receipt was confirmed or
+the retention period passed. Queued and running jobs are never removed. Cleanup deletes the run
+folders and any representation fit no kept submission still references, then keeps a tombstone
+`{reason: "received" | "expired", removed_at, received_at, bundle_sha256, run_ids}`. Until the
+tombstone expires, the comparison, its runs and their exports answer `410 results_removed`, with
+`error.details.reason`, instead of `404`; a submission retried with the same `Idempotency-Key`
+returns the same comparison rather than running again. Comparisons written before #77 carry no
+`managed` flag and are never removed.
+
+`GET /comparisons/{id}` adds `retention: {cleanup_enabled, retention_hours, received_at,
+expires_at}` for managed submissions, so a client can say when the server copy goes away.
+
+A server restart marks queued or running jobs `lost` (never `failed`): their computation was
+interrupted, no record exists, and their retention starts at the restart.
 
 ## Saved studies (#65)
 
