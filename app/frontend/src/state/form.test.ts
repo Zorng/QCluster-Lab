@@ -108,15 +108,15 @@ describe("review fixes", () => {
 
 describe("noise conditions (#49)", () => {
   const small = { ...applyPreset(defaultForm(features), "small_qaoa"), nSamples: 8 };
-  const noisy = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: true, gate: true, readout: true, gate_and_readout: false } } };
+  const noisy = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: false, gate: true, readout: false, gate_and_readout: false } } };
 
   it("needs frozen angles for noise and says why", () => {
     expect(validateForm(noisy, features, capabilities).qaoaAngles).toMatch(/Gate noise runs at frozen angles/);
     // Readout-only noise may be optimized (#55): readout is applied during training too.
-    const readoutOnly = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: true, gate: false, readout: true, gate_and_readout: false } } };
+    const readoutOnly = { ...small, qaoa: { ...small.qaoa, conditions: { ideal: false, gate: false, readout: true, gate_and_readout: false } } };
     expect(validateForm(readoutOnly, features, capabilities)).toEqual({});
     const entries = serializeForm(readoutOnly, features).methods.filter((m) => m.method === "qaoa");
-    expect(entries.map((m) => [m.noise, !!m.optimizer, m.parameters])).toEqual([[null, true, undefined], [{ gate: false, readout: true }, true, undefined]]);
+    expect(entries.map((m) => [m.noise, !!m.optimizer, m.parameters])).toEqual([[{ gate: false, readout: true }, true, undefined]]);
     const frozen = { ...noisy, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42] } };
     expect(validateForm(frozen, features, capabilities)).toEqual({});
     const wrongLength = { ...frozen, qaoa: { ...frozen.qaoa, p: 2 } };
@@ -127,17 +127,19 @@ describe("noise conditions (#49)", () => {
     const frozen = { ...noisy, nSamples: 12, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42] } };
     expect(validateForm(frozen, features, capabilities).nSamples)
       .toBe("Gate noise supports up to 8 samples (density-matrix simulation). You selected 12.");
-    const readoutOnly = { ...frozen, qaoa: { ...frozen.qaoa, conditions: { ideal: true, gate: false, readout: true, gate_and_readout: false } } };
+    const readoutOnly = { ...frozen, qaoa: { ...frozen.qaoa, conditions: { ideal: false, gate: false, readout: true, gate_and_readout: false } } };
     expect(validateForm(readoutOnly, features, capabilities).nSamples)
       .toBe("Readout noise supports up to 8 samples (one calibration row per qubit). You selected 12.");
   });
 
-  it("serializes one QAOA entry per condition, paired at the same angles", () => {
+  it("runs one chosen condition at the frozen angles, and refuses several", () => {
     const frozen = { ...noisy, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42], sourceRunId: "run-abc" } };
     const qaoa = serializeForm(frozen, features).methods.filter((m) => m.method === "qaoa");
-    expect(qaoa.map((m) => m.noise)).toEqual([null, { gate: true, readout: false }, { gate: false, readout: true }]);
+    expect(qaoa.map((m) => m.noise)).toEqual([{ gate: true, readout: false }]);
     expect(qaoa.every((m) => JSON.stringify(m.parameters) === "[0.31,0.42]" && m.parameter_source_run_id === "run-abc" && !m.optimizer)).toBe(true);
-    expect(runCount(frozen)).toBe(2 + 3);
+    expect(runCount(frozen)).toBe(2 + 1);
+    const several = { ...frozen, qaoa: { ...frozen.qaoa, conditions: { ideal: true, gate: true, readout: false, gate_and_readout: false } } };
+    expect(validateForm(several, features, capabilities).qaoaConditions).toBe("Choose one QAOA condition.");
   });
 });
 

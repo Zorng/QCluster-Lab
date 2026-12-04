@@ -154,15 +154,15 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
       </Section>
 
       {form.methods.qaoa && (
-        <Section title="QAOA conditions" id="qaoa-title" description="One run per condition, all with the same seed.">
+        <Section title="QAOA condition" id="qaoa-title" description="Choose one. To compare against noise-free results, use the ZNE tab of a finished run.">
           <fieldset className="grid gap-2 sm:grid-cols-2">
-            <legend className="sr-only">Noise conditions</legend>
+            <legend className="sr-only">Noise condition</legend>
             {NOISE_CONDITIONS.map((c) => {
               const supported = noiseSupported(capabilities, c);
               return (
                 <label key={c} className={checkRow}>
-                  <input type="checkbox" className="mt-1 size-4 accent-primary" checked={q.conditions[c]} disabled={!supported && !q.conditions[c]}
-                    onChange={(e) => setIn("qaoa", "conditions")({ ...q.conditions, [c]: e.target.checked })} />
+                  <input type="radio" name="qaoa-condition" className="mt-1 size-4 accent-primary" checked={q.conditions[c]} disabled={!supported && !q.conditions[c]}
+                    onChange={() => setIn("qaoa", "conditions")({ ideal: false, gate: false, readout: false, gate_and_readout: false, [c]: true })} />
                   <span className="text-sm"><span className="block font-medium">{NOISE_LABELS[c]}</span>
                     <span className="text-muted-foreground">{supported ? NOISE_HELP[c] : "not available on this server"}</span></span>
                 </label>

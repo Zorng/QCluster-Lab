@@ -151,8 +151,26 @@
   {
    "area": "execution",
    "id": "zne",
-   "status": "study_only",
-   "reason": "Frozen-parameter zero-noise extrapolation is a saved notebook study (Notebook 21). View it under Saved studies; the API does not run ZNE."
+   "status": "supported",
+   "reason": "Frozen-parameter ZNE of a completed QAOA run's expected cost (gate noise only; scales 1, 3, 5; linear extrapolation). A diagnostic, not a new clustering.",
+   "limits": {
+    "n_samples": {
+     "min": 2,
+     "max": 8
+    },
+    "max_gates_per_circuit": 600,
+    "repeats": {
+     "min": 1,
+     "max": 30,
+     "default": 30
+    },
+    "total_shots_per_repeat": 3072,
+    "scales": [
+     1,
+     3,
+     5
+    ]
+   }
   },
   {
    "area": "execution",

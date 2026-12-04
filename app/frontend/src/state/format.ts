@@ -2,7 +2,7 @@
 import { ApiError } from "../api/types";
 
 export const METHOD_LABELS: Record<string, string> = {
-  kmeans: "K-Means", spectral: "Spectral", qaoa: "QAOA", fixture: "Fixture runner",
+  kmeans: "K-Means", spectral: "Spectral", qaoa: "QAOA", zne_diagnostic: "ZNE diagnostic", fixture: "Fixture runner",
 };
 
 export function formatNumber(value: number | null | undefined, digits = 3): string {

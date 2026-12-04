@@ -27,6 +27,7 @@ import {
   type StudyKindEntry,
   type SubmitResponse,
   BUNDLE_EXPORTS, type BundleRun, type DownloadedBundle, type Receipt, type ResultBundle,
+  type BundleDiagnostic, type Diagnostic, type ZneRecord, type ZneRequest,
 } from "./types";
 import { sha256Hex } from "../storage/digest";
 
@@ -57,6 +58,13 @@ function loadPcaComparisonRuns() {
   pcaComparisonCache ??= import("../fixtures/pca_comparison_runs.json").then((m) => m.default as unknown as QuantumPcaFixtures);
   return pcaComparisonCache;
 }
+/** Real #83 diagnostics computed by the live API from the fixture QAOA runs (scripts/export_zne_fixtures.py). */
+let zneCache: Promise<Record<string, ZneRecord>> | null = null;
+function loadZne() {
+  zneCache ??= import("../fixtures/zne_diagnostics.json").then((m) => (m.default as unknown as { by_source: Record<string, ZneRecord> }).by_source);
+  return zneCache;
+}
+const isDiagnostic = (id: string) => id.startsWith("zne-");
 /** Every saved fit record, by representation ID (representation_fit.json). */
 async function loadFits(): Promise<Record<string, unknown>> {
   const [quantum, paired] = await Promise.all([loadQuantumPcaRuns(), loadPcaComparisonRuns()]);
@@ -264,6 +272,60 @@ export class FixtureApiClient implements ApiClient {
     return { ...response, job_token: this.tokens.get(response.comparison_id) };
   }
 
+  /** #83: replay the saved real diagnostic of a fixture QAOA run; anything else is refused with its reason. */
+  async submitZne(request: ZneRequest, idempotencyKey: string): Promise<SubmitResponse> {
+    if (!idempotencyKey) this.fail(422, "idempotency_key_required", "Idempotency-Key is required.", { field: "Idempotency-Key" });
+    const body = `zne:${JSON.stringify(request)}`;
+    const previous = this.idempotency.get(idempotencyKey);
+    if (previous) {
+      if (previous.body !== body) this.fail(409, "idempotency_conflict", "This key was already used with a different request.");
+      return this.respond({ ...previous.response, job_token: this.tokens.get(previous.response.comparison_id) });
+    }
+    const repeats = request.repeats ?? 30;
+    if (!Number.isInteger(repeats) || repeats < 1 || repeats > 30) this.fail(422, "invalid_field", "repeats must be from 1 to 30", { field: "repeats" });
+    const source = (await this.data()).runs.get(request.source_run_id);
+    if (!source) this.fail(404, "run_not_found", `No saved run ${request.source_run_id}.`, { field: "source_run_id" });
+    if (source.method !== "qaoa") this.fail(422, "source_not_qaoa", "ZNE needs a QAOA run; this run used another method", { field: "source_run_id" });
+    if (source.record.status !== "completed") this.fail(422, "source_not_completed", `the source run is ${source.record.status}, not completed`, { field: "source_run_id" });
+    if (source.record.sample_ids.length > 8) {
+      this.fail(422, "too_many_qubits", `the run has ${source.record.sample_ids.length} samples (qubits); the density-matrix simulator supports at most 8`, { field: "source_run_id" });
+    }
+    const saved = (await loadZne())[request.source_run_id];
+    if (!saved || repeats !== 30) {
+      this.fail(422, "no_fixture_example", "Fixture mode has no saved ZNE diagnostic for this run with these settings (30 repeats). The live API would run it.", { field: "source_run_id" });
+    }
+    const comparisonId = `cmp-fixture-${++this.counter}`;
+    const id = saved.diagnostic_id;
+    this.comparisons.set(comparisonId, { runIds: [id], submittedAt: new Date().toISOString(), steps: new Map([[id, 0]]) });
+    this.latestComparison.set(id, comparisonId);
+    this.tokens.set(comparisonId, `fixture-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2)}`);
+    const response: SubmitResponse = { comparison_id: comparisonId, runs: [{ method: "zne_diagnostic", run_id: id, state: "queued" }],
+                                       diagnostic_id: id, source_run_id: request.source_run_id };
+    this.idempotency.set(idempotencyKey, { body, response });
+    return this.respond({ ...response, job_token: this.tokens.get(comparisonId) });
+  }
+
+  async getDiagnostic(diagnosticId: string): Promise<Diagnostic> {
+    const status = await this.diagnosticStatus(diagnosticId, null);
+    return this.respond(status);
+  }
+
+  private async diagnosticStatus(id: string, comparisonId: string | null): Promise<Diagnostic> {
+    const record = Object.values(await loadZne()).find((r) => r.diagnostic_id === id);
+    if (!record) this.fail(404, "diagnostic_not_found", `No diagnostic ${id}.`);
+    const cid = comparisonId ?? this.latestComparison.get(id) ?? null;
+    const entry = cid ? this.comparisons.get(cid) : undefined;
+    const step = entry?.steps.get(id) ?? 2;
+    if (entry && step < 2) entry.steps.set(id, step + 1);
+    const done = step >= 2;
+    const failed = record.status === "failed";
+    return { run_id: id, diagnostic_id: id, comparison_id: cid, method: "zne_diagnostic", source_run_id: record.source_run_id,
+             state: step === 0 ? "queued" : !done ? "running" : failed ? "failed" : "completed", stage: step === 1 ? "simulation" : null,
+             submitted_at: entry?.submittedAt ?? null, started_at: step >= 1 ? entry?.submittedAt ?? null : null,
+             finished_at: done ? entry?.submittedAt ?? null : null, error: done && failed ? record.failure_reason : null,
+             record: done ? record : null };
+  }
+
   /** The bundle of a finished replayed comparison: the same shape the server sends, marked a demonstration. */
   async getBundle(comparisonId: string, jobToken: string): Promise<DownloadedBundle> {
     const bundle = await this.buildBundle(comparisonId, jobToken);
@@ -290,8 +352,9 @@ export class FixtureApiClient implements ApiClient {
       this.fail(403, "job_token_invalid", "Send the X-Job-Token returned when this comparison was submitted.");
     }
     const data = await this.data();
-    const statuses = entry.runIds.map((id) => this.status(data.runs, id, comparisonId));
-    if (statuses.some((s) => !["completed", "failed", "lost"].includes(s.state))) {
+    const diagnosticStatuses = await Promise.all(entry.runIds.filter(isDiagnostic).map((id) => this.diagnosticStatus(id, comparisonId)));
+    const statuses = entry.runIds.filter((id) => !isDiagnostic(id)).map((id) => this.status(data.runs, id, comparisonId));
+    if ([...statuses, ...diagnosticStatuses].some((s) => !["completed", "failed", "lost"].includes(s.state))) {
       this.fail(409, "comparison_not_finished", "Runs are still in progress.");
     }
     const exports = await loadExports();
@@ -311,6 +374,9 @@ export class FixtureApiClient implements ApiClient {
     }
     return { kind: "qcluster_result_bundle", bundle_version: 1, api_version: "1", comparison_id: comparisonId,
              submitted_at: entry.submittedAt, finished_at: entry.submittedAt, complete: true, runs, fits, demonstration: true,
+             ...(diagnosticStatuses.length ? { diagnostics: diagnosticStatuses.map((d): BundleDiagnostic => ({
+               diagnostic_id: d.diagnostic_id, source_run_id: d.source_run_id, state: d.state, error: d.error ?? null,
+               submitted_at: d.submitted_at, started_at: d.started_at, finished_at: d.finished_at, record: d.record })) } : {}),
              ...(runs[0]?.envelope?.representation_comparison ? { representation_comparison: runs[0].envelope.representation_comparison } : {}) };
   }
 
@@ -472,7 +538,14 @@ export class FixtureApiClient implements ApiClient {
     const entry = this.comparisons.get(comparisonId);
     if (!entry) this.fail(404, "run_not_found", `No comparison ${comparisonId}.`);
     const { runs } = await this.data();
-    return this.respond({ comparison_id: comparisonId, runs: entry.runIds.map((id) => this.status(runs, id, comparisonId)) });
+    const statuses: RunStatus[] = [];
+    for (const id of entry.runIds) {
+      if (isDiagnostic(id)) {
+        const { record: _record, diagnostic_id: _id, ...status } = await this.diagnosticStatus(id, comparisonId);
+        statuses.push(status);
+      } else statuses.push(this.status(runs, id, comparisonId));
+    }
+    return this.respond({ comparison_id: comparisonId, runs: statuses });
   }
 
   async getRunStatus(runId: string) {

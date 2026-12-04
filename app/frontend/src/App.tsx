@@ -12,6 +12,7 @@ import { ExperimentScreen } from "./screens/ExperimentScreen";
 import { HistoryScreen, type HistoryView } from "./screens/HistoryScreen";
 import { ExperimentSummary, ReviewStage, StageFrame, Stepper } from "./screens/Pipeline";
 import { StoredResults } from "./screens/StoredResults";
+import { DiagnosticsContext, type DiagnosticsApi } from "./screens/Zne";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { FeatureSelection, RepresentationStage, ScalingStage } from "./screens/stages";
 import { SettingsContext, loadSettings, saveSettings, type Settings } from "./state/settings";
@@ -242,6 +243,34 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     }
   };
 
+  // #83: ZNE diagnostics, saved in the browser like any experiment.
+  const zneOption = capabilities?.options.find((o) => o.area === "execution" && o.id === "zne");
+  const zneLimits = zneOption?.status === "supported" && zneOption.limits ? zneOption.limits as unknown as {
+    n_samples: { max: number }; repeats: { max: number; default: number }; total_shots_per_repeat: number } : null;
+  const diagnostics: DiagnosticsApi = {
+    limits: zneLimits && { maxQubits: zneLimits.n_samples.max, maxRepeats: zneLimits.repeats.max,
+                           defaultRepeats: zneLimits.repeats.default, shotsPerRepeat: zneLimits.total_shots_per_repeat },
+    start: async (sourceRunId, repeats) => {
+      let response;
+      try {
+        response = await api.submitZne({ source_run_id: sourceRunId, repeats }, newKey());
+      } catch (error) {
+        // The server no longer has the source run: send the copy saved in this browser, if there is one.
+        const missing = error instanceof ApiError && (error.status === 410 || error.body.code === "run_not_found");
+        const local = missing && store ? await store.bundleWithRun(sourceRunId) : null;
+        if (!local) throw error;
+        response = await api.submitZne({ source_run_id: sourceRunId, repeats, source_bundle: local }, newKey());
+      }
+      if (store) {
+        await store.put(newEntry({ comparison_id: response.comparison_id, mode: api.mode, submitted_at: new Date().toISOString(),
+          summary: [["Diagnostic", `ZNE of run ${sourceRunId.slice(4, 12)}`], ["Repeats", String(repeats)]],
+          run_count: response.runs.length, job_token: response.job_token ?? null })).catch((e) => setStorageError(describeError(e)));
+        await refreshExperiments();
+      }
+      return { diagnostic_id: response.diagnostic_id!, comparison_id: response.comparison_id };
+    },
+  };
+
   const openExperiment = useCallback((entry: StoredExperiment) => { setHistoryView({ kind: "experiment", comparisonId: entry.comparison_id }); go("history"); }, []);
   const renderExperiment = (id: string, extra: { changedSince?: boolean; onEdit?: () => void } = {}) => (
     <StoredResults api={api} store={store} entry={experiments.find((e) => e.comparison_id === id)} comparisonId={id}
@@ -318,6 +347,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
 
   return (
     <SettingsContext.Provider value={settings}>
+    <DiagnosticsContext.Provider value={diagnostics}>
     <div className="flex min-h-dvh">
       <a href="#main" className="absolute -top-12 left-2 z-50 rounded-md bg-card px-3 py-2 shadow focus:top-2">Skip to main content</a>
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-card md:flex" aria-label="Sidebar">
@@ -430,6 +460,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
       </div>
       {devToggle && <DataToggle />}
     </div>
+    </DiagnosticsContext.Provider>
     </SettingsContext.Provider>
   );
 }

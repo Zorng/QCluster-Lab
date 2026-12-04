@@ -152,6 +152,75 @@ export interface SubmitResponse {
   runs: SubmittedRun[];
   /** #77: the credential for this submission's result bundle and receipt (absent from older servers). */
   job_token?: string;
+  /** #83: set when the submission is a ZNE diagnostic. */
+  diagnostic_id?: string;
+  source_run_id?: string;
+}
+
+// ---- Frozen-parameter ZNE diagnostics (#83) --------------------------------------------------------
+export interface ZneRequest {
+  source_run_id: string;
+  repeats?: number;
+  /** The browser's saved bundle, when the server no longer holds the source run. */
+  source_bundle?: { text: string; sha256: string };
+}
+
+export interface ZneSummaryRow {
+  method: "Unmitigated" | "ZNE";
+  completed: number; incomplete: number; paired: number; shots: number;
+  bias: number | null; variance: number | null; mae: number | null; rmse: number | null;
+}
+
+export interface ZneStage {
+  condition: "exact_ideal" | "noisy"; scale: number; planned_gates: number; backend: string; gates: Record<string, number> | null;
+  depolarizing_channels: number | null; seconds: number | null; circuit_execution_attempts: number; circuit_executions: number;
+  status: string; reason: string | null; expectation: number | null;
+}
+
+export interface ZneSample { method: string; scale: number; child_seed: number; planned_shots: number; shots: number; estimate: number | null; status: string; reason: string | null; seconds: number }
+
+export interface ZneRecord {
+  kind: "qaoa_zne_diagnostic";
+  schema_version: number;
+  diagnostic_id: string;
+  source_run_id: string;
+  status: "completed" | "partial" | "failed";
+  failure_reason: string | null;
+  sample_ids: string[];
+  configuration: {
+    seeds: number[]; total_shots: number; max_gates_per_circuit: number; depth: number; frozen_parameters: number[];
+    parameter_names: string[]; scales: number[]; intercept_weights: number[]; fit: string;
+    parameter_source: Record<string, unknown> & { kind?: string; run_id?: string };
+    noise: Record<string, unknown>;
+  };
+  resources: { diagnostic: { circuit_executions: number; shots: number }; circuit_execution_attempts: number };
+  timing: { boundary: string; setup_seconds: number; diagnostic_seconds: number };
+  outputs: {
+    exact_ideal_expectation: number | null; circuit_stages: ZneStage[];
+    repeats: { seed: number; samples: ZneSample[]; unmitigated: number | null; zne: number | null; zne_reason: string | null }[];
+    summary: ZneSummaryRow[];
+  };
+  reconstruction_check: { checked: boolean; passed: boolean | null; source_ideal_expectation: number | null;
+    rebuilt_ideal_expectation: number | null; absolute_difference: number | null; tolerance: number };
+  feasibility: { qubits: number; gates_per_scale: Record<string, number>; max_qubits: number; max_gates_per_circuit: number };
+  noise_model: { gate: Record<string, number>; readout: null; source: string };
+}
+
+export interface Diagnostic extends RunStatus {
+  diagnostic_id: string;
+  source_run_id: string;
+  record: ZneRecord | null;
+}
+
+export interface BundleDiagnostic {
+  diagnostic_id: string;
+  source_run_id: string;
+  state: JobState;
+  error: string | null;
+  submitted_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  record: ZneRecord | null;
 }
 
 // ---- Result bundles and receipts (#76, #77) -------------------------------------------------------
@@ -188,6 +257,8 @@ export interface ResultBundle {
   demonstration?: boolean;
   /** #78: the paired fits compared, when the submission was a PCA comparison. */
   representation_comparison?: RepresentationComparison;
+  /** #83: ZNE diagnostics of this submission (then `runs` may be empty). */
+  diagnostics?: BundleDiagnostic[];
   /** Assembled by the browser from public endpoints (entries saved before #76), not a server bundle. */
   assembled_by_browser?: boolean;
 }
@@ -214,6 +285,8 @@ export interface RunStatus {
   noise?: NoiseCondition | null;
   /** QAOA only: the optimizer that trained the run; null for fixed angles and other methods. */
   optimizer?: string | null;
+  /** #83 diagnostics: the run being diagnosed. */
+  source_run_id?: string | null;
   /** #78 paired runs: which PCA branch the run clustered; null otherwise. */
   representation?: "classical" | "quantum" | null;
   state: JobState;
@@ -482,4 +555,7 @@ export interface ApiClient {
   getBundle(comparisonId: string, jobToken: string): Promise<DownloadedBundle>;
   /** #77: confirm the bundle with this digest was saved; idempotent. */
   acknowledgeReceipt(comparisonId: string, jobToken: string, bundleSha256: string): Promise<Receipt>;
+  /** #83: queue a frozen-parameter ZNE diagnostic of a completed QAOA run. */
+  submitZne(request: ZneRequest, idempotencyKey: string): Promise<SubmitResponse>;
+  getDiagnostic(diagnosticId: string): Promise<Diagnostic>;
 }

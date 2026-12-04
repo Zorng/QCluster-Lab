@@ -35,7 +35,11 @@ from quantum_clustering.kmeans import run_kmeans_experiment
 from quantum_clustering.qaoa import run_qaoa_experiment
 from quantum_clustering.spectral import run_spectral_experiment
 
-from .requests import RunPlan
+from quantum_clustering.noise import GateNoise
+from quantum_clustering.zne import run_zne_diagnostic
+from quantum_clustering.zne_source import RECONSTRUCTION_TOLERANCE
+
+from .requests import DiagnosticPlan, RunPlan
 
 FINISHED = ("completed", "failed", "lost")
 WRAPPERS = {"kmeans": run_kmeans_experiment, "spectral": run_spectral_experiment, "qaoa": run_qaoa_experiment}
@@ -115,14 +119,14 @@ class JobStore:
             comparison_id = f"cmp-{uuid4().hex}"
             submitted = now()
             for method in plan.methods:
-                method.run_id = f"run-{uuid4().hex}"
+                method.run_id = f"{method.id_prefix}-{uuid4().hex}"
                 self.data["jobs"][method.run_id] = {
                     "run_id": method.run_id, "comparison_id": comparison_id, "method": method.method,
                     "noise": method.noise_condition, "representation": method.representation,
                     # QAOA only: which optimizer trained it (null for fixed angles), so runs can be told apart.
                     "optimizer": method.kwargs["optimizer"].method if method.kwargs.get("optimizer") else None,
                     "state": "queued", "stage": None, "submitted_at": submitted,
-                    "started_at": None, "finished_at": None, "error": None, "fit_ids": [],
+                    "started_at": None, "finished_at": None, "error": None, "fit_ids": [], **method.job_fields,
                 }
             # managed: subject to retention and cleanup (#77); comparisons from before #77 never are.
             self.data["comparisons"][comparison_id] = {"submitted_at": submitted, "managed": True,
@@ -236,7 +240,47 @@ class Worker:
             plan.shared["sigma"] = float(median_pairwise_distance(pairwise_squared_distances(x)))
         return plan.shared["sigma"]
 
+    def run_diagnostic(self, plan: DiagnosticPlan) -> None:
+        """#83: the frozen-parameter ZNE diagnostic. Writes its own record; the source run is never modified."""
+        method = plan.methods[0]
+        diagnostic_id = method.run_id
+        self.store.update(diagnostic_id, state="running", stage="reconstruction", started_at=now())
+        try:
+            source = plan.source
+            self.store.update(diagnostic_id, stage="simulation")
+            record = run_zne_diagnostic(source.graph, source.parameters, p=source.p, penalty=source.penalty,
+                                        gate_noise=GateNoise(**plan.gate_noise), config=plan.config, dataset=source.dataset,
+                                        project_root=self.project_root, parameter_source=source.provenance)
+            self.store.update(diagnostic_id, stage="record")
+            rebuilt = record["outputs"]["exact_ideal_expectation"]
+            check = {"source_ideal_expectation": source.ideal_expectation, "rebuilt_ideal_expectation": rebuilt,
+                     "tolerance": RECONSTRUCTION_TOLERANCE, "checked": source.ideal_expectation is not None}
+            check["absolute_difference"] = (abs(rebuilt - source.ideal_expectation)
+                                            if check["checked"] and rebuilt is not None else None)
+            check["passed"] = (None if not check["checked"] else
+                               check["absolute_difference"] is not None and check["absolute_difference"] <= RECONSTRUCTION_TOLERANCE)
+            record.update(run_id=diagnostic_id, diagnostic_id=diagnostic_id, source_run_id=source.provenance["run_id"],
+                          comparison_id=self.store.job(diagnostic_id)["comparison_id"],
+                          kind="qaoa_zne_diagnostic", reconstruction_check=check, feasibility=plan.feasibility,
+                          noise_model={"gate": plan.gate_noise, "readout": None, "source": "configs/noise_experiments.json"})
+            if check["passed"] is False:
+                record.update(status="failed", failure_reason=(
+                    f"reconstruction mismatch: the rebuilt circuit's exact ideal cost {rebuilt} differs from the source's "
+                    f"{source.ideal_expectation}; estimates are not reported against it"))
+            folder = self.results_dir / diagnostic_id
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "diagnostic.json").write_text(json.dumps(record, indent=1, allow_nan=False), encoding="utf-8")
+            failed = record["status"] == "failed"
+            self.store.update(diagnostic_id, state="failed" if failed else "completed", stage=None, finished_at=now(),
+                              error=record["failure_reason"] if failed else None)
+        except Exception as exc:  # noqa: BLE001 - never leave a diagnostic running
+            self.store.update(diagnostic_id, state="failed", stage=None, finished_at=now(), error=f"{type(exc).__name__}: {exc}")
+            traceback.print_exc()
+
     def run(self, plan: RunPlan, index: int) -> None:
+        if isinstance(plan, DiagnosticPlan):
+            self.run_diagnostic(plan)
+            return
         method = plan.methods[index]
         run_id = method.run_id
         self.store.update(run_id, state="running", stage="subset", started_at=now())

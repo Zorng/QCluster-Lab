@@ -19,13 +19,15 @@ export interface Bar {
 /** Two validated series colours (the app's cluster pair), always with a legend and labels. */
 export const SERIES = ["var(--cluster-0)", "var(--cluster-1)"] as const;
 
-function format(value: number, kind: "score" | "seconds" | "count"): string {
-  if (kind === "score") return value.toFixed(3);
+type Kind = "score" | "seconds" | "count" | "value";
+
+function format(value: number, kind: Kind): string {
+  if (kind === "score" || kind === "value") return value.toFixed(kind === "value" ? 4 : 3);
   if (kind === "count") return Math.round(value).toLocaleString("en-US");
   return value < 1 ? `${(value * 1000).toFixed(0)} ms` : `${value.toFixed(value < 10 ? 2 : 1)} s`;
 }
 
-export function MetricChart({ title, note, kind, bars }: { title: string; note?: string; kind: "score" | "seconds" | "count"; bars: Bar[] }) {
+export function MetricChart({ title, note, kind, bars }: { title: string; note?: string; kind: Kind; bars: Bar[] }) {
   const [active, setActive] = useState<string | null>(null);
   const values = bars.map((b) => b.value).filter((v): v is number => v !== null);
   const [lo, hi] = kind === "score" ? [-1, 1] : [0, Math.max(...values, 0) || 1];

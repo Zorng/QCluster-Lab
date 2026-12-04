@@ -57,7 +57,7 @@ describe("App in fixture mode", () => {
     const { user } = setup();
     await toExperiment(user);
     await user.click(screen.getByRole("button", { name: /Small QAOA/ }));          // 12 samples
-    await user.click(screen.getByRole("checkbox", { name: /Gate noise/ }));
+    await user.click(screen.getByRole("radio", { name: /^Gate noise/ }));
     await user.click(screen.getByRole("radio", { name: "Frozen angles" }));
     // Flagged in Clustering, before Review & run: Continue says why, and the shortcut is offered here.
     expect(continueBlocked()).toHaveTextContent("Gate noise supports up to 8 samples (density-matrix simulation). You selected 12.");
@@ -76,7 +76,7 @@ describe("App in fixture mode", () => {
     await user.type(gamma, "0.6175685558025638");
     expect(gamma).toBeValid();                                                     // no step rounding / browser error
     await continueTo(user, "review");
-    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
+    await user.click(screen.getByRole("button", { name: "Run 1 experiment" }));
     expect(submit.mock.calls[0][0].methods[0].parameters![0]).toBe(0.6175685558025638);
   });
 
@@ -125,6 +125,7 @@ describe("App in fixture mode", () => {
     const heads = [...comparison.closest("section")!.querySelectorAll("thead th")].slice(1).map((th) => th.textContent ?? "");
     expect(heads.map((h) => h.split(/[A-Z][a-z]+$|run-|[0-9a-f]{8}/)[0].slice(0, 6))).toEqual(["K-Mean", "Spectr", "QAOACO"]);
 
+    await screen.findByText(/Saved in this browser/, {}, { timeout: 4000 });            // the table is not swapped mid-click
     const qaoaLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("QAOA"))!;
     await user.click(qaoaLink);
     expect(await screen.findByText(/Ideal simulation/)).toBeInTheDocument();
@@ -140,28 +141,26 @@ describe("App in fixture mode", () => {
     expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 })).toBeInTheDocument();
   });
 
-  it("runs the paired noise study at frozen angles and shows each condition's shift from ideal (#49)", async () => {
+  it("runs the noise study: one condition (gate noise) at frozen angles copied from an optimized run (#49)", async () => {
     const { api, user } = setup();
     const submit = vi.spyOn(api, "submitRuns");
     await toExperiment(user);
     await user.click(screen.getByRole("button", { name: /Noise study/ }));
-    // Noise needs frozen angles: copy them from the latest optimized ideal QAOA run.
+    expect(screen.getByRole("radio", { name: /^Gate noise/ })).toBeChecked();
+    // A single choice: picking another condition replaces it.
+    await user.click(screen.getByRole("radio", { name: /^Readout noise/ }));
+    expect(screen.getByRole("radio", { name: /^Gate noise/ })).not.toBeChecked();
+    await user.click(screen.getByRole("radio", { name: /^Gate noise/ }));
     await user.click(screen.getByRole("button", { name: /Use angles from the latest optimized QAOA run/ }));
     expect(await screen.findByText(/Copied 2 angles from/)).toBeInTheDocument();
     await continueTo(user, "review");
-    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
+    await user.click(screen.getByRole("button", { name: "Run 1 experiment" }));
 
     const body = submit.mock.calls[0][0];
     expect(body.subset.n_samples).toBe(8);
-    expect(body.methods.map((m) => m.noise)).toEqual([null, { gate: true, readout: false }, { gate: false, readout: true }, { gate: true, readout: true }]);
-    expect(new Set(body.methods.map((m) => m.parameter_source_run_id)).size).toBe(1);
-
-    expect(await screen.findByText("Shift from ideal at the same angles", {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.getByText(/only the noise differs/)).toBeInTheDocument();
-
-    const gateLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.includes("Gate noise"))!;
-    await user.click(gateLink);
-    expect(await screen.findByText(/Noisy simulation, gate noise/)).toBeInTheDocument();
+    expect(body.methods.map((m) => m.noise)).toEqual([{ gate: true, readout: false }]);
+    expect(body.methods[0].parameter_source_run_id).toBeTruthy();
+    expect(await screen.findByText(/Noisy simulation, gate noise/, {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText("Exact expected cost under the configured noise")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Noise" })).toBeInTheDocument();
     expect(screen.getByText(/after each one-qubit gate/)).toBeInTheDocument();
@@ -299,5 +298,20 @@ describe("App in fixture mode", () => {
     await user.click(await screen.findByRole("button", { name: "Start a new experiment" }, { timeout: 3000 }));
     expect(screen.getByRole("heading", { name: "Data" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Experiment summary" })).toHaveTextContent("40 samples");   // defaults again
+  });
+
+  it("lists the clustering methods as bullets and leaves the raw request out of the review", async () => {
+    const { user } = setup();
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    const expected = screen.getByTestId("expected-output");
+    expect(expected).toHaveTextContent("3 runs on the same 12-sample subset (seed 42):");
+    expect(within(expected).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["K-Means", "Spectral", "QAOA (COBYLA)"]);
+    const summary = screen.getByRole("region", { name: "Experiment summary" });
+    await user.click(within(summary).getByRole("button", { name: /^Show/ }));
+    expect(within(summary).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["K-Means", "Spectral", "QAOA (COBYLA)"]);
+    await continueTo(user, "review");
+    expect(screen.queryByText("Request sent to the server")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Configuration" })).getAllByRole("listitem").length).toBeGreaterThanOrEqual(4);
   });
 });

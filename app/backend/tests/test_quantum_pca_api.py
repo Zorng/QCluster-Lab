@@ -87,7 +87,7 @@ class QuantumPcaApi(unittest.TestCase):
         self.assertEqual(option["status"], "supported")
         self.assertEqual(option["preset"]["discovery_shots"], 1048576)
         zne = next(o for o in self.client.get("/api/v1/capabilities").json()["options"] if o["id"] == "zne")
-        self.assertEqual(zne["status"], "study_only")                             # live ZNE stays out (#71)
+        self.assertEqual(zne["status"], "supported")                              # a separate diagnostic since #83
 
     def test_unsupported_settings_are_refused_before_any_work(self):
         self.error(self.submit(quantum_body(k=3)), 422, "limit_exceeded", "preprocessing.pca_components")

@@ -317,6 +317,55 @@ one as if they were ordered components. `captured_variance` is the share of the 
 total variance inside each subspace. When a fit is missing or failed, `available` is `false`,
 `agreement` is `null` and `reason` says why. The browser shows these values; it computes none of them.
 
+### Frozen-parameter ZNE diagnostics (#83)
+
+A **diagnostic** of one completed QAOA run's expected cost, not a clustering run: it never changes the
+source partition, its Silhouette or ARI. Capability `execution/zne` is `supported` with
+`limits: {n_samples: {max: 8}, max_gates_per_circuit: 600, repeats: {min: 1, max: 30, default: 30},
+total_shots_per_repeat: 3072, scales: [1, 3, 5]}` (from `configs/zne_experiments.json`). A
+`mitigation: "zne"` entry in `POST /runs` is still refused (501) and points here.
+
+**`POST /diagnostics/zne`** (`Idempotency-Key` required) with
+`{"source_run_id": "run-…", "repeats": 30, "source_bundle": {"text": "…", "sha256": "…"}?}`.
+
+- **Source.** The server's own saved record, or, when the server no longer holds it (`410
+  source_removed`, `404 run_not_found`), the browser's saved bundle (#76): the exact text and its
+  SHA-256, checked, parsed, and required to contain that run's record made on a dataset with the
+  server's checksum. Never a path. The diagnostic records which (`parameter_source.kind`:
+  `server_record` or `browser_bundle`, with the bundle digest).
+- **Checked before scheduling** (`422` with a specific `code`): a valid v1 run record
+  (`source_record_invalid`), a QAOA run (`source_not_qaoa`) that completed (`source_not_completed`),
+  depth and penalty (`source_incomplete`), objective constants identical to this code's
+  (`objective_mismatch`), `2p` finite final angles (`frozen_angles_missing`), the saved graph on the
+  run's own sample IDs (`graph_identity_mismatch`, `graph_invalid`), at most 8 qubits
+  (`too_many_qubits`) and at most 600 gates at scale 5 (`too_many_gates`). Nothing is refitted,
+  re-optimized or substituted; there is no ideal or classical fallback.
+- **Answer `202`:** `{comparison_id, diagnostic_id: "zne-…", source_run_id, runs: [{method:
+  "zne_diagnostic", run_id: "zne-…", state}], job_token}`. The diagnostic is one queued job of its
+  own submission, so status, bundle, receipt and retention work as for runs.
+- **Stages:** `reconstruction` → `simulation` (exact ideal reference and gate-noise scales 1, 3, 5,
+  then the repeats) → `record`. Terminal states `completed` / `failed` (with `error`).
+- **`GET /diagnostics/{diagnostic_id}`:** the job status plus `source_run_id` and `record` (null until
+  written); `410 results_removed` after cleanup.
+
+**The record** (`<results dir>/<diagnostic_id>/diagnostic.json`, kind `qaoa_zne_diagnostic`, schema
+1) keeps everything from `run_zne_diagnostic`: configuration (seeds, total shots, gate-noise model with
+readout disabled, objective, depth, frozen angles, graph weights, scales, intercept weights
+`13/12, 1/3, −5/12`), every circuit stage (gates, channels, attempts, executions, expectation),
+every repeat (each scale's sample with its child seed and shots, **unclipped** extrapolation, and
+`discarded` samples when a scale failed), and the summary (unmitigated vs ZNE: completed, paired,
+shots, bias, variance, MAE, RMSE). Unmitigated and ZNE use **equal total shots per repeat**
+(3,072 at scale 1 vs 1,024 at each of 1, 3, 5). `resources.diagnostic` counts simulator executions
+separately from sampled shots; `circuit_execution_attempts` includes failed attempts. The exact ideal
+expectation evaluates the estimates only; it never selects anything. Added by the API:
+`diagnostic_id`, `source_run_id`, `comparison_id`, `feasibility`, `noise_model` and
+`reconstruction_check`: for an ideal source, the rebuilt circuit's exact ideal cost must equal the
+source record's within 1e-8, otherwise the diagnostic is `failed` with "reconstruction mismatch".
+
+**In bundles,** a submission's diagnostics are listed under `diagnostics: [{diagnostic_id,
+source_run_id, state, error, submitted_at, started_at, finished_at, record}]` (`runs` may then be
+empty); `complete` covers both. Cleanup removes the diagnostic folder with its submission.
+
 ### `GET /capabilities` (excerpt)
 
 ```json

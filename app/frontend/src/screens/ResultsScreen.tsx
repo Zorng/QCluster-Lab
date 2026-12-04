@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { EXPORT_FILES, FIT_EXPORT, type RepresentationFit, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
 import { conditionOf } from "../api/fixtureClient";
 import { PairedComparison } from "./PairedComparison";
+import { ZnePanel } from "./Zne";
 import { MetricChart, SeriesLegend, type Bar } from "../components/MetricCharts";
 import { clusterLabel, clusterNames } from "../state/clusters";
 import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatCard, StatusBadge } from "../components/common";
@@ -31,9 +32,14 @@ interface Props {
 
 export function ResultsScreen({ api, runIds, onBack, backLabel = "Back to runs", onOpen }: Props) {
   const [runs, setRuns] = useState<Loadable<RunEnvelope[]>>({ status: "loading" });
+  const shownKey = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setRuns({ status: "loading" });
+    // Same runs from another source (the server, then the copy saved in this browser): keep showing them
+    // while they are re-read, so the page never blanks under the user's pointer.
+    const key = runIds.join(",");
+    if (shownKey.current !== key) setRuns({ status: "loading" });
+    shownKey.current = key;
     Promise.all(runIds.map((id) => api.getRun(id))).then(
       (data) => !cancelled && setRuns({ status: "ready", data }),
       (error) => !cancelled && setRuns({ status: "error", message: describeError(error) }),
@@ -172,6 +178,7 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
           {qaoa && <TabsTrigger value="circuit">Circuit</TabsTrigger>}
           {noise && <TabsTrigger value="noise">Noise</TabsTrigger>}
           {run.representation_fit && <TabsTrigger value="representation">Representation</TabsTrigger>}
+          {qaoa && <TabsTrigger value="zne">ZNE</TabsTrigger>}
           <TabsTrigger value="resources">Resources</TabsTrigger>
           <TabsTrigger value="provenance">Provenance</TabsTrigger>
         </TabsList>
@@ -275,6 +282,12 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         {run.representation_fit && (
           <TabsContent value="representation" forceMount className={tabContent}>
             <RepresentationView fit={run.representation_fit} />
+          </TabsContent>
+        )}
+
+        {qaoa && (
+          <TabsContent value="zne" className={tabContent}>
+            <ZnePanel api={api} run={run} />
           </TabsContent>
         )}
 
