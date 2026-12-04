@@ -60,3 +60,54 @@ def run_comparison(config, output):
     result['summary']={str(k):{'attempted':sum(r['k']==k for r in result['runs']),'completed':sum(r['k']==k and r['quantum']['status']=='completed' for r in result['runs']),'failed':sum(r['k']==k and r['quantum']['status']!='completed' for r in result['runs']),'reasons':[r['quantum']['reason'] for r in result['runs'] if r['k']==k and r['quantum']['reason']]} for k in config['components']}
     (output/'comparison.json').write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')
     return result
+
+
+def _orthonormal(axes):
+    basis, _ = np.linalg.qr(np.asarray(axes, dtype=float))
+    return basis
+
+
+def captured_variance(scaled, axes):
+    """Fraction of the scaled population's total variance inside the span of ``axes`` (d x k)."""
+    x = np.asarray(scaled.X, dtype=float)
+    centered = x - x.mean(axis=0)
+    covariance = centered.T @ centered / (len(x) - 1)
+    basis = _orthonormal(axes)
+    return float(np.trace(basis.T @ covariance @ basis) / np.trace(covariance))
+
+
+def compare_subspaces(scaled, classical_axes, quantum_axes):
+    """Agreement of two k-dimensional subspaces of the same scaled features (#78).
+
+    Both bases are d x k. The measures depend only on the spans, so they are unchanged by sign flips,
+    reordering or any rotation of the axes inside either subspace (measured axes are not ordered
+    components): principal angles, the projector distance ||P_c - P_q||_F, and
+    ``subspace_agreement`` = mean squared cosine of the principal angles = ||V_c^T V_q||_F^2 / k,
+    1 for the same subspace and 0 for orthogonal ones.
+    """
+    return {**subspace_agreement(classical_axes, quantum_axes),
+            "captured_variance": {"classical": captured_variance(scaled, classical_axes),
+                                  "quantum": captured_variance(scaled, quantum_axes)}}
+
+
+def subspace_agreement(first_axes, second_axes):
+    """The basis-invariant part of ``compare_subspaces``: principal angles, projector distance and
+    mean squared cosine. Needs only the two d x k bases."""
+    v, w = _orthonormal(first_axes), _orthonormal(second_axes)
+    if v.shape != w.shape:
+        raise ValueError(f"subspaces differ in shape: {v.shape} vs {w.shape}")
+    cosines = np.clip(np.linalg.svd(v.T @ w, compute_uv=False), 0.0, 1.0)
+    return {"components": int(v.shape[1]),
+            "subspace_agreement": float(np.mean(cosines ** 2)),
+            "principal_angles_radians": np.arccos(cosines).tolist(),
+            "projector_distance": float(np.linalg.norm(v @ v.T - w @ w.T))}
+
+
+def fit_axes(fit):
+    """The d x k basis of a fit record from ``fit_full_representation`` (classical rows or measured axis)."""
+    data = fit.get("fit") or {}
+    if fit.get("branch") == "classical" and data.get("components") is not None:
+        return np.asarray(data["components"], dtype=float).T
+    if data.get("axis") is not None:
+        return np.asarray(data["axis"], dtype=float)
+    return None

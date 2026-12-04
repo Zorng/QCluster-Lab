@@ -210,3 +210,36 @@ describe.skipIf(!cleanupUrl)("live browser storage after server cleanup (#76, #7
     store.close();
   }, 180000);
 });
+
+describe.skipIf(!url || !resultsDir)("live classical-versus-quantum PCA comparison through the UI (#78)", () => {
+  it("submits a bounded comparison, shows both fits and the paired clustering, and saves both fits in the browser", async () => {
+    const api = new HttpApiClient(url!);
+    const submit = vi.spyOn(api, "submitRuns");
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+    await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
+    await toStage(user, "representation");
+    await user.click(screen.getByRole("radio", { name: /Compare classical and quantum-assisted PCA/ }));
+    await continueTo(user, "review");
+    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));             // K-Means + spectral, both branches
+    const fits = await screen.findByRole("region", { name: "Representation comparison" }, { timeout: 120000 });
+    expect(submit.mock.calls[0][0].preprocessing).toMatchObject({ pca_method: "compare", pca_components: 2 });
+
+    const response = await submit.mock.results[0].value;
+    const comparison = (await api.getComparison(response.comparison_id)) as unknown as { representation_comparison: { agreement: { subspace_agreement: number }; branches: Record<string, { representation_id: string }> } };
+    const { agreement, branches } = comparison.representation_comparison;
+    expect(within(fits).getByLabelText("Subspace agreement")).toHaveTextContent(agreement.subspace_agreement.toFixed(3));
+    for (const branch of ["classical", "quantum"]) {
+      const saved = JSON.parse(readFileSync(join(resultsDir!, "fits", `${branches[branch].representation_id}.json`), "utf-8"));
+      expect(saved.fit_population.n_samples).toBe(569);
+      expect(saved.branch).toBe(branch);
+    }
+    const runs = screen.getByRole("region", { name: "Clustering on each representation" });
+    expect(within(runs).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["K-Means", "Spectral"]);
+    await screen.findByText(/Saved in this browser/, {}, { timeout: 30000 });
+    const store = await ExperimentStore.open("live");
+    const bundle = (await store.bundle(response.comparison_id))!;
+    expect(Object.keys(bundle.fits).sort()).toEqual([branches.classical.representation_id, branches.quantum.representation_id].sort());
+    store.close();
+  }, 180000);
+});

@@ -12,6 +12,7 @@ keeps PennyLane and scikit-learn free of shared-state surprises; a queued run si
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -27,7 +28,8 @@ from uuid import uuid4
 from quantum_clustering.data import EvaluationLabels, FeatureData, load_wdbc, select_subset
 from quantum_clustering.evaluation import prepare_evaluation_space
 from quantum_clustering.full_pca_clustering import fit_full_representation
-from quantum_clustering.full_pca_experiment import prepare_full_pca
+from quantum_clustering.full_pca_experiment import captured_variance, fit_axes, prepare_full_pca
+from quantum_clustering.graphs import median_pairwise_distance, pairwise_squared_distances
 from quantum_clustering.run_records import feature_identity
 from quantum_clustering.kmeans import run_kmeans_experiment
 from quantum_clustering.qaoa import run_qaoa_experiment
@@ -116,7 +118,7 @@ class JobStore:
                 method.run_id = f"run-{uuid4().hex}"
                 self.data["jobs"][method.run_id] = {
                     "run_id": method.run_id, "comparison_id": comparison_id, "method": method.method,
-                    "noise": method.noise_condition,
+                    "noise": method.noise_condition, "representation": method.representation,
                     # QAOA only: which optimizer trained it (null for fixed angles), so runs can be told apart.
                     "optimizer": method.kwargs["optimizer"].method if method.kwargs.get("optimizer") else None,
                     "state": "queued", "stage": None, "submitted_at": submitted,
@@ -181,34 +183,58 @@ class Worker:
             finally:
                 self.queue.task_done()
 
-    def _representation(self, plan: RunPlan, run_id: str, selected: FeatureData) -> tuple[dict, FeatureData]:
-        """The submission's measured PCA fit (#71): made once on all rows, reused after an input check."""
+    def _representation(self, plan: RunPlan, run_id: str, selected: FeatureData,
+                        branch: str = "quantum") -> tuple[dict, FeatureData]:
+        """A submission's full-population PCA fit (#71, #78): made once per branch on all rows, then reused.
+
+        ``branch`` is "quantum" (measured, the preset's budget) or, in a comparison, "classical": the
+        same z-score transform of the same rows and features, the same retained dimension. A failed or
+        unresolved measured fit fails its runs; classical PCA never stands in for it.
+        """
         scaled, _, scaling_seconds = prepare_full_pca(selected, plan.quantum_pca["scaling"])
         identity = feature_identity(scaled)
-        shared = plan.shared
-        if "fit" not in shared:
+        fits = plan.shared.setdefault("fits", {})
+        if branch not in fits:
             self.store.update(run_id, stage="representation_fit")
             settings = {k: plan.quantum_pca[k] for k in ("phase_bits", "discovery_shots", "tomography_shots_per_basis")}
-            fit, projection = fit_full_representation(scaled, plan.pca_components, settings, plan.quantum_pca["seed"])
+            if branch == "quantum":
+                fit, projection = fit_full_representation(scaled, plan.pca_components, settings, plan.quantum_pca["seed"])
+            else:
+                fit, projection = fit_full_representation(scaled, plan.pca_components)
+            axes = fit_axes(fit)
             record = {**fit, "kind": "api_representation_fit", "schema_version": 1, "preset": plan.quantum_pca["preset"],
                       "comparison_run_ids": [m.run_id for m in plan.methods],
                       "fit_population": {"n_samples": len(scaled.sample_ids), "feature_names": list(scaled.feature_names),
                                          "scaling": plan.quantum_pca["scaling"], "labels_used": False},
-                      "fit_input": identity, "settings": {**settings, "seed": plan.quantum_pca["seed"]},
+                      "fit_input": identity,
+                      "settings": {**settings, "seed": plan.quantum_pca["seed"]} if branch == "quantum" else {"method": "covariance_eigenvectors"},
+                      "captured_variance": None if axes is None or fit["status"] != "completed" else captured_variance(scaled, axes),
+                      "paired": plan.compare,
                       "timing": {**fit["timing"], "shared_scaling_seconds": scaling_seconds},
                       "created_at": now()}
             folder = self.results_dir / "fits"
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{fit['representation_id']}.json").write_text(json.dumps(record, indent=1, allow_nan=False), encoding="utf-8")
-            shared.update(fit=record, projection=projection)
-        fit, projection = shared["fit"], shared["projection"]
+            fits[branch] = (record, projection)
+        fit, projection = fits[branch]
         self.store.update(run_id, fit_ids=[fit["representation_id"]])       # cleanup keeps it while in use (#77)
         if fit["status"] != "completed" or projection is None:
-            raise RuntimeError(f"quantum-assisted PCA {fit['status']}: {fit['reason']} (fit {fit['representation_id']}; "
-                               "no classical fallback)")
+            label = "quantum-assisted PCA" if branch == "quantum" else "classical PCA"
+            raise RuntimeError(f"{label} {fit['status']}: {fit['reason']} (fit {fit['representation_id']}; "
+                               + ("no classical fallback)" if branch == "quantum" else "no substitute)"))
         if fit["fit_input"]["input_sha256"] != identity["input_sha256"]:
             raise RuntimeError(f"fit {fit['representation_id']} was made on different scaled input; refusing to reuse it")
         return fit, projection
+
+    def _shared_bandwidth(self, plan: RunPlan, selected: FeatureData, subset: FeatureData) -> float:
+        """#78: one RBF bandwidth for both branches, the median pairwise distance of the subset in the
+        shared z-scored original features (the #61 policy), so the graph differs only by representation."""
+        if "sigma" not in plan.shared:
+            scaled, _, _ = prepare_full_pca(selected, plan.quantum_pca["scaling"])
+            rows = {sample_id: i for i, sample_id in enumerate(scaled.sample_ids)}
+            x = scaled.X[[rows[i] for i in subset.sample_ids]]
+            plan.shared["sigma"] = float(median_pairwise_distance(pairwise_squared_distances(x)))
+        return plan.shared["sigma"]
 
     def run(self, plan: RunPlan, index: int) -> None:
         method = plan.methods[index]
@@ -219,9 +245,10 @@ class Worker:
             columns = [features.feature_names.index(name) for name in plan.features]
             selected = FeatureData(features.sample_ids, tuple(plan.features), features.X[:, columns])
             fit = None
+            branch = method.representation or "quantum"
             if plan.quantum_pca:
                 with plan.shared.setdefault("lock", threading.Lock()):
-                    fit, projection = self._representation(plan, run_id, selected)
+                    fit, projection = self._representation(plan, run_id, selected, branch)
                 self.store.update(run_id, stage="subset", fit_ids=[fit["representation_id"]])
             subset = select_subset(selected, plan.n_samples, plan.subset_seed)     # label-free
             self.store.update(run_id, stage="evaluation_space")
@@ -234,6 +261,12 @@ class Worker:
                 dataset["features"] = list(plan.features)
             self.store.update(run_id, stage=method.method)
             inputs, scaling, components, metadata = subset, plan.scaling, plan.pca_components, None
+            kwargs = method.kwargs
+            sigma = None
+            if plan.compare and "graph_config" in kwargs and kwargs["graph_config"].sigma == "median_pairwise_distance":
+                with plan.shared.setdefault("lock", threading.Lock()):
+                    sigma = self._shared_bandwidth(plan, selected, subset)
+                kwargs = {**kwargs, "graph_config": dataclasses.replace(kwargs["graph_config"], sigma=sigma)}
             if fit is not None:
                 # Cluster the subset's rows of the full-population scores; nothing is refitted (#71).
                 rows = {sample_id: i for i, sample_id in enumerate(projection.sample_ids)}
@@ -244,13 +277,17 @@ class Worker:
                             "quantum_pca_seed": fit["quantum_seed"], "preset": fit["preset"],
                             "fit_population": {"n_samples": fit["fit_population"]["n_samples"], "labels_used": False},
                             "feature_order": fit["fit_population"]["feature_names"],
-                            "fit_input_sha256": fit["fit_input"]["input_sha256"], "representation_reused": index > 0,
+                            "fit_input_sha256": fit["fit_input"]["input_sha256"],
+                            "representation_reused": any(m.representation == method.representation for m in plan.methods[:index]),
                             "fit_cost_accounted_in": f"fits/{fit['representation_id']}.json"}
+                if plan.compare:
+                    metadata.update(paired_representation=True, bandwidth_policy="shared_scaled_original_subset_median"
+                                    if sigma is not None else "request", graph_sigma=sigma)
             record = WRAPPERS[method.method](
                 inputs, dataset=dataset, scaling=scaling, pca_components=components,
                 representation_metadata=metadata,
                 evaluation_space=space, evaluation_labels=labels if "ari" in plan.metrics else None,
-                project_root=self.project_root, output_dir=self.results_dir, run_id=run_id, **method.kwargs)
+                project_root=self.project_root, output_dir=self.results_dir, run_id=run_id, **kwargs)
             self.store.update(run_id, state=record["status"], stage=None, finished_at=now())
         except Exception as exc:  # noqa: BLE001 - any error must end the job visibly, never leave it running
             # The wrappers record solver failures themselves; reaching here means no record was written.

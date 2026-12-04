@@ -140,8 +140,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
     def status_of(job: dict[str, Any]) -> dict[str, Any]:
-        return {k: job.get(k) for k in ("run_id", "comparison_id", "method", "noise", "optimizer", "state", "stage",
-                                        "submitted_at", "started_at", "finished_at", "error")}
+        return {k: job.get(k) for k in ("run_id", "comparison_id", "method", "noise", "optimizer", "representation", "state",
+                                        "stage", "submitted_at", "started_at", "finished_at", "error")}
+
+    def paired_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """#78: the classical and quantum fits of a paired submission, compared once (None otherwise)."""
+        if not any(job.get("representation") for job in jobs):
+            return None
+        ids: dict[str, str | None] = {"classical": None, "quantum": None}
+        for job in jobs:
+            branch = job.get("representation")
+            if branch in ids and ids[branch] is None and job.get("fit_ids"):
+                ids[branch] = job["fit_ids"][0]
+        return contract.representation_comparison(*(load_fit(ids[b]) if ids[b] else None for b in ("classical", "quantum")), ids)
 
     def gone(comparison_id: str, tomb: dict[str, Any], what: str) -> ApiError:
         why = ("the browser confirmed it saved them" if tomb["reason"] == "received"
@@ -173,8 +184,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return jobs
 
     def bundle_bytes(comparison_id: str, jobs: list[dict[str, Any]]) -> bytes:
+        paired = paired_comparison(jobs)
+
         def wrap(record: dict[str, Any], source: str | None, fit: dict[str, Any] | None) -> dict[str, Any]:
-            return contract.envelope(record, comparison_id, None if source is None else contract.fit_summary(fit, source))
+            return contract.envelope(record, comparison_id, None if source is None else contract.fit_summary(fit, source),
+                                     paired if paired is not None and contract.is_paired(record) else None)
 
         def text(run_id: str, name: str, record: dict[str, Any]) -> str | None:
             path = results_dir / run_id / name
@@ -186,7 +200,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with store.lock:                                   # cleanup cannot remove files while they are read
             entry = dict(store.data["comparisons"][comparison_id])
             bundle = build_bundle(comparison_id, entry, jobs, load_record=load_record, load_fit=load_fit,
-                                  envelope=wrap, export_text=text)
+                                  envelope=wrap, export_text=text,
+                                  extra=None if paired is None else {"representation_comparison": paired})
         return serialize(bundle)
 
     def dataset_source(dataset_id: str) -> DatasetSource:
@@ -256,6 +271,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise gone(comparison_id, tomb, f"comparison {comparison_id}")
             raise ApiError(404, "comparison_not_found", f"No comparison {comparison_id}.")
         out: dict[str, Any] = {"comparison_id": comparison_id, "runs": [status_of(job) for job in jobs]}
+        paired = paired_comparison(jobs)
+        if paired is not None:
+            out["representation_comparison"] = paired
         described = retention.describe(comparison_id)
         if described is not None:
             out["retention"] = described
@@ -320,7 +338,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "run_incomplete", f"Run {run_id} {detail}.")
         source = contract.fit_source(record)
         fit = None if source is None else contract.fit_summary(load_fit(source), source)
-        return contract.envelope(record, job["comparison_id"] if job else None, fit)
+        paired = None
+        if job is not None and contract.is_paired(record):
+            paired = paired_comparison(store.comparison(job["comparison_id"]) or [])
+        return contract.envelope(record, job["comparison_id"] if job else None, fit, paired)
 
     @app.get("/api/v1/runs")
     def list_runs(response: Response, limit: int = Query(50, ge=1, le=500), cursor: str | None = None) -> list[dict[str, Any]]:

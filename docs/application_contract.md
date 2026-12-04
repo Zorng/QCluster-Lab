@@ -279,6 +279,44 @@ saved results are readable, never run by the API), `saved_results` (a study kind
 (a method entry's `mitigation: "zne"`) is refused with
 `501 capability_study_only` and the reason, before any data is read.
 
+### Classical versus quantum-assisted PCA (#78)
+
+`preprocessing.pca_method: "compare"` (with the same `quantum_pca: {preset, seed}` and the preset's
+rules: WDBC, all 30 features, z-score, *k* = 2 or 4) runs a controlled comparison in one submission:
+
+- **One population, two fits.** One z-score transform is fitted on all 569 unlabeled rows and 30
+  features; classical PCA (covariance eigenvectors) and the measured subspace are both fitted on
+  that same scaled input at the same *k*. Each fit is made once per submission, saved as
+  `fits/<pca-id>.json` with its full cost, and reused by every run of its branch. The single-method
+  paths keep their own populations: classical PCA alone still fits on the clustered subset, and
+  quantum-assisted PCA alone on all rows.
+- **Every method on both.** The server queues each method entry twice, classical branch first;
+  `runs[].representation` / `GET /runs/{id}/status.representation` say which. Both branches use the
+  same ordered sample IDs, seeds, solver budgets and **one** RBF bandwidth: the median pairwise
+  distance of the subset in the shared z-scored original features (`bandwidth_policy:
+  "shared_scaled_original_subset_median"`, recorded with `graph_sigma` in each run's
+  `input_metadata`). At most 12 runs per submission (`422 limit_exceeded`, field `methods`).
+- **No substitution.** A failed or unresolved measured fit fails that branch's runs with the reason;
+  classical PCA never stands in for it, and the classical branch still completes.
+- **`representation_comparison`** (on `GET /comparisons/{id}`, on every paired run envelope and at
+  the top of the result bundle):
+
+```json
+{"available": true, "reason": null, "same_fit_input": true,
+ "population": {"n_samples": 569, "n_features": 30, "scaling": "zscore", "labels_used": false},
+ "agreement": {"components": 2, "subspace_agreement": 0.998, "principal_angles_radians": [0.01, 0.06],
+               "projector_distance": 0.06},
+ "branches": {"classical": {"…": "fit summary, with captured_variance and resources"},
+              "quantum": {"…": "fit summary, with captured_variance and resources incl. rejected shots"}}}
+```
+
+`subspace_agreement` is the mean squared cosine of the principal angles (‖V_cᵀV_q‖²_F / *k*: 1 for the
+same subspace, 0 for orthogonal ones). Like the projector distance it depends only on the two spans,
+so flipping, reordering or rotating axes leaves it unchanged; measured axes are never compared one by
+one as if they were ordered components. `captured_variance` is the share of the scaled population's
+total variance inside each subspace. When a fit is missing or failed, `available` is `false`,
+`agreement` is `null` and `reason` says why. The browser shows these values; it computes none of them.
+
 ### `GET /capabilities` (excerpt)
 
 ```json

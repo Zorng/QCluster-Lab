@@ -156,13 +156,17 @@ export function ExperimentSummary({ form, validation, errors, wizard, onOpen, on
 
 /** Each run the submission will queue, in words. */
 function plannedRuns(form: FormState, allFeatures: string[]): string[] {
-  return serializeForm(form, allFeatures).methods.map((m) => {
+  const labels = serializeForm(form, allFeatures).methods.map((m) => {
     if (m.method !== "qaoa") return METHOD_LABELS[m.method] ?? m.method;
     const noise = !m.noise ? "ideal" : m.noise.gate && m.noise.readout ? "gate_readout" : m.noise.gate ? "gate" : "readout";
     const optimizer = String(m.optimizer?.method ?? "");
     const angles = m.parameters ? "frozen angles" : `${OPTIMIZER_LABELS[optimizer] ?? optimizer} optimizer`;
     return `QAOA · ${angles} · ${NOISE_LABELS[noise as keyof typeof NOISE_LABELS]}`;
   });
+  // #78: the server runs each entry on both representations, classical first.
+  return form.reduction === "compare_pca"
+    ? ["Classical PCA", "Quantum-assisted PCA"].flatMap((branch) => labels.map((label) => `${branch} → ${label}`))
+    : labels;
 }
 
 export function ReviewStage({ form, validation, errors, wizard, allFeatures, capabilities, submitting, submitError, onChange, onSubmit, onOpen }: {

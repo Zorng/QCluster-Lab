@@ -36,7 +36,9 @@ export type FixtureComparison = {
   comparison_id: string; subset_seed: number | null; noise?: boolean; optimizers?: boolean;
   /** Retained dimension of a saved quantum-assisted PCA submission (#71/#72). */
   quantum_pca?: number;
-  runs: { method: string; run_id: string }[];
+  /** Retained dimension of a saved classical-versus-quantum PCA comparison (#78). */
+  compare_pca?: number;
+  runs: { method: string; run_id: string; representation?: string | null }[];
 };
 
 /** Real Notebook 16 records: one matched COBYLA / SPSA / Adam set (scripts/export_optimizer_fixtures.py). */
@@ -48,6 +50,17 @@ let quantumPcaCache: Promise<QuantumPcaFixtures> | null = null;
 function loadQuantumPcaRuns() {
   quantumPcaCache ??= import("../fixtures/quantum_pca_runs.json").then((m) => m.default as unknown as QuantumPcaFixtures);
   return quantumPcaCache;
+}
+/** Real live classical-versus-quantum PCA comparisons at k = 2 and 4 (scripts/export_pca_comparison_fixtures.py). */
+let pcaComparisonCache: Promise<QuantumPcaFixtures> | null = null;
+function loadPcaComparisonRuns() {
+  pcaComparisonCache ??= import("../fixtures/pca_comparison_runs.json").then((m) => m.default as unknown as QuantumPcaFixtures);
+  return pcaComparisonCache;
+}
+/** Every saved fit record, by representation ID (representation_fit.json). */
+async function loadFits(): Promise<Record<string, unknown>> {
+  const [quantum, paired] = await Promise.all([loadQuantumPcaRuns(), loadPcaComparisonRuns()]);
+  return { ...quantum.fits, ...paired.fits };
 }
 
 function loadOptimizerRuns() {
@@ -82,12 +95,12 @@ export type Scenario = "demo" | "worst" | "empty" | "one" | "huge";
 // The saved records and exported files are large, so each loads on first use, as its own chunk.
 let demoCache: Promise<FixtureData> | null = null;
 function loadDemo(): Promise<FixtureData> {
-  demoCache ??= Promise.all([import("../fixtures/runs.json"), loadOptimizerRuns(), loadQuantumPcaRuns()]).then(([m, optimizers, quantum]) => ({
-    runs: new Map([...(m.default as unknown as RunEnvelope[]), ...optimizers.runs, ...quantum.runs].map((run) => [run.run_id, run])),
+  demoCache ??= Promise.all([import("../fixtures/runs.json"), loadOptimizerRuns(), loadQuantumPcaRuns(), loadPcaComparisonRuns()]).then(([m, optimizers, quantum, paired]) => ({
+    runs: new Map([...(m.default as unknown as RunEnvelope[]), ...optimizers.runs, ...quantum.runs, ...paired.runs].map((run) => [run.run_id, run])),
     summaries: summariesJson as RunSummaryRow[],
     validations: validationJson as Record<string, DatasetValidation>,
     datasets: (datasetsJson as { datasets: DatasetSummary[] }).datasets,
-    comparisons: [...(comparisonsJson as FixtureComparison[]), optimizers.comparison, ...quantum.comparisons],
+    comparisons: [...(comparisonsJson as FixtureComparison[]), optimizers.comparison, ...quantum.comparisons, ...paired.comparisons],
   }));
   return demoCache;
 }
@@ -109,8 +122,8 @@ function loadStudyArtifacts() {
 }
 
 function loadExports() {
-  exportsCache ??= Promise.all([import("../fixtures/exports.json"), loadOptimizerRuns(), loadQuantumPcaRuns()])
-    .then(([m, optimizers, quantum]) => ({ ...(m.default as Record<string, Record<string, string>>), ...optimizers.exports, ...quantum.exports }));
+  exportsCache ??= Promise.all([import("../fixtures/exports.json"), loadOptimizerRuns(), loadQuantumPcaRuns(), loadPcaComparisonRuns()])
+    .then(([m, optimizers, quantum, paired]) => ({ ...(m.default as Record<string, Record<string, string>>), ...optimizers.exports, ...quantum.exports, ...paired.exports }));
   return exportsCache;
 }
 
@@ -287,17 +300,18 @@ export class FixtureApiClient implements ApiClient {
     for (const status of statuses) {
       const envelope = { ...this.envelope(data.runs, status.run_id), comparison_id: comparisonId };
       const fitId = envelope.representation_fit?.representation_id;
-      if (fitId) fits[fitId] = (await loadQuantumPcaRuns()).fits[fitId] ?? null;
+      if (fitId) fits[fitId] = (await loadFits())[fitId] ?? null;
       const files = Object.fromEntries(BUNDLE_EXPORTS.flatMap((name) => {
         const text = exports[status.run_id]?.[name];
         return text === undefined ? [] : [[name, text]];
       }));
       runs.push({ run_id: status.run_id, method: status.method, noise: status.noise ?? null, optimizer: status.optimizer ?? null,
-                  state: status.state, error: status.error ?? null, submitted_at: status.submitted_at,
+                  representation: status.representation ?? null, state: status.state, error: status.error ?? null, submitted_at: status.submitted_at,
                   started_at: status.started_at, finished_at: status.finished_at, envelope, exports: files });
     }
     return { kind: "qcluster_result_bundle", bundle_version: 1, api_version: "1", comparison_id: comparisonId,
-             submitted_at: entry.submittedAt, finished_at: entry.submittedAt, complete: true, runs, fits, demonstration: true };
+             submitted_at: entry.submittedAt, finished_at: entry.submittedAt, complete: true, runs, fits, demonstration: true,
+             ...(runs[0]?.envelope?.representation_comparison ? { representation_comparison: runs[0].envelope.representation_comparison } : {}) };
   }
 
   private async submitReplay(request: SubmitRequest, idempotencyKey: string): Promise<SubmitResponse> {
@@ -314,14 +328,15 @@ export class FixtureApiClient implements ApiClient {
     // Replay saved examples. Frozen-angle or noisy QAOA requests replay the paired noise study (#49),
     // each entry matched to the run with the same noise models; everything else replays seed 7 or seed 0.
     if (request.preprocessing.pca_method === "quantum") return this.replayQuantumPca(request, data, idempotencyKey, body);
+    if (request.preprocessing.pca_method === "compare") return this.replayPcaComparison(request, data, idempotencyKey, body);
     const optimized = request.methods.filter((m) => m.method === "qaoa" && !m.parameters);
     const frozenQaoa = request.methods.some((m) => m.method === "qaoa" && m.parameters);
     // Several optimizers, or any but COBYLA, replay the saved optimizer set (Notebook 16), matched per entry.
     const optimizerMode = !frozenQaoa && (optimized.length > 1 || optimized.some((m) => m.optimizer?.method !== "cobyla"));
     const noiseStudy = data.comparisons.find((c) => c.noise);
     const optimizerSet = data.comparisons.find((c) => c.optimizers);
-    const example = data.comparisons.find((c) => !c.noise && !c.optimizers && !c.quantum_pca && c.subset_seed === (request.subset.seed === 7 ? 7 : 0))
-      ?? data.comparisons.find((c) => !c.noise && !c.optimizers && !c.quantum_pca);
+    const example = data.comparisons.find((c) => !c.noise && !c.optimizers && !c.quantum_pca && !c.compare_pca && c.subset_seed === (request.subset.seed === 7 ? 7 : 0))
+      ?? data.comparisons.find((c) => !c.noise && !c.optimizers && !c.quantum_pca && !c.compare_pca);
     const label = (m: SubmitRequest["methods"][number]) => {
       if (m.method !== "qaoa") return m.method;
       const noise = m.noise && (m.noise.gate || m.noise.readout)
@@ -386,6 +401,28 @@ export class FixtureApiClient implements ApiClient {
   }
 
   /** Quantum-assisted PCA (#71/#72): replay the real live run with the same k, matched per method. */
+  /** #78: every method on both representations, classical first, as the server orders them. */
+  private replayPcaComparison(request: SubmitRequest, data: FixtureData, idempotencyKey: string, body: string) {
+    const k = request.preprocessing.pca_components;
+    const saved = data.comparisons.find((c) => c.compare_pca === k);
+    const runIds: string[] = [];
+    const unmatched: string[] = [];
+    for (const branch of ["classical", "quantum"]) {
+      for (const m of request.methods) {
+        const plain = m.method !== "qaoa" || (!m.parameters && !m.noise && (m.optimizer?.method ?? "cobyla") === "cobyla");
+        const id = !plain ? undefined : saved?.runs.find((r) => r.method === m.method && r.representation === branch && !runIds.includes(r.run_id))?.run_id;
+        if (id) runIds.push(id);
+        else if (branch === "classical") unmatched.push(m.method === "qaoa" ? "QAOA (with these settings)" : m.method);
+      }
+    }
+    if (unmatched.length) {
+      this.fail(422, "no_fixture_example", `Fixture mode has no saved PCA comparison example for: ${unmatched.join(", ")}`
+        + (saved ? "." : ` at k = ${k}.`) + " Saved: K-Means, spectral and QAOA (COBYLA, ideal) at k = 2 and 4. The live API would run it.",
+        { field: "methods" });
+    }
+    return this.register(runIds, data.runs, idempotencyKey, body);
+  }
+
   private replayQuantumPca(request: SubmitRequest, data: FixtureData, idempotencyKey: string, body: string) {
     const k = request.preprocessing.pca_components;
     const saved = data.comparisons.find((c) => c.quantum_pca === k);
@@ -423,6 +460,7 @@ export class FixtureApiClient implements ApiClient {
       run_id: runId, comparison_id: cid ?? envelope.comparison_id, method: envelope.method, state,
       noise: envelope.method === "qaoa" ? conditionOf(envelope) : null,
       optimizer: envelope.method === "qaoa" ? envelope.record.configuration.optimizer?.method ?? null : null,
+      representation: envelope.representation_comparison ? envelope.representation_fit?.branch ?? null : null,
       // A quantum-assisted PCA submission's first run fits the representation first (the real stage name).
       stage: state === "running"
         ? (envelope.representation_fit && entry?.runIds[0] === runId ? "representation_fit" : runningStage(envelope)) : null,
@@ -497,7 +535,7 @@ export class FixtureApiClient implements ApiClient {
     const text = file === "record.json"
       ? JSON.stringify(envelope.record, null, 1)
       : file === FIT_EXPORT
-        ? (fitId ? JSON.stringify((await loadQuantumPcaRuns()).fits[fitId] ?? null, null, 1) : undefined)
+        ? (fitId ? JSON.stringify((await loadFits())[fitId] ?? null, null, 1) : undefined)
         : (await loadExports())[runId]?.[file];
     if (text === undefined) {
       const optimizerRun = (await loadOptimizerRuns()).runs.some((r) => r.run_id === runId);

@@ -102,6 +102,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
                         {METHOD_LABELS[s.method] ?? humanReason(s.method)}
                         {s.optimizer && <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-normal text-secondary-foreground">{OPTIMIZER_LABELS[s.optimizer] ?? s.optimizer}</span>}
                         {s.noise && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">{NOISE_LABELS[s.noise]}</span>}
+                        {s.representation && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-normal text-accent-foreground">{s.representation === "classical" ? "classical PCA" : "quantum-assisted PCA"}</span>}
                       </td>
                       <td data-label="Run" className={td}><code className="font-mono text-xs text-muted-foreground" title={s.run_id}>{shortId(s.run_id)}</code></td>
                       <td data-label="Status" className={td}><StatusBadge state={s.state} /></td>

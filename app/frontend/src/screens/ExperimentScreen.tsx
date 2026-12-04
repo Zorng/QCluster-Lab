@@ -100,10 +100,12 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
               <NumberField label="Samples" value={form.nSamples} onChange={(v) => set("nSamples", v)} error={errors.nSamples} min={2} />
               <NumberField label="Seed" value={form.subsetSeed} onChange={(v) => set("subsetSeed", v)} error={errors.subsetSeed} min={0} />
             </div>
-            {form.reduction === "quantum_pca" && (
+            {(form.reduction === "quantum_pca" || form.reduction === "compare_pca") && (
               <p className="rounded-md bg-secondary/60 px-3 py-2 text-sm text-secondary-foreground">
-                Quantum-assisted PCA: {form.pcaComponents} dimensions fitted on the <strong>full dataset</strong> (simulated);
-                the methods cluster <strong>these {Number.isFinite(form.nSamples) ? form.nSamples : "?"} samples</strong>.
+                {form.reduction === "compare_pca" ? "Classical and quantum-assisted PCA" : "Quantum-assisted PCA"}: {form.pcaComponents} dimensions
+                fitted on the <strong>full dataset</strong> (simulated);
+                the methods cluster <strong>these {Number.isFinite(form.nSamples) ? form.nSamples : "?"} samples</strong>
+                {form.reduction === "compare_pca" ? ", the same ones on both representations" : ""}.
               </p>
             )}
           </fieldset>

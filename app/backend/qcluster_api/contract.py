@@ -202,6 +202,12 @@ def fit_source(record: dict[str, Any]) -> str | None:
     return source if isinstance(source, str) and FIT_ID.match(source) else None
 
 
+def is_paired(record: dict[str, Any]) -> bool:
+    """A run of a classical-versus-quantum PCA comparison (#78), from its own record."""
+    metadata = ((record.get("configuration") or {}).get("representation") or {}).get("input_metadata") or {}
+    return bool(metadata.get("paired_representation"))
+
+
 def fit_summary(fit: dict[str, Any] | None, source: str) -> dict[str, Any]:
     """What a results view needs from a fit record; its cost is charged here, never inside a run."""
     if fit is None:
@@ -214,10 +220,43 @@ def fit_summary(fit: dict[str, Any] | None, source: str) -> dict[str, Any]:
                                "scaling": population.get("scaling"), "labels_used": population.get("labels_used")},
             "feature_order": population.get("feature_names"), "settings": fit.get("settings"),
             "resources": fit.get("resources"), "timing": fit.get("timing"),
-            "fit_input_sha256": (fit.get("fit_input") or {}).get("input_sha256"), "created_at": fit.get("created_at")}
+            "fit_input_sha256": (fit.get("fit_input") or {}).get("input_sha256"), "created_at": fit.get("created_at"),
+            "captured_variance": fit.get("captured_variance"), "paired": bool(fit.get("paired"))}
 
 
-def envelope(record: dict[str, Any], comparison_id: str | None, representation_fit: dict[str, Any] | None = None) -> dict[str, Any]:
+def representation_comparison(classical: dict[str, Any] | None, quantum: dict[str, Any] | None,
+                              ids: dict[str, str | None]) -> dict[str, Any]:
+    """#78: the two fits of one paired submission side by side, with a basis-invariant agreement.
+
+    Each fit's cost is charged once, here, never inside a run. A missing or failed fit is reported with
+    its reason; nothing is filled in from the other branch.
+    """
+    from quantum_clustering.full_pca_experiment import fit_axes, subspace_agreement
+
+    branches = {}
+    for branch, fit in (("classical", classical), ("quantum", quantum)):
+        branches[branch] = fit_summary(fit, ids[branch]) if ids[branch] else {
+            "available": False, "representation_id": None, "reason": "no fit was made for this branch"}
+    agreement, reason = None, None
+    if classical is None or quantum is None:
+        reason = "a fit record is missing"
+    elif classical.get("status") != "completed" or quantum.get("status") != "completed":
+        failed = [b for b, f in (("classical", classical), ("quantum", quantum)) if f.get("status") != "completed"]
+        reason = f"no agreement: the {' and '.join(failed)} fit did not complete"
+    elif (classical.get("fit_input") or {}).get("input_sha256") != (quantum.get("fit_input") or {}).get("input_sha256"):
+        reason = "the two fits were made on different scaled inputs; they are not comparable"
+    else:
+        agreement = subspace_agreement(fit_axes(classical), fit_axes(quantum))
+    population = (classical or quantum or {}).get("fit_population") or {}
+    return {"available": agreement is not None, "reason": reason, "agreement": agreement, "branches": branches,
+            "population": {"n_samples": population.get("n_samples"), "n_features": len(population.get("feature_names") or []),
+                           "scaling": population.get("scaling"), "labels_used": population.get("labels_used")},
+            "same_fit_input": None if classical is None or quantum is None else
+            (classical.get("fit_input") or {}).get("input_sha256") == (quantum.get("fit_input") or {}).get("input_sha256")}
+
+
+def envelope(record: dict[str, Any], comparison_id: str | None, representation_fit: dict[str, Any] | None = None,
+             paired: dict[str, Any] | None = None) -> dict[str, Any]:
     run_id = record["run_id"]
     links = {name: f"{API_PREFIX}/runs/{run_id}/exports/{name}" for name in EXPORT_FILES}
     out = {"run_id": run_id, "comparison_id": comparison_id, "method": method_of(record),
@@ -226,4 +265,6 @@ def envelope(record: dict[str, Any], comparison_id: str | None, representation_f
     if representation_fit is not None:
         out["representation_fit"] = representation_fit
         links[FIT_EXPORT] = f"{API_PREFIX}/runs/{run_id}/exports/{FIT_EXPORT}"
+    if paired is not None:
+        out["representation_comparison"] = paired
     return out

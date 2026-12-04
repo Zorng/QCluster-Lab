@@ -18,7 +18,7 @@ function stageSettings(stage: Stage, form: FormState): unknown {
   switch (stage) {
     case "data": return [form.datasetId, form.features];
     case "preprocessing": return [form.scaling];
-    case "representation": return [form.reduction, form.pcaComponents, form.reduction === "quantum_pca" ? form.quantumSeed : null];
+    case "representation": return [form.reduction, form.pcaComponents, form.reduction === "quantum_pca" || form.reduction === "compare_pca" ? form.quantumSeed : null];
     case "clustering": return [form.nSamples, form.subsetSeed, form.methods, form.metrics, form.graph, form.kmeans, form.qaoa];
     default: return null;
   }
@@ -87,7 +87,7 @@ const fmt = (n: number | null | undefined) => (n == null || !Number.isFinite(n) 
 export function expectedOutput(stage: Stage, form: FormState, validation: DatasetValidation | null): string {
   const rows = validation?.n_rows ?? null;
   const k = form.features.length;
-  const quantum = form.reduction === "quantum_pca";
+  const quantum = form.reduction === "quantum_pca" || form.reduction === "compare_pca";
   switch (stage) {
     case "data":
       return `${fmt(rows)} samples × ${k} features (the diagnosis is kept for evaluation only)`;
@@ -97,6 +97,7 @@ export function expectedOutput(stage: Stage, form: FormState, validation: Datase
         : `${form.scaling === "zscore" ? "z-score" : "range"} scaling fitted on the ${fmt(form.nSamples)} clustered samples, without labels`;
     case "representation":
       if (form.reduction === "none") return `${fmt(form.nSamples)} samples × ${k} scaled features (no reduction)`;
+      if (form.reduction === "compare_pca") return `${fmt(rows)} samples × ${k} features → ${form.pcaComponents} classical components AND ${form.pcaComponents} measured components (simulated), same population; the ${fmt(form.nSamples)} clustered samples' rows of each are used`;
       if (quantum) return `${fmt(rows)} samples × ${k} features → ${form.pcaComponents} measured components (simulated); the ${fmt(form.nSamples)} clustered samples' rows are used`;
       return `${fmt(form.nSamples)} samples × ${k} features → ${form.pcaComponents} retained components, fitted on the clustered subset`;
     case "clustering": {
@@ -121,14 +122,16 @@ export function methodSummary(form: FormState): string {
     const noise = conditions.length === 1 && conditions[0] === "ideal" ? "" : `; ${conditions.map((c) => NOISE_LABELS[c]).join(", ")}`;
     parts.push(`QAOA (${angles}${noise})`);
   }
-  return parts.join(", ") || "no method selected";
+  const methods = parts.join(", ") || "no method selected";
+  return form.reduction === "compare_pca" && parts.length ? `${methods}, each on classical and quantum-assisted PCA` : methods;
 }
 
 /** The compact summary shown beside every stage. */
 export function summaryItems(form: FormState, validation: DatasetValidation | null): [Stage, string, string][] {
   const representation = form.reduction === "none" ? "None"
     : form.reduction === "pca" ? `Classical PCA, ${form.pcaComponents} components`
-      : `Quantum-assisted PCA, ${form.pcaComponents} components (seed ${form.quantumSeed})`;
+      : form.reduction === "compare_pca" ? `Classical vs quantum-assisted PCA, ${form.pcaComponents} components (seed ${form.quantumSeed})`
+        : `Quantum-assisted PCA, ${form.pcaComponents} components (seed ${form.quantumSeed})`;
   return [
     ["data", "Data", `${form.datasetId.toUpperCase()} · ${form.features.length} features${validation?.n_rows ? ` · ${validation.n_rows} rows` : ""}`],
     ["preprocessing", "Preprocessing", form.scaling === "zscore" ? "z-score" : "range"],

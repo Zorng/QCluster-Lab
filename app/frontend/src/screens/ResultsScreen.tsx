@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { EXPORT_FILES, FIT_EXPORT, type RepresentationFit, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
 import { conditionOf } from "../api/fixtureClient";
+import { PairedComparison } from "./PairedComparison";
 import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatCard, StatusBadge } from "../components/common";
 import { CircuitDiagram } from "../components/CircuitDiagram";
 import { ProjectionPlot } from "../components/ProjectionPlot";
@@ -47,8 +48,13 @@ export function ResultsScreen({ api, runIds, onBack, backLabel = "Back to runs",
       )}
       {runs.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading results…</p>}
       {runs.status === "error" && <p role="alert" className="reason text-sm text-destructive">Could not load the results: {runs.message}</p>}
-      {runs.status === "ready" && runs.data.length === 1 && <RunDetail api={api} run={runs.data[0]} onOpen={onOpen} />}
-      {runs.status === "ready" && runs.data.length > 1 && <ComparisonTable runs={runs.data} onOpen={onOpen} />}
+      {runs.status === "ready" && (() => {
+        // #78: a classical-versus-quantum PCA submission compares representations first (also when only one run saved a record).
+        const paired = runs.data.length > 1 || runIds.length > 1 ? runs.data.find((r) => r.representation_comparison)?.representation_comparison : undefined;
+        if (paired) return <PairedComparison runs={runs.data} comparison={paired} onOpen={onOpen} />;
+        if (runs.data.length === 1) return <RunDetail api={api} run={runs.data[0]} onOpen={onOpen} />;
+        return runs.data.length > 1 ? <ComparisonTable runs={runs.data} onOpen={onOpen} /> : null;
+      })()}
     </>
   );
 }
