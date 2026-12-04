@@ -50,7 +50,7 @@ describe("ProjectionPlot", () => {
   it("shows the same tooltip on hover and keyboard focus, cluster first", async () => {
     const user = userEvent.setup();
     render(<ProjectionPlot projection={projection} sampleIds={["a", "b"]} labels={[0, 1]} references={{ a: "B", b: "M" }} />);
-    await user.hover(screen.getByRole("img", { name: /Sample b, cluster 1/ }));
+    await user.hover(screen.getByRole("img", { name: /Sample b, Cluster 1/ }));
     expect(screen.getByRole("tooltip")).toHaveTextContent("Cluster 1Sample b");
     await user.unhover(screen.getByRole("img", { name: /Sample b/ }));
     await user.tab();
@@ -61,8 +61,8 @@ describe("ProjectionPlot", () => {
   it("shows reference diagnoses only when asked, and offers a table view", async () => {
     const user = userEvent.setup();
     render(<ProjectionPlot projection={projection} sampleIds={["a", "b"]} labels={[0, 1]} references={{ a: "B", b: "M" }} />);
-    await user.click(screen.getByRole("checkbox", { name: /reference diagnoses/ }));
-    expect(screen.getByRole("img", { name: "Sample a, cluster 0, reference B" })).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /diagnosis/ }));
+    expect(screen.getByRole("img", { name: "Sample a, Cluster 0, reference B" })).toBeInTheDocument();
     expect(screen.getByText("Coordinates as a table")).toBeInTheDocument();
   });
 

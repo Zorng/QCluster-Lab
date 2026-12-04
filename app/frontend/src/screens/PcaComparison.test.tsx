@@ -62,15 +62,15 @@ describe("classical versus quantum-assisted PCA (#78)", () => {
     expect((await screen.findAllByText("quantum-assisted PCA", {}, { timeout: 3000 })).length).toBeGreaterThan(0);
 
     const fits = await screen.findByRole("region", { name: "Representation comparison" }, { timeout: 4000 });
-    expect(fits).toHaveTextContent("Both fitted once on the same 569 samples × 30 features (z-score, labels not used), at 2 dimensions.");
+    expect(fits).toHaveTextContent("Both fitted once on the same 569 × 30 z-scored samples, 2 dimensions.");
     const variance = within(fits).getByRole("rowheader", { name: /Captured variance/ }).closest("tr")!;
     expect(variance.textContent).toMatch(/\d+\.\d%.*\d+\.\d%/);
     const discovery = within(fits).getByRole("rowheader", { name: "Discovery shots" }).closest("tr")!;
     expect(discovery).toHaveTextContent("0");
     expect(discovery).toHaveTextContent("1,048,576");                           // classical: none; measured: counted
     expect(within(fits).getByLabelText("Subspace agreement")).toHaveTextContent(/mean cos².*0\.99\d/);
-    expect(fits).toHaveTextContent(/never compared one by one/);
-    expect(fits).toHaveTextContent(/not a hardware speed-up/);
+    expect(fits).toHaveTextContent(/not individual axes/);
+    expect(fits).toHaveTextContent(/simulator time/);
 
     const runs = screen.getByRole("region", { name: "Clustering on each representation" });
     const groups = within(runs).getAllByRole("rowheader").map((h) => h.textContent);

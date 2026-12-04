@@ -2,7 +2,7 @@
 // of the full-width banners. A button with aria-expanded and a small panel; Escape or a click outside
 // closes it.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Cpu, Database, Server } from "lucide-react";
+import { Cpu, Database, Info, Server } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 function Indicator({ label, icon, tone, children }: { label: string; icon: ReactNode; tone: string; children: ReactNode }) {
@@ -22,7 +22,7 @@ function Indicator({ label, icon, tone, children }: { label: string; icon: React
     <div ref={ref} className="relative">
       <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}
         className={cn("press inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium", tone)}>
-        {icon}{label}<ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} aria-hidden="true" />
+        {icon}{label}<Info className={cn("size-3.5 opacity-60 transition-opacity", open && "opacity-100")} aria-hidden="true" />
       </button>
       {open && (
         <div id={panel} role="note" className="absolute right-0 top-9 z-40 w-[min(22rem,calc(100vw-2rem))] rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md">

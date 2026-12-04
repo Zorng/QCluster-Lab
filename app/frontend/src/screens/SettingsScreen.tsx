@@ -54,7 +54,7 @@ export function SettingsScreen({ settings, onChange }: Props) {
       </Section>
 
       <Section title="Run defaults" id="defaults-title"
-        description="What a new Experiment form starts from. Presets still set their own subset size, seed and methods; the experiment already open keeps its values.">
+        description="Starting values for new experiments. Presets still set their own.">
         <form className="space-y-6" onSubmit={(e) => {
           e.preventDefault();
           if (!valid) return;

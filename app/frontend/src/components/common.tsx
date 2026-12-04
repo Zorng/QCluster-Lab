@@ -4,6 +4,7 @@ import type { Counters, JobState, MetricValue as Metric } from "../api/types";
 import { cn } from "@/lib/utils";
 import { formatNumber, humanReason } from "../state/format";
 import { useSettings } from "../state/settings";
+import type { ClusterName } from "../state/clusters";
 
 /** The one cluster palette (validated with the dataviz checks): shape and colour both encode the cluster. */
 export const CLUSTER_STYLE = [
@@ -115,14 +116,17 @@ export function Section({ title, description, children, id, actions, className }
   );
 }
 
-export function ClusterSizes({ sizes }: { sizes: Record<string, number> | null | undefined }) {
+export function ClusterSizes({ sizes, names }: { sizes: Record<string, number> | null | undefined; names?: Map<number, ClusterName> }) {
   if (!sizes) return <p className="text-sm text-muted-foreground">No clusters: the run returned no partition.</p>;
   const total = Object.values(sizes).reduce((a, b) => a + b, 0);
   return (
     <ul className="space-y-2.5" aria-label="Cluster sizes">
       {Object.entries(sizes).map(([label, size]) => (
-        <li key={label} className="grid grid-cols-[5.5rem_1fr_5.5rem] items-center gap-3 text-sm">
-          <span className="text-muted-foreground">Cluster {label}</span>
+        <li key={label} className="grid grid-cols-[minmax(7rem,auto)_1fr_5.5rem] items-center gap-3 text-sm">
+          <span>
+            <span className="block">{names?.get(Number(label))?.name ?? `Cluster ${label}`}</span>
+            {names?.get(Number(label))?.detail && <span className="block text-xs text-muted-foreground">{names.get(Number(label))!.detail}</span>}
+          </span>
           <span className="h-2 rounded-full bg-muted" aria-hidden="true">
             <span className="block h-2 rounded-full" style={{ width: `${(100 * size) / Math.max(total, 1)}%`, background: CLUSTER_STYLE[Number(label) % 2]?.color }} />
           </span>

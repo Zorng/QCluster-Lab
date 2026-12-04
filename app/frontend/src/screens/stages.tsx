@@ -25,7 +25,7 @@ export function FeatureSelection({ validation, form, errors, onChange }: StagePr
     onChange({ ...form, features: on ? all.filter((f) => f === name || form.features.includes(f)) : form.features.filter((f) => f !== name) });
   return (
     <Section title={`Features (${form.features.length} of ${all.length} selected)`} id="features-title"
-      description={`“${validation.reference?.name}” is not listed: it is reference data for evaluation only.`}
+      description="The diagnosis is not offered: it is the answer key, used only to score results afterwards."
       actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="press" onClick={() => onChange({ ...form, features: [...all] })}>Select all</Button>
@@ -140,24 +140,21 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
             </div>
             <FieldError id="qpca-components-error" message={errors.pcaComponents} />
             <FieldError id="qpca-error" message={errors.reduction} />
-            <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-              <li><strong className="text-foreground">Fitted on the full dataset:</strong> all {validation.n_rows ?? "WDBC"} samples × {all.length} features, z-score.
-                The {form.pcaComponents} retained dimensions are what the methods see.</li>
-              <li><strong className="text-foreground">Clustered on your subset:</strong> the samples you choose in Clustering (for example 8 for QAOA),
-                not all {validation.n_rows ?? ""} samples.</li>
-              {preset && <li>Simulated measurement with a fixed budget: {preset.phase_bits} phase bits, {preset.discovery_shots.toLocaleString("en-US")} discovery shots,
-                {" "}{preset.tomography_shots_per_basis.toLocaleString("en-US")} shots × {preset.tomography_settings} tomography settings. Not hardware.</li>}
-              <li>If the subspace cannot be resolved, the run fails with the reason; it never falls back to classical PCA.</li>
+            <ul className="space-y-1 text-muted-foreground">
+              <li><strong className="text-foreground">Fitted on the full dataset:</strong> {validation.n_rows ?? "all"} × {all.length}, z-score.</li>
+              <li><strong className="text-foreground">Clustered on your subset:</strong> the samples chosen in Clustering.</li>
               {form.reduction === "compare_pca" && (
-                <>
-                  <li><strong className="text-foreground">Paired:</strong> classical PCA (covariance eigenvectors) is fitted on the same rows,
-                    features, z-score transform and dimension. Every method runs on both, with the same samples, seeds, budgets and one
-                    shared graph bandwidth: {runCount(form)} runs (at most {MAX_COMPARE_RUNS}).</li>
-                  <li>Results compare the two subspaces (captured variance, basis-invariant agreement) and the clustering on each.
-                    Measured axes are not ordered components, and simulated time is not a hardware speed-up.</li>
-                </>
+                <li><strong className="text-foreground">Paired:</strong> classical PCA on the same data; every method runs on both — {runCount(form)} runs (at most {MAX_COMPARE_RUNS}).</li>
               )}
+              <li>A failed fit fails its runs; it never falls back to classical PCA.</li>
             </ul>
+            {preset && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer hover:text-foreground">Measurement budget (simulated)</summary>
+                <p className="mt-1">{preset.phase_bits} phase bits · {preset.discovery_shots.toLocaleString("en-US")} discovery shots ·{" "}
+                  {preset.tomography_shots_per_basis.toLocaleString("en-US")} shots × {preset.tomography_settings} tomography settings. Not hardware.</p>
+              </details>
+            )}
           </div>
         )}
       </fieldset>
