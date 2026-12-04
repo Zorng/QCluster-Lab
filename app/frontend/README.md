@@ -98,6 +98,9 @@ the same absolute path as `QCLUSTER_STUDIES_DIR` to `npm run test:live`. Each te
 ```sh
 QCLUSTER_RESULTS_DIR=/tmp/qc-live .venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8765   # repo root
 QCLUSTER_API_URL=http://127.0.0.1:8765/api/v1 QCLUSTER_RESULTS_DIR=/tmp/qc-live npm run test:live                         # app/frontend
+# Browser storage after server cleanup (#76, #77): a second backend with cleanup on
+QCLUSTER_RESULTS_DIR=/tmp/qc-clean QCLUSTER_CLEANUP=1 QCLUSTER_CLEANUP_INTERVAL_SECONDS=1 .venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8001   # repo root
+QCLUSTER_CLEANUP_API_URL=http://127.0.0.1:8001/api/v1 QCLUSTER_CLEANUP_RESULTS_DIR=/tmp/qc-clean npm run test:live                 # app/frontend
 ```
 
 ## Look and layout
@@ -158,10 +161,17 @@ A new experiment is configured as one connected pipeline:
   (K-Means → spectral clustering → QAOA columns), with each run's details (circuit, resources,
   provenance, exports) one click away and *Back to the comparison*.
 
-**Experiment history** lists experiments submitted from this browser (live mode keeps them in
-`localStorage`; fixture replays only for the session), each opening its grouped results; *All saved
-runs* lists every record on the server, and *Saved studies* the notebooks' saved studies. No backend
-behaviour changed: grouping uses the comparison ID the API already returns.
+**Experiment history** is owned by the browser (#76): IndexedDB keeps every experiment submitted or
+imported here and, once its runs finish, its complete result bundle (records, exports, fits). Results
+then open, compare and export **without the backend**. The order is fixed by the contract (#77):
+download → check the SHA-256 and schema → commit one IndexedDB transaction → acknowledge receipt, so
+the server may delete its temporary copy only after the browser really has it. A results page and
+each history entry say which copy is shown and what is missing (still running, not saved yet with the
+reason and *Retry*, saved, server told, or unavailable because the server removed or never had it).
+*Export* writes one self-contained file, *Import* validates it (digest, schema, mode) and never
+overwrites another experiment, *Delete* asks twice. Fixture replays are kept as *demonstrations* in
+a separate database. History is per browser and site: clearing site data empties it. *All saved
+runs* lists what the server still holds, and *Saved studies* the notebooks' saved studies.
 
 | Stage | Content and states |
 |---|---|
@@ -182,7 +192,9 @@ behaviour changed: grouping uses the comparison ID the API already returns.
 | `src/api/httpClient.ts` | Live adapter (#26): the same interface over `fetch`. Server errors become `ApiError` with the contract's code and field; an unreachable server is a plain error, so a retry reuses the same Idempotency-Key |
 | `src/state/form.ts` | Defaults, presets, validation and serialization to the `POST /runs` body |
 | `src/state/experiment.ts` | The pipeline's stages: which settings each owns, status, review flags, expected outputs, the summary |
-| `src/state/history.ts` | Experiments submitted from this browser (`localStorage`, checked on load) |
+| `src/state/history.ts` | Reads the pre-#76 localStorage list once, to migrate it |
+| `src/storage/experiments.ts` | IndexedDB store: experiments and bundles, transactional save, validation, export / import / delete |
+| `src/storage/sync.ts` | Save-then-acknowledge flow, reconnecting pending jobs, migration, and a client that serves a stored bundle offline |
 | `src/state/usePolling.ts` | Polling that stops when runs finish or the view unmounts |
 | `src/screens/`, `src/components/` | Screens and shared pieces (status in words, unavailable metrics with reasons) |
 

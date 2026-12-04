@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import { FixtureApiClient } from "./api/fixtureClient";
@@ -245,5 +245,38 @@ describe("App in fixture mode", () => {
     await user.click(screen.getByRole("radio", { name: /Classical PCA/ }));
     expect(screen.getByText("expected · not computed yet")).toBeInTheDocument();
     expect(screen.getByTestId("expected-output")).toHaveTextContent("40 samples × 30 features → 2 retained components");
+  });
+
+  it("keeps finished results in the browser: readable and exportable with the server gone (#76)", async () => {
+    const { user } = setup();
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    await continueTo(user, "review");
+    await user.click(screen.getByRole("button", { name: "Run 3 experiments" }));
+    expect(await screen.findByText(/Saved in this browser; the server was told it may remove its copy/, {}, { timeout: 4000 })).toBeInTheDocument();
+    cleanup();                                                                   // close the tab
+
+    // Reopen with a server that answers nothing: history and results come from IndexedDB.
+    const offline = new FixtureApiClient({ delayMs: 0 });
+    const down = () => Promise.reject(new Error("Cannot reach the API"));
+    for (const name of ["getComparison", "getRun", "exportFile", "getRunStatus", "getBundle", "listRuns"] as const) {
+      vi.spyOn(offline, name).mockImplementation(down);
+    }
+    const again = userEvent.setup();
+    render(<App api={offline} pollIntervalMs={5} />);
+    await openHistory(again, "Experiments");
+    const list = await screen.findByRole("list", { name: "Experiments" });
+    expect(list).toHaveTextContent("demonstration");
+    await again.click(within(list).getByRole("button", { name: /3 runs/ }));
+    expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText(/Readable without the server/)).toBeInTheDocument();
+    const qaoa = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("QAOA"))!;
+    await again.click(qaoa);
+    await again.click(await screen.findByRole("tab", { name: "Provenance" }));
+    const exportButton = await screen.findByRole("button", { name: /record\.json/ });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await again.click(exportButton);
+    await waitFor(() => expect(click).toHaveBeenCalled());                       // exported from the saved copy
+    expect(offline.exportFile).not.toHaveBeenCalled();
   });
 });

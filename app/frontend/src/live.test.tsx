@@ -7,21 +7,30 @@
 // Saved studies (#65): start the backend with QCLUSTER_STUDIES_DIR=app/backend/tests/fixtures/studies/real
 // and pass the same folder as QCLUSTER_STUDIES_DIR here; the second test opens every study in the UI.
 //
+// Browser storage and server cleanup (#76, #77): start a second backend with cleanup ON and a short sweep,
+//   QCLUSTER_RESULTS_DIR=/tmp/qc-clean QCLUSTER_CLEANUP=1 QCLUSTER_CLEANUP_INTERVAL_SECONDS=1 \
+//     .venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8001
+// and pass QCLUSTER_CLEANUP_API_URL=http://127.0.0.1:8001/api/v1 QCLUSTER_CLEANUP_RESULTS_DIR=/tmp/qc-clean.
+//
 // It clicks through the UI like a user (Small QAOA preset: K-Means, spectral and QAOA on 12 WDBC
 // samples), then checks that what the UI submitted, received and shows agrees with the record files
 // the backend saved: run IDs, configuration, assignments, metrics and every export.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
-import { continueTo, toStage } from "./test/pipeline";
+import { continueTo, openHistory, toStage } from "./test/pipeline";
+import { ApiError } from "./api/types";
+import { ExperimentStore } from "./storage/experiments";
 import { HttpApiClient } from "./api/httpClient";
 import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest } from "./api/types";
 
 const url = process.env.QCLUSTER_API_URL;
 const resultsDir = process.env.QCLUSTER_RESULTS_DIR;
 const studiesDir = process.env.QCLUSTER_STUDIES_DIR;
+const cleanupUrl = process.env.QCLUSTER_CLEANUP_API_URL;
+const cleanupDir = process.env.QCLUSTER_CLEANUP_RESULTS_DIR;
 
 describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)", () => {
   it("runs the Small QAOA preset through the UI; everything agrees with the backend's saved files", async () => {
@@ -151,5 +160,53 @@ describe.skipIf(!url || !resultsDir)("live quantum-assisted PCA through the UI (
     expect(view).toHaveTextContent((fit.resources!.discovery_shots ?? 0).toLocaleString("en-US"));
     const exported = await (await api.exportFile(envelope.run_id, "representation_fit.json")).text();
     expect(JSON.parse(exported)).toEqual(JSON.parse(saved));                             // the saved fit record itself
+  }, 180000);
+});
+
+describe.skipIf(!cleanupUrl)("live browser storage after server cleanup (#76, #77)", () => {
+  it("saves the bundle, confirms receipt, survives the server deleting its copy, and reads with the backend gone", async () => {
+    const api = new HttpApiClient(cleanupUrl!);
+    const submit = vi.spyOn(api, "submitRuns");
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+    await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
+    await toStage(user, "review");
+    await user.click(screen.getByRole("button", { name: "Run 2 experiments" }));                // K-Means + spectral
+    await screen.findByText(/Saved in this browser; the server was told it may remove its copy/, {}, { timeout: 120000 });
+    const response = await submit.mock.results[0].value;
+    const comparisonId: string = response.comparison_id;
+    const runIds: string[] = response.runs.map((r: { run_id: string }) => r.run_id);
+
+    // The server removes its copy once the receipt is confirmed (cleanup ON, 1 s sweep).
+    await waitFor(async () => {
+      const gone = await api.getComparison(comparisonId).then(() => null, (error) => error);
+      expect(gone).toBeInstanceOf(ApiError);
+      expect((gone as ApiError).status).toBe(410);
+      expect((gone as ApiError).body.details?.reason).toBe("received");
+    }, { timeout: 15000, interval: 500 });
+    if (cleanupDir) for (const id of runIds) expect(existsSync(join(cleanupDir, id))).toBe(false);
+    await expect(api.getRun(runIds[0])).rejects.toMatchObject({ status: 410 });
+
+    // Reopen the app with NO backend: the results come from IndexedDB.
+    cleanup();
+    const down = new HttpApiClient("http://127.0.0.1:9/api/v1");
+    const again = userEvent.setup();
+    render(<App api={down} pollIntervalMs={250} />);
+    await openHistory(again, "Experiments");
+    await again.click(within(await screen.findByRole("list", { name: "Experiments" })).getByRole("button", { name: /2 runs/ }));
+    expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/Readable without the server/)).toBeInTheDocument();
+
+    // The stored copy is exactly what the server sent (records keep their run IDs and metrics).
+    const store = await ExperimentStore.open("live");
+    const bundle = (await store.bundle(comparisonId))!;
+    expect(bundle.runs.map((r) => r.run_id)).toEqual(runIds);
+    expect(bundle.complete).toBe(true);
+    for (const run of bundle.runs) {
+      expect(run.envelope!.record.metrics.silhouette.value).toEqual(expect.any(Number));
+      expect(Object.keys(run.exports).sort()).toEqual(["input_features.csv", "record.csv", "summary.csv"]);
+    }
+    expect((await store.get(comparisonId))).toMatchObject({ status: "saved", receipt: "confirmed", job_token: null });
+    store.close();
   }, 180000);
 });

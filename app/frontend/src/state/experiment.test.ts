@@ -1,6 +1,6 @@
 import { defaultForm } from "./form";
 import { canOpen, configFingerprint, errorsFor, expectedOutput, freshWizard, needsReview, stageStatus, upstreamFingerprint, type WizardState } from "./experiment";
-import { loadExperiments, rememberExperiment, type ExperimentEntry } from "./history";
+import { loadExperiments, type ExperimentEntry } from "./history";
 
 const features = Array.from({ length: 30 }, (_, i) => `f${i}`);
 const form = defaultForm(features);
@@ -49,20 +49,11 @@ describe("experiment pipeline state", () => {
   });
 });
 
-describe("experiment history storage", () => {
+describe("pre-#76 experiment list (migrated once)", () => {
   const entry = (id: string): ExperimentEntry => ({ comparison_id: id, submitted_at: "2026-12-04T10:00:00Z", mode: "live", summary: [["Runs", "3"]], run_count: 3 });
-  const memory = () => { const data = new Map<string, string>(); return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }; };
-
-  it("keeps the newest first without duplicates", () => {
-    const store = memory();
-    rememberExperiment(entry("a"), store);
-    rememberExperiment(entry("b"), store);
-    expect(rememberExperiment(entry("a"), store).map((e) => e.comparison_id)).toEqual(["a", "b"]);
-  });
 
   it("survives corrupted or foreign storage", () => {
     expect(loadExperiments({ getItem: () => "{not json" })).toEqual([]);
     expect(loadExperiments({ getItem: () => JSON.stringify([{ nope: 1 }, entry("ok")]) }).map((e) => e.comparison_id)).toEqual(["ok"]);
-    expect(rememberExperiment(entry("x"), { getItem: () => null, setItem: () => { throw new Error("quota"); } })).toHaveLength(1);
   });
 });

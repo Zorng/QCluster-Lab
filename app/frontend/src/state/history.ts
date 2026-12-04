@@ -1,6 +1,5 @@
-// Experiments submitted from this browser, newest first. The API groups runs into comparisons but its
-// run list does not carry the comparison, so the app remembers what it submitted (backend unchanged).
-// Kept in localStorage; the runs themselves stay on the server.
+// The pre-#76 experiment list (localStorage). Browser-owned history now lives in IndexedDB
+// (src/storage/experiments.ts); this only reads the old list once, to migrate it.
 
 export interface ExperimentEntry {
   comparison_id: string;
@@ -12,7 +11,6 @@ export interface ExperimentEntry {
 }
 
 const KEY = "qcluster.experiments.v1";
-const MAX = 50;
 
 function valid(entry: unknown): entry is ExperimentEntry {
   const e = entry as ExperimentEntry;
@@ -27,11 +25,4 @@ export function loadExperiments(storage: Pick<Storage, "getItem"> | undefined = 
   } catch {
     return [];                                     // corrupted storage: start empty, never crash
   }
-}
-
-export function rememberExperiment(entry: ExperimentEntry,
-  storage: Pick<Storage, "getItem" | "setItem"> | undefined = globalThis.localStorage): ExperimentEntry[] {
-  const next = [entry, ...loadExperiments(storage).filter((e) => e.comparison_id !== entry.comparison_id)].slice(0, MAX);
-  try { storage?.setItem(KEY, JSON.stringify(next)); } catch { /* private mode or quota: keep in memory */ }
-  return next;
 }

@@ -10,7 +10,8 @@ import { DataToggle } from "./components/DataToggle";
 import { DatasetScreen } from "./screens/DatasetScreen";
 import { ExperimentScreen } from "./screens/ExperimentScreen";
 import { HistoryScreen, type HistoryView } from "./screens/HistoryScreen";
-import { ExperimentResults, ExperimentSummary, ReviewStage, StageFrame, Stepper } from "./screens/Pipeline";
+import { ExperimentSummary, ReviewStage, StageFrame, Stepper } from "./screens/Pipeline";
+import { StoredResults } from "./screens/StoredResults";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { FeatureSelection, RepresentationStage, ScalingStage } from "./screens/stages";
 import { SettingsContext, loadSettings, saveSettings, type Settings } from "./state/settings";
@@ -20,7 +21,9 @@ import {
   STAGES, STAGE_LABELS, configFingerprint, errorsFor, freshWizard, summaryItems, upstreamFingerprint,
   type Stage, type WizardState,
 } from "./state/experiment";
-import { loadExperiments, rememberExperiment, type ExperimentEntry } from "./state/history";
+import { loadExperiments } from "./state/history";
+import { ExperimentStore, type StoredExperiment } from "./storage/experiments";
+import { migrateLegacy, needsSync, newEntry, syncExperiment } from "./storage/sync";
 import type { Loadable } from "./state/loadable";
 
 type View = "pipeline" | "history" | "settings";
@@ -39,8 +42,10 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   const [view, setView] = useState<View>("pipeline");
   const [wizard, setWizard] = useState<WizardState>(freshWizard);
   const [historyView, setHistoryView] = useState<HistoryView>({ kind: "list", tab: "experiments" });
-  // Live experiments are remembered in this browser; fixture replays only for the session.
-  const [experiments, setExperiments] = useState<ExperimentEntry[]>(() => (api.mode === "live" ? loadExperiments().filter((e) => e.mode === "live") : []));
+  // Browser-owned history (#76): IndexedDB, one database for live runs and another for demonstrations.
+  const [store, setStore] = useState<ExperimentStore | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [experiments, setExperiments] = useState<StoredExperiment[]>([]);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [datasets, setDatasets] = useState<Loadable<DatasetSummary[]>>({ status: "loading" });
   const [datasetId, setDatasetId] = useState("wdbc");
@@ -89,6 +94,61 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     heading?.setAttribute("tabindex", "-1");
     heading?.focus();
   }, [screenKey]);
+
+  useEffect(() => {
+    let opened: ExperimentStore | null = null;
+    let cancelled = false;
+    ExperimentStore.open(api.mode).then(async (s) => {
+      opened = s;
+      if (cancelled) { s.close(); return; }
+      const MIGRATED = "qcluster.experiments.v1.migrated";
+      if (api.mode === "live" && !globalThis.localStorage?.getItem(MIGRATED)) {
+        await migrateLegacy(s, loadExperiments());           // the pre-#76 list: fetched again if the server still has it
+        try { globalThis.localStorage?.setItem(MIGRATED, "1"); } catch { /* private mode: migrate again next time, harmlessly */ }
+      }
+      setStore(s);
+      setExperiments(await s.list());
+    }, (error) => !cancelled && setStorageError(describeError(error)));
+    return () => { cancelled = true; opened?.close(); };
+  }, [api]);
+
+  const refreshExperiments = useCallback(async () => { if (store) setExperiments(await store.list()); }, [store]);
+
+  // Save finished experiments and acknowledge them, one at a time; resumes pending ones after a reload.
+  const syncing = useRef(false);
+  const lastTry = useRef(new Map<string, number>());
+  const syncNow = useCallback(async (only?: string) => {
+    if (!store || syncing.current) return;
+    syncing.current = true;
+    try {
+      for (const entry of await store.list()) {
+        if (only ? entry.comparison_id !== only : !needsSync(entry)) continue;
+        // A failing entry is retried every 10 s on its own (Retry tries at once); a running one every poll.
+        const tried = lastTry.current.get(entry.comparison_id) ?? 0;
+        if (!only && entry.last_error && Date.now() - tried < 10_000) continue;
+        lastTry.current.set(entry.comparison_id, Date.now());
+        await syncExperiment(api, store, entry);
+      }
+      setExperiments(await store.list());
+    } catch {
+      // The database was closed (the app is going away) or vanished: the next start resumes from what is stored.
+    } finally {
+      syncing.current = false;
+    }
+  }, [api, store]);
+  const pending = experiments.some(needsSync);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => void syncNow(), Math.max(pollIntervalMs, 5));
+    void syncNow();
+    return () => clearInterval(timer);
+  }, [pending, syncNow, pollIntervalMs]);
+  const retrySync = (comparisonId: string) => {
+    if (!store) return;
+    const entry = experiments.find((e) => e.comparison_id === comparisonId);
+    void store.update(comparisonId, { last_error: null, ...(entry?.receipt === "failed" ? { receipt: "pending" as const } : {}) })
+      .then(refreshExperiments).then(() => syncNow(comparisonId));
+  };
 
   useEffect(() => {
     api.getCapabilities().then(setCapabilities, () => setCapabilities(null));
@@ -162,11 +222,14 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     try {
       const response = await api.submitRuns(serializeForm(form, allFeatures), keyRef.current);
       keyRef.current = null;
-      const entry: ExperimentEntry = {
-        comparison_id: response.comparison_id, submitted_at: new Date().toISOString(), mode: api.mode,
-        summary: summaryItems(form, validated).map(([, label, value]) => [label, value]), run_count: response.runs.length,
-      };
-      setExperiments((list) => (api.mode === "live" ? rememberExperiment(entry) : [entry, ...list]));
+      // Kept as a pending job reference first, so closing the tab never loses it (#76).
+      const entry = newEntry({ comparison_id: response.comparison_id, submitted_at: new Date().toISOString(), mode: api.mode,
+                               summary: summaryItems(form, validated).map(([, label, value]) => [label, value]),
+                               run_count: response.runs.length, job_token: response.job_token ?? null });
+      if (store) {
+        await store.put(entry).catch((error) => setStorageError(describeError(error)));
+        await refreshExperiments();
+      }
       setComparisonId(response.comparison_id);
       setWizard((w) => ({ ...w, current: "results", submitted: configFingerprint(form),
         confirmed: { ...w.confirmed, review: upstreamFingerprint("review", form) } }));
@@ -179,7 +242,34 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     }
   };
 
-  const openExperiment = useCallback((entry: ExperimentEntry) => { setHistoryView({ kind: "experiment", entry }); go("history"); }, []);
+  const openExperiment = useCallback((entry: StoredExperiment) => { setHistoryView({ kind: "experiment", comparisonId: entry.comparison_id }); go("history"); }, []);
+  const renderExperiment = (id: string, extra: { changedSince?: boolean; onEdit?: () => void } = {}) => (
+    <StoredResults api={api} store={store} entry={experiments.find((e) => e.comparison_id === id)} comparisonId={id}
+      storageError={storageError} pollIntervalMs={pollIntervalMs} onRetry={() => retrySync(id)} {...extra} />
+  );
+  const download = (name: string, text: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: name });
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  const historyActions = {
+    onExport: async (id: string) => {
+      if (!store) throw new Error("Browser storage is unavailable.");
+      download(`qcluster-experiment-${id}.json`, await store.exportExperiment(id));
+    },
+    onDelete: async (id: string) => {
+      if (!store) throw new Error("Browser storage is unavailable.");
+      await store.remove(id);
+      await refreshExperiments();
+    },
+    onImport: async (file: File) => {
+      if (!store) throw new Error("Browser storage is unavailable.");
+      const result = await store.importExperiment(await file.text(), file.name);
+      await refreshExperiments();
+      return result.status === "imported" ? `Imported ${file.name}.` : `${file.name} is already in this browser; nothing changed.`;
+    },
+  };
   const devToggle = api.mode === "fixture" && import.meta.env.DEV;
   const stage = wizard.current;
 
@@ -312,10 +402,8 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
                         onSubmit={() => void submit()} onOpen={openStage} />
                     </StageFrame>
                   )}
-                  {stage === "results" && comparisonId && (
-                    <ExperimentResults api={api} comparisonId={comparisonId} pollIntervalMs={pollIntervalMs}
-                      changedSince={!!form && wizard.submitted !== configFingerprint(form)} onEdit={() => openStage("review")} />
-                  )}
+                  {stage === "results" && comparisonId && renderExperiment(comparisonId, {
+                    changedSince: !!form && wizard.submitted !== configFingerprint(form), onEdit: () => openStage("review") })}
                 </div>
                 {form && (
                   <ExperimentSummary form={form} validation={validated} errors={errors} wizard={wizard} onOpen={openStage}
@@ -325,8 +413,9 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
             </>
           )}
           {view === "history" && (
-            <HistoryScreen api={api} experiments={experiments} view={historyView} onView={setHistoryView}
-              pollIntervalMs={pollIntervalMs} onNewExperiment={() => go("pipeline")} />
+            <HistoryScreen api={api} experiments={experiments} storageError={storageError} view={historyView} onView={setHistoryView}
+              pollIntervalMs={pollIntervalMs} onNewExperiment={() => go("pipeline")} renderExperiment={(id) => renderExperiment(id)}
+              actions={historyActions} />
           )}
           {view === "settings" && <SettingsScreen settings={settings} onChange={changeSettings} />}
         </main>
