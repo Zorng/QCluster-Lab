@@ -23,9 +23,6 @@ from quantum_clustering.run_records import method_of
 API_PREFIX = "/api/v1"
 # Implemented as notebook studies, not as operations the API can run (#65).
 STUDY_ONLY = {
-    "quantum_pca": ("Measured (quantum-assisted) PCA of all 30 features at k = 2 and 4 is a saved notebook study "
-                    "(Notebooks 20 and 22; the earlier two-feature demonstration is Notebook 05). View it under Saved "
-                    "studies; the API does not run quantum PCA."),
     "zne": ("Frozen-parameter zero-noise extrapolation is a saved notebook study (Notebook 21). View it under Saved "
             "studies; the API does not run ZNE."),
 }
@@ -41,10 +38,23 @@ def noise_settings(project_root: Path) -> dict[str, Any]:
             "readout_source": settings["readout_noise"]["source"], "max_gate_noise_qubits": MAX_GATE_NOISE_QUBITS}
 
 
+QUANTUM_PCA_PRESET = "wdbc_full_feature_v1"
+
+
+def quantum_pca_preset(project_root: Path) -> dict[str, Any]:
+    """The one live quantum-assisted PCA preset (#71). Budgets come from the team's config, never the client."""
+    config = json.loads((project_root / "configs/full_feature_pca.json").read_text(encoding="utf-8"))
+    return {"preset": QUANTUM_PCA_PRESET, "dataset": "wdbc", "scaling": config["scaling"],
+            "components": list(config["components"]), "phase_bits": config["phase_bits"],
+            "discovery_shots": config["discovery_shots"], "tomography_shots_per_basis": config["tomography_shots_per_basis"],
+            "tomography_settings": 243, "fit_population": "all_rows_all_features"}
+
+
 def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any]:
     from .studies import KINDS as STUDY_KINDS          # studies.py imports this module
 
     noise = noise_settings(project_root)
+    qpca = quantum_pca_preset(project_root)
     planned = lambda area, id_, reason: {"area": area, "id": id_, "status": "planned", "reason": reason}  # noqa: E731
     return {
         "api_version": 1,
@@ -55,8 +65,13 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
             {"area": "preprocessing", "id": "zscore", "status": "supported"},
             {"area": "preprocessing", "id": "range", "status": "supported"},
             {"area": "preprocessing", "id": "classical_pca", "status": "supported"},
-            {"area": "preprocessing", "id": "quantum_pca", "status": "study_only",
-             "reason": STUDY_ONLY["quantum_pca"]},
+            {"area": "preprocessing", "id": "quantum_pca", "status": "supported",
+             "reason": (f"Measured (quantum-assisted) PCA, simulated: fitted on all WDBC samples and 30 features (z-score), "
+                        f"k = {' or '.join(map(str, qpca['components']))}; the selected subset is clustered. "
+                        f"Fixed budget: {qpca['phase_bits']} phase bits, {qpca['discovery_shots']:,} discovery shots, "
+                        f"{qpca['tomography_shots_per_basis']:,} shots × {qpca['tomography_settings']} tomography settings."),
+             "preset": qpca,
+             "limits": {"pca_components": {"allowed": qpca["components"]}, "features": {"all": len(FEATURE_NAMES)}}},
             {"area": "method", "id": "kmeans", "status": "supported"},
             {"area": "method", "id": "spectral", "status": "supported"},
             {"area": "method", "id": "qaoa", "status": "supported",
@@ -176,9 +191,39 @@ def public_record(record: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-def envelope(record: dict[str, Any], comparison_id: str | None) -> dict[str, Any]:
+FIT_EXPORT = "representation_fit.json"
+FIT_ID = re.compile(r"^pca-[0-9a-f]{32}$")
+
+
+def fit_source(record: dict[str, Any]) -> str | None:
+    """The representation fit a run reused (#71), from its own record; None for runs that fitted their own."""
+    metadata = ((record.get("configuration") or {}).get("representation") or {}).get("input_metadata") or {}
+    source = metadata.get("pca_source_id")
+    return source if isinstance(source, str) and FIT_ID.match(source) else None
+
+
+def fit_summary(fit: dict[str, Any] | None, source: str) -> dict[str, Any]:
+    """What a results view needs from a fit record; its cost is charged here, never inside a run."""
+    if fit is None:
+        return {"available": False, "representation_id": source, "reason": "the fit record is missing on this server"}
+    population = fit.get("fit_population") or {}
+    return {"available": True, "representation_id": fit.get("representation_id"), "branch": fit.get("branch"),
+            "status": fit.get("status"), "reason": fit.get("reason"), "components": fit.get("components"),
+            "quantum_seed": fit.get("quantum_seed"), "preset": fit.get("preset"),
+            "fit_population": {"n_samples": population.get("n_samples"), "n_features": len(population.get("feature_names") or []),
+                               "scaling": population.get("scaling"), "labels_used": population.get("labels_used")},
+            "feature_order": population.get("feature_names"), "settings": fit.get("settings"),
+            "resources": fit.get("resources"), "timing": fit.get("timing"),
+            "fit_input_sha256": (fit.get("fit_input") or {}).get("input_sha256"), "created_at": fit.get("created_at")}
+
+
+def envelope(record: dict[str, Any], comparison_id: str | None, representation_fit: dict[str, Any] | None = None) -> dict[str, Any]:
     run_id = record["run_id"]
-    return {"run_id": run_id, "comparison_id": comparison_id, "method": method_of(record),
-            "state": record["status"],
-            "links": {name: f"{API_PREFIX}/runs/{run_id}/exports/{name}" for name in EXPORT_FILES},
-            "display_projection": projection(record), "record": public_record(record)}
+    links = {name: f"{API_PREFIX}/runs/{run_id}/exports/{name}" for name in EXPORT_FILES}
+    out = {"run_id": run_id, "comparison_id": comparison_id, "method": method_of(record),
+           "state": record["status"], "links": links,
+           "display_projection": projection(record), "record": public_record(record)}
+    if representation_fit is not None:
+        out["representation_fit"] = representation_fit
+        links[FIT_EXPORT] = f"{API_PREFIX}/runs/{run_id}/exports/{FIT_EXPORT}"
+    return out

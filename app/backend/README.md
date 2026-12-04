@@ -53,13 +53,34 @@ paths, and the other machine's absolute paths inside run records are removed fro
 Missing or unreadable files are reported (`incomplete`, `malformed`), never filled in.
 `qcluster_api/studies.py` is the reader; the format is documented in the contract.
 
+## Quantum-assisted PCA runs (#71)
+
+A run can use the measured (quantum-assisted) PCA preset `wdbc_full_feature_v1`: the representation is
+fitted on **all** WDBC rows and 30 features (z-score, *k* = 2 or 4, the server's fixed budget from
+`configs/full_feature_pca.json`), then the selected subset is clustered. Request, limits, job stages
+and results are in the contract ("Quantum-assisted PCA runs"). The fit is made once per submission
+(`results/api/fits/<id>.json`, with its full measurement cost) and reused by that submission's runs;
+a failed reconstruction fails the runs with the reason, never falling back to classical PCA.
+
+Verification run (2026-12-04; Apple M2, macOS 26.6, Python 3.11.18, PennyLane 0.45.1, NumPy 2.4.6,
+SciPy 1.17.1): WDBC subset 8 samples (seed 4801), measurement seed 7, K-Means + spectral + QAOA (p = 1,
+COBYLA 80 evaluations, 1,024 final shots).
+
+| k | Fit | Measurement work | Downstream | Submission |
+|---|---|---|---|---|
+| 2 | completed, 0.33 s on 569 × 30 | 1,048,576 discovery + 1,990,656 tomography shots (115,604 accepted), 243 settings | all valid; Silhouette 0.300, ARI 0.495 | 1.3 s |
+| 4 | completed, 0.29 s on 569 × 30 | same budget (234,649 accepted) | all valid; Silhouette 0.300, ARI 0.495 | 1.3 s |
+
+The accepted-shot counts equal those of the #61 study's fits with the same seed (made on Windows),
+so the live route reproduces the study's measured fits.
+
 ## Tests
 
 ```sh
 .venv/bin/python -m unittest discover -s app/backend/tests -v
 ```
 
-28 tests, about 3 seconds, fully offline: a small file in the WDBC format stands in for the real
+36 tests, about 5 seconds, fully offline: a small file in the WDBC format stands in for the real
 data. They cover the documented shapes, request validation (reference column, unknown features,
 misspelt fields), every limit, noise rules, idempotency, job states (queued → running → completed or
 failed, and lost after a restart), failed and invalid records, paging, exports and path hiding.

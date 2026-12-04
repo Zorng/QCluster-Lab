@@ -100,6 +100,20 @@ def _fit_representation(scaled, k, quantum_settings, seed):
     return result, projection
 
 
+def fit_full_representation(scaled: FeatureData, k: int, quantum_settings: dict | None = None,
+                            seed: int | None = None) -> tuple[dict, FeatureData | None]:
+    """Fit one PCA representation on the full scaled population, as the #61 study does (#71).
+
+    ``seed=None`` fits classical PCA; an integer seed fits the measured (quantum-assisted) subspace
+    with ``quantum_settings`` (``phase_bits``, ``discovery_shots``, ``tomography_shots_per_basis``).
+    Returns ``(fit_record, projection)``: the record holds status, reason, fit metadata, feature
+    identity, scores, resources (shots including rejected ones) and timing; ``projection`` is the
+    full-population scores as ``FeatureData`` (QPC1..k), or ``None`` when the fit failed or was
+    unresolved. Never falls back to classical PCA.
+    """
+    return _fit_representation(scaled, k, quantum_settings, seed)
+
+
 def _run_row(method, record, fit, context, attempt_id):
     output = {} if record is None else record["outputs"]
     solver = output.get("solver") or {}

@@ -161,24 +161,20 @@ class StudiesApi(unittest.TestCase):
     def test_capabilities_separate_supported_study_only_and_saved_results(self):
         caps = {(o["area"], o["id"]): o for o in self.api.get("/api/v1/capabilities").json()["options"]}
         self.assertEqual(caps[("method", "qaoa")]["status"], "supported")
-        self.assertEqual(caps[("preprocessing", "quantum_pca")]["status"], "study_only")
+        self.assertEqual(caps[("preprocessing", "quantum_pca")]["status"], "supported")        # live since #71
+        self.assertEqual(caps[("preprocessing", "quantum_pca")]["limits"]["pca_components"]["allowed"], [2, 4])
         self.assertEqual(caps[("execution", "zne")]["status"], "study_only")
         self.assertEqual({k for (area, k), o in caps.items() if area == "study" and o["status"] == "saved_results"},
                          {"full_feature_pca", "zne", "pca_clustering", "two_feature_pca", "optimizer_comparison"})
-        self.assertNotIn("planned", {caps[("execution", "zne")]["status"], caps[("preprocessing", "quantum_pca")]["status"]})
+        self.assertNotEqual(caps[("execution", "zne")]["status"], "planned")
 
     def test_running_a_study_only_operation_is_refused_with_its_reason(self):
         body = {"dataset_id": "wdbc", "subset": {"n_samples": 8, "seed": 1},
-                "preprocessing": {"scaling": "zscore", "pca_components": 2, "pca_method": "quantum"},
-                "methods": [{"method": "kmeans"}]}
-        response = self.api.post("/api/v1/runs", json=body, headers={"Idempotency-Key": "q"})
-        self.assertEqual(response.status_code, 501)
-        self.assertEqual(response.json()["error"]["code"], "capability_study_only")
-        self.assertIn("Notebooks 20 and 22", response.json()["error"]["message"])
-        body["preprocessing"]["pca_method"] = "classical"
+                "preprocessing": {"scaling": "zscore", "pca_components": 2}, "methods": []}
         body["methods"] = [{"method": "qaoa", "parameters": [0.3, 0.4], "mitigation": "zne"}]
         response = self.api.post("/api/v1/runs", json=body, headers={"Idempotency-Key": "z"})
         self.assertEqual((response.status_code, response.json()["error"]["field"]), (501, "methods[0].mitigation"))
+        self.assertEqual(response.json()["error"]["code"], "capability_study_only")
 
 
 if __name__ == "__main__":
