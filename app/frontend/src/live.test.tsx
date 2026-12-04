@@ -24,7 +24,7 @@ import { continueTo, openHistory, toStage } from "./test/pipeline";
 import { ApiError } from "./api/types";
 import { ExperimentStore } from "./storage/experiments";
 import { HttpApiClient } from "./api/httpClient";
-import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest } from "./api/types";
+import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest, type ZneRecord } from "./api/types";
 
 const url = process.env.QCLUSTER_API_URL;
 const resultsDir = process.env.QCLUSTER_RESULTS_DIR;
@@ -244,16 +244,16 @@ describe.skipIf(!url || !resultsDir)("live classical-versus-quantum PCA comparis
   }, 180000);
 });
 
-describe.skipIf(!url || !resultsDir)("live ZNE diagnostic of a real QAOA run (#83)", () => {
-  it("runs a bounded source run, then its diagnostic through the UI; the result matches the saved record", async () => {
+describe.skipIf(!url || !resultsDir)("live ZNE controls (#84)", () => {
+  it.each([4, 8])("checks a real %i-qubit diagnostic and its browser export against the saved numerical output", async (nSamples) => {
     const api = new HttpApiClient(url!);
-    // A real 8-qubit QAOA source run (bounded: COBYLA, 30 evaluations).
+    // Test the four-qubit source before expanding to the eight-sample WDBC subset.
     const graph = { kind: "full_rbf", sigma: "median_pairwise_distance" };
-    const submitted = await api.submitRuns({ dataset_id: "wdbc", subset: { n_samples: 8, seed: 42 },
+    const submitted = await api.submitRuns({ dataset_id: "wdbc", subset: { n_samples: nSamples, seed: 42 },
       preprocessing: { scaling: "zscore", pca_components: 2 }, evaluation: { metrics: ["silhouette", "ari"], space: "zscore_original_features" },
       methods: [{ method: "qaoa", graph, config: { p: 1, penalty: 1, optimization_shots: 0, final_shots: 1024, seed: 1234 },
                   optimizer: { method: "cobyla" }, budget: { max_objective_evaluations: 30, max_shots: 0 }, initial_parameters: [0.5, 0.5] }] },
-      `live-zne-${Date.now()}`);
+      `live-zne-${nSamples}-${Date.now()}`);
     const sourceId = submitted.runs[0].run_id;
     await waitFor(async () => expect((await api.getRunStatus(sourceId)).state).toBe("completed"), { timeout: 120000, interval: 500 });
     const sourceFile = join(resultsDir!, sourceId, "record.json");
@@ -263,24 +263,73 @@ describe.skipIf(!url || !resultsDir)("live ZNE diagnostic of a real QAOA run (#8
     render(<App api={api} pollIntervalMs={250} />);
     await openHistory(user, "All saved runs");
     const list = await screen.findByRole("region", { name: "Saved runs" }, { timeout: 15000 });
-    const row = await waitFor(() => within(list).getAllByRole("row").find((r) => r.innerHTML.includes(sourceId.slice(4, 14)))!);
+    const row = await waitFor(() => {
+      const found = within(list).getAllByRole("row").find((r) => r.innerHTML.includes(sourceId.slice(4, 14)));
+      expect(found).toBeDefined();
+      return found!;
+    });
     await user.click(within(row).getByRole("button", { name: /^View/ }));
-    await user.click(await screen.findByRole("tab", { name: "ZNE" }));
+    await user.click(await screen.findByRole("button", { name: "Apply ZNE" }));
     const repeats = screen.getByRole("spinbutton", { name: "Repeats" });
     await user.clear(repeats);
     await user.type(repeats, "5");
+    expect(screen.getByText("30,720 shots planned in total")).toBeInTheDocument();
     const submitZne = vi.spyOn(api, "submitZne");
-    await user.click(screen.getByRole("button", { name: "Run ZNE diagnostic" }));
-    const table = await screen.findByRole("table", { name: "Unmitigated versus ZNE" }, { timeout: 120000 });
+    // Keep the numerical file until it has been checked, then let the actual receipt trigger cleanup.
+    const acknowledge = api.acknowledgeReceipt.bind(api);
+    let releaseReceipt!: () => void;
+    const holdReceipt = new Promise<void>((resolve) => { releaseReceipt = resolve; });
+    vi.spyOn(api, "acknowledgeReceipt").mockImplementation(async (...args) => {
+      await holdReceipt;
+      return acknowledge(...args);
+    });
+    try {
+      await user.click(screen.getByRole("button", { name: "Run ZNE diagnostic" }));
+      const table = await screen.findByRole("table", { name: "Unmitigated versus ZNE" }, { timeout: 120000 });
+      const response = await submitZne.mock.results[0].value;
+      const savedText = readFileSync(join(resultsDir!, response.diagnostic_id, "diagnostic.json"), "utf-8");
+      const saved = JSON.parse(savedText) as ZneRecord;
+      expect(saved.source_run_id).toBe(sourceId);
+      expect(saved.sample_ids).toHaveLength(nSamples);
+      expect(saved.reconstruction_check.passed).toBe(true);
+      expect(screen.getByText(saved.outputs.exact_ideal_expectation!.toFixed(6))).toBeInTheDocument();
+      for (const stats of saved.outputs.summary) {
+        const cells = within(within(table).getByRole("rowheader", { name: stats.method }).closest("tr")!).getAllByRole("cell");
+        expect(cells.slice(1, 4).map((c) => c.textContent)).toEqual([
+          stats.bias!.toFixed(4), stats.variance!.toFixed(6), stats.rmse!.toFixed(4),
+        ]);
+        expect(stats.shots).toBe(5 * 3072);
+      }
+      const repeat = saved.outputs.repeats[0];
+      const repeatRow = within(screen.getByRole("table", { name: "Sampled costs by repeat" }))
+        .getByRole("rowheader", { name: String(repeat.seed) }).closest("tr")!;
+      const estimates = within(repeatRow).getAllByRole("cell");
+      repeat.samples.forEach((sample, i) => expect(estimates[i]).toHaveTextContent(sample.estimate!.toFixed(4)));
+      expect(estimates.at(-1)).toHaveTextContent(repeat.zne!.toFixed(4));
+      expect(readFileSync(sourceFile, "utf-8")).toBe(before);
 
-    const response = await submitZne.mock.results[0].value;
-    const saved = JSON.parse(readFileSync(join(resultsDir!, response.diagnostic_id, "diagnostic.json"), "utf-8"));
-    expect(saved.source_run_id).toBe(sourceId);
-    expect(saved.reconstruction_check.passed).toBe(true);
-    const zne = saved.outputs.summary.find((r: { method: string }) => r.method === "ZNE");
-    expect(within(table).getByRole("rowheader", { name: "ZNE" }).closest("tr")).toHaveTextContent(zne.rmse.toFixed(4));
-    expect(zne.shots).toBe(saved.outputs.summary[0].shots);                                     // equal budgets
-    expect(readFileSync(sourceFile, "utf-8")).toBe(before);                                    // the source is untouched
-    await screen.findByText(/Saved in this browser/, {}, { timeout: 30000 }).catch(() => undefined);
+      releaseReceipt();
+      await screen.findByRole("button", { name: "Export ZNE bundle" }, { timeout: 30000 });
+      if (cleanupUrl === url) {
+        await waitFor(async () => {
+          const gone = await api.getDiagnostic(response.diagnostic_id).catch((error) => error);
+          expect(gone).toMatchObject({ status: 410 });
+        }, { timeout: 15000, interval: 500 });
+      }
+      await openHistory(user, "Experiments");
+      await user.click(within(await screen.findByRole("list", { name: "Experiments" })).getByRole("button", { name: /ZNE diagnostic/ }));
+      const exportButton = await screen.findByRole("button", { name: "Export ZNE bundle" });
+      const objectUrl = vi.spyOn(URL, "createObjectURL");
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      await user.click(exportButton);
+      await waitFor(() => expect(objectUrl).toHaveBeenCalled());
+      const file = JSON.parse(await (objectUrl.mock.calls[0][0] as Blob).text());
+      expect(JSON.parse(file.bundle_text).diagnostics[0].record).toEqual(saved);
+      // Compare the raw integer spelling too: JavaScript numbers cannot hold unsigned 64-bit child seeds exactly.
+      const childSeed = /"child_seed":\s*(\d+)/.exec(savedText)![1];
+      expect(file.bundle_text).toMatch(new RegExp(`"child_seed":\\s*${childSeed}\\b`));
+    } finally {
+      releaseReceipt();
+    }
   }, 240000);
 });

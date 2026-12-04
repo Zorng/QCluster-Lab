@@ -10,6 +10,8 @@ import type { Loadable } from "../state/loadable";
 import type { ExperimentStore, StoredExperiment } from "../storage/experiments";
 import { bundleClient } from "../storage/sync";
 import { ExperimentResults } from "./Pipeline";
+import { ResultsScreen } from "./ResultsScreen";
+import { DiagnosticProgress } from "./Zne";
 
 export function storageLine(entry: StoredExperiment | undefined, storageError: string | null): { tone: "ok" | "busy" | "warn" | "error"; text: string } | null {
   if (storageError) return { tone: "error", text: `Not saved in this browser: ${storageError}` };
@@ -51,9 +53,17 @@ export function StorageLine({ entry, storageError, onRetry }: { entry: StoredExp
   );
 }
 
-export function StoredResults({ api, store, entry, comparisonId, storageError, pollIntervalMs, changedSince, onEdit, onRetry }: {
+export interface StoredResultsOptions {
+  changedSince?: boolean;
+  onEdit?: () => void;
+  diagnosticId?: string;
+  source?: { runIds: string[]; onBack: () => void; onOpen: (runIds: string[]) => void };
+}
+
+export function StoredResults({ api, store, entry, comparisonId, storageError, pollIntervalMs, changedSince, onEdit, onRetry,
+                                diagnosticId, source, onExport }: StoredResultsOptions & {
   api: ApiClient; store: ExperimentStore | null; entry: StoredExperiment | undefined; comparisonId: string; storageError: string | null;
-  pollIntervalMs: number; changedSince?: boolean; onEdit?: () => void; onRetry?: () => void;
+  pollIntervalMs: number; onRetry?: () => void; onExport?: () => Promise<void>;
 }) {
   const saved = entry?.status === "saved" && store !== null;
   const [bundle, setBundle] = useState<Loadable<ResultBundle> | null>(null);
@@ -67,7 +77,9 @@ export function StoredResults({ api, store, entry, comparisonId, storageError, p
     );
     return () => { cancelled = true; };
   }, [saved, store, comparisonId, entry?.bundle_sha256]);
-  const client = useMemo(() => (bundle?.status === "ready" ? bundleClient(bundle.data, api) : api), [bundle, api]);
+  const savedBundle = bundle?.status === "ready" && bundle.data.comparison_id === comparisonId ? bundle.data : null;
+  const client = useMemo(() => (savedBundle ? bundleClient(savedBundle, api) : api), [savedBundle, api]);
+  const diagnostic = savedBundle ? savedBundle.diagnostics?.[0]?.diagnostic_id : diagnosticId ?? entry?.diagnostic_id;
 
   return (
     <div className="space-y-4">
@@ -75,10 +87,15 @@ export function StoredResults({ api, store, entry, comparisonId, storageError, p
       {bundle?.status === "error" && (
         <p role="alert" className="reason text-sm text-destructive">The copy saved in this browser cannot be read: {bundle.message}</p>
       )}
-      {entry?.status !== "unavailable" && (
-        // One component throughout: when the saved copy is ready only its source changes, so an open run stays open.
+      {entry?.status !== "unavailable" && (source ? (
+        <ResultsScreen api={client} runIds={source.runIds} onOpen={source.onOpen}
+          onBack={source.onBack} backLabel="Back to ZNE diagnostic" />
+      ) : diagnostic ? (
+        <DiagnosticProgress key={diagnostic} api={client} diagnosticId={diagnostic} pollMs={pollIntervalMs}
+          exportBundle={savedBundle ? onExport : undefined} />
+      ) : (
         <ExperimentResults api={client} comparisonId={comparisonId} pollIntervalMs={pollIntervalMs} changedSince={changedSince} onEdit={onEdit} />
-      )}
+      ))}
     </div>
   );
 }

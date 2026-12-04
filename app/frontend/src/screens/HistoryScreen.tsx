@@ -9,14 +9,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import type { StoredExperiment } from "../storage/experiments";
 import { ResultsScreen } from "./ResultsScreen";
-import { storageLine } from "./StoredResults";
+import { storageLine, type StoredResultsOptions } from "./StoredResults";
 import { RunsScreen } from "./RunsScreen";
 import { StudiesScreen, StudyDetailScreen } from "./StudiesScreen";
 
 export type HistoryView =
   | { kind: "list"; tab: "experiments" | "runs" | "studies" }
   | { kind: "experiment"; comparisonId: string }
-  | { kind: "runs"; runIds: string[] }
+  | { kind: "runs"; runIds: string[]; sourceOf?: string; savedComparisonId?: string }
   | { kind: "study"; studyKind: StudyKind; id: string };
 
 function when(iso: string): string {
@@ -34,7 +34,8 @@ const TONE = { ok: "text-success", busy: "text-muted-foreground", warn: "text-wa
 
 export function HistoryScreen({ api, experiments, storageError, view, onView, pollIntervalMs, onNewExperiment, renderExperiment, actions }: {
   api: ApiClient; experiments: StoredExperiment[]; storageError: string | null; view: HistoryView; onView: (view: HistoryView) => void;
-  pollIntervalMs: number; onNewExperiment: () => void; renderExperiment: (comparisonId: string) => ReactNode; actions: HistoryActions;
+  pollIntervalMs: number; onNewExperiment: () => void;
+  renderExperiment: (comparisonId: string, options?: StoredResultsOptions) => ReactNode; actions: HistoryActions;
 }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -77,8 +78,12 @@ export function HistoryScreen({ api, experiments, storageError, view, onView, po
     );
   }
   if (view.kind === "runs") {
-    return <ResultsScreen api={api} runIds={view.runIds} onOpen={(runIds) => onView({ kind: "runs", runIds })}
-      backLabel="Back to all runs" onBack={() => onView({ kind: "list", tab: "runs" })} />;
+    const onOpen = (runIds: string[]) => onView({ kind: "runs", runIds });
+    const sourceOf = view.sourceOf;
+    const onBack = () => onView(sourceOf ? { kind: "experiment", comparisonId: sourceOf } : { kind: "list", tab: "runs" });
+    if (view.savedComparisonId) return renderExperiment(view.savedComparisonId, { source: { runIds: view.runIds, onOpen, onBack } });
+    return <ResultsScreen api={api} runIds={view.runIds} onOpen={onOpen}
+      backLabel={sourceOf ? "Back to ZNE diagnostic" : "Back to all runs"} onBack={onBack} />;
   }
   if (view.kind === "study") {
     return <StudyDetailScreen api={api} kind={view.studyKind} studyId={view.id} onBack={() => onView({ kind: "list", tab: "studies" })} />;
@@ -126,7 +131,7 @@ export function HistoryScreen({ api, experiments, storageError, view, onView, po
                       className="press flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-muted/60">
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium">
-                          {when(entry.submitted_at)} · {entry.run_count} run{entry.run_count === 1 ? "" : "s"}
+                          {when(entry.submitted_at)} · {entry.diagnostic_id ? "ZNE diagnostic" : `${entry.run_count} run${entry.run_count === 1 ? "" : "s"}`}
                           {entry.demonstration && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-normal text-accent-foreground">demonstration</span>}
                           {entry.origin === "imported" && <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-normal">imported</span>}
                         </span>

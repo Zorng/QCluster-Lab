@@ -13,7 +13,7 @@ import { BundleError, ExperimentStore, checkDownloaded, removalReason, type Stor
 
 const TERMINAL = new Set(["completed", "failed", "lost"]);
 
-export function newEntry(fields: Pick<StoredExperiment, "comparison_id" | "mode" | "submitted_at" | "summary" | "run_count">
+export function newEntry(fields: Pick<StoredExperiment, "comparison_id" | "mode" | "submitted_at" | "summary" | "run_count" | "diagnostic_id">
   & { job_token: string | null; origin?: StoredExperiment["origin"] }): StoredExperiment {
   return { origin: "submitted", status: "pending", receipt: fields.job_token ? "pending" : "not_applicable", last_error: null,
            unavailable_reason: null, bundle_sha256: null, saved_at: null, demonstration: fields.mode === "fixture",
