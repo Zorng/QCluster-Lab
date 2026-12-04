@@ -8,7 +8,7 @@
 import {
   ApiError, type ApiClient, type ApiErrorBody, type Capabilities, type Comparison, type DatasetSummary,
   type DatasetValidation, type ExportFile, type RunEnvelope, type RunStatus, type RunSummaryRow, type SubmitRequest,
-  type StudyDetail, type StudyKind, type StudyKindEntry, type SubmitResponse,
+  type StudyDetail, type StudyKind, type StudyKindEntry, type SubmitResponse, type DownloadedBundle, type Receipt,
 } from "./types";
 
 export const BACKEND_START = ".venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000";
@@ -121,5 +121,24 @@ export class HttpApiClient implements ApiClient {
 
   async exportFile(runId: string, file: ExportFile) {
     return (await this.send(`/runs/${encodeURIComponent(runId)}/exports/${encodeURIComponent(file)}`)).blob();
+  }
+
+  /** The body as text, so its exact bytes can be checked against X-Bundle-SHA256 before parsing. */
+  async getBundle(comparisonId: string, jobToken: string): Promise<DownloadedBundle> {
+    const response = await this.send(`/comparisons/${encodeURIComponent(comparisonId)}/bundle`, { headers: { "X-Job-Token": jobToken } });
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      throw new Error(`The bundle download was interrupted (${error instanceof Error ? error.message : String(error)})`);
+    }
+    return { text, sha256: response.headers.get("X-Bundle-SHA256") };
+  }
+
+  acknowledgeReceipt(comparisonId: string, jobToken: string, bundleSha256: string) {
+    return this.json<Receipt>(`/comparisons/${encodeURIComponent(comparisonId)}/receipt`, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Job-Token": jobToken },
+      body: JSON.stringify({ bundle_sha256: bundleSha256 }),
+    });
   }
 }

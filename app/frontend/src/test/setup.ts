@@ -21,3 +21,8 @@ if (typeof Blob !== "undefined" && !Blob.prototype.text) {
 if (typeof Blob !== "undefined" && !Blob.prototype.arrayBuffer) {
   Blob.prototype.arrayBuffer = function arrayBuffer(this: Blob) { return readBlob<ArrayBuffer>(this, "readAsArrayBuffer"); };
 }
+
+// IndexedDB (#76): an in-memory implementation, fresh for every test so stored experiments never leak.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });

@@ -136,6 +136,58 @@ export interface SubmittedRun {
 export interface SubmitResponse {
   comparison_id: string;
   runs: SubmittedRun[];
+  /** #77: the credential for this submission's result bundle and receipt (absent from older servers). */
+  job_token?: string;
+}
+
+// ---- Result bundles and receipts (#76, #77) -------------------------------------------------------
+export const BUNDLE_EXPORTS = ["record.csv", "summary.csv", "input_features.csv"] as const;
+
+export interface BundleRun {
+  run_id: string;
+  method: string;
+  noise: NoiseCondition | null;
+  optimizer: string | null;
+  representation?: string | null;
+  state: JobState;
+  error: string | null;
+  submitted_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  /** Exactly GET /runs/{run_id}; null when the run ended without a record (failed early, or lost). */
+  envelope: RunEnvelope | null;
+  exports: Partial<Record<(typeof BUNDLE_EXPORTS)[number], string>>;
+}
+
+export interface ResultBundle {
+  kind: "qcluster_result_bundle";
+  bundle_version: 1;
+  api_version: string;
+  comparison_id: string;
+  submitted_at: string | null;
+  finished_at: string | null;
+  complete: boolean;
+  runs: BundleRun[];
+  /** Full representation fit records by ID (representation_fit.json). */
+  fits: Record<string, unknown>;
+  /** Fixture mode: replayed example records, not computed for this submission. */
+  demonstration?: boolean;
+  /** Assembled by the browser from public endpoints (entries saved before #76), not a server bundle. */
+  assembled_by_browser?: boolean;
+}
+
+export interface DownloadedBundle {
+  text: string;
+  /** X-Bundle-SHA256 as the server sent it; null when missing. */
+  sha256: string | null;
+}
+
+export interface Receipt {
+  comparison_id: string;
+  received_at: string;
+  bundle_sha256: string;
+  duplicate: boolean;
+  cleanup: { enabled: boolean; eligible: boolean };
 }
 
 export interface RunStatus {
@@ -324,6 +376,8 @@ export interface ApiErrorBody {
   field?: string;
   limit?: number;
   value?: unknown;
+  /** e.g. 410 results_removed: {reason: "received" | "expired", removed_at, …} (#77). */
+  details?: Record<string, unknown>;
 }
 
 export class ApiError extends Error {
@@ -404,4 +458,8 @@ export interface ApiClient {
   listStudies(): Promise<StudyKindEntry[]>;
   getStudy(kind: StudyKind, studyId: string): Promise<StudyDetail>;
   getStudyArtifact(kind: StudyKind, studyId: string, path: string): Promise<Blob>;
+  /** #77: the finished submission's result bundle, as text, with the server's digest. */
+  getBundle(comparisonId: string, jobToken: string): Promise<DownloadedBundle>;
+  /** #77: confirm the bundle with this digest was saved; idempotent. */
+  acknowledgeReceipt(comparisonId: string, jobToken: string, bundleSha256: string): Promise<Receipt>;
 }

@@ -590,6 +590,27 @@ as text → check the length and SHA-256 against `X-Bundle-SHA256` → parse and
 `POST …/receipt`. A quota error, blocked storage or an interrupted download stops before the
 receipt, stays visible, and is retried from the start; nothing is confirmed early.
 
+### Browser storage (#76)
+
+The frontend keeps history in **IndexedDB** (`qcluster-lab` for live runs; `qcluster-lab-demonstration`
+for fixture replays, never mixed). Store `experiments` holds one entry per submission: summary,
+`status` (`pending` → `saved`, or `unavailable` with the server's reason), the `job_token` until
+the receipt is confirmed, `receipt` (`pending`, `confirmed`, `failed`, `not_applicable`),
+`last_error`, `bundle_sha256` and, for imports, `provenance`. Store `bundles` holds the bundle's
+exact text and digest, checked again whenever it is read. A pending entry is written before the
+results screen opens, so closing the tab never loses the job; the next visit resumes without
+resubmitting. Entries from the earlier localStorage list are migrated once and fetched from the public
+endpoints while the server still has them; missing ones are reported, never fabricated.
+
+**Export / import.** One file per experiment: `{kind: "qcluster_experiment_export", export_version:
+1, exported_at, exported_from, experiment (without its token), bundle_sha256, bundle_text}`. Import
+checks the kind, version, mode (demonstrations only into fixture mode), the digest and the bundle
+schema; it adds the experiment and its bundle in one transaction, records `provenance`
+(`file_name`, `exported_at`, `exported_from`, `imported_at`), answers "already present" for the
+same experiment and refuses a different experiment with the same ID. Deletion is explicit and
+removes both records. History belongs to this browser profile and this site: clearing site data,
+another browser or another address starts empty.
+
 ### Retention and cleanup
 
 | Setting | Default | Meaning |

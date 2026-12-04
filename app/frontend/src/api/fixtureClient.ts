@@ -26,7 +26,9 @@ import {
   type StudyKind,
   type StudyKindEntry,
   type SubmitResponse,
+  BUNDLE_EXPORTS, type BundleRun, type DownloadedBundle, type Receipt, type ResultBundle,
 } from "./types";
+import { sha256Hex } from "../storage/digest";
 
 const capabilities = capabilitiesJson as Capabilities;
 export type RunIndex = Map<string, RunEnvelope>;
@@ -133,6 +135,9 @@ export class FixtureApiClient implements ApiClient {
   /** The most recent comparison each run was replayed in, for GET /runs/{id}/status. */
   private readonly latestComparison = new Map<string, string>();
   private readonly idempotency = new Map<string, { body: string; response: SubmitResponse }>();
+  /** #77 in fixture mode: a job token per comparison, and the digest of each received bundle. */
+  private readonly tokens = new Map<string, string>();
+  private readonly received = new Map<string, { sha: string; at: string }>();
   private counter = 0;
   readonly scenario: Scenario;
   private dataCache: Promise<FixtureData> | null = null;
@@ -239,6 +244,63 @@ export class FixtureApiClient implements ApiClient {
   }
 
   async submitRuns(request: SubmitRequest, idempotencyKey: string): Promise<SubmitResponse> {
+    const response = await this.submitReplay(request, idempotencyKey);
+    if (!this.tokens.has(response.comparison_id)) {
+      this.tokens.set(response.comparison_id, `fixture-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2)}`);
+    }
+    return { ...response, job_token: this.tokens.get(response.comparison_id) };
+  }
+
+  /** The bundle of a finished replayed comparison: the same shape the server sends, marked a demonstration. */
+  async getBundle(comparisonId: string, jobToken: string): Promise<DownloadedBundle> {
+    const bundle = await this.buildBundle(comparisonId, jobToken);
+    const text = JSON.stringify(bundle);
+    return this.respond({ text, sha256: await sha256Hex(text) });
+  }
+
+  async acknowledgeReceipt(comparisonId: string, jobToken: string, bundleSha256: string): Promise<Receipt> {
+    const expected = await sha256Hex(JSON.stringify(await this.buildBundle(comparisonId, jobToken)));
+    if (bundleSha256 !== expected) {
+      this.fail(409, "bundle_mismatch", "This digest is not the bundle the server holds: download it again and save it before acknowledging.");
+    }
+    const previous = this.received.get(comparisonId);
+    if (!previous) this.received.set(comparisonId, { sha: bundleSha256, at: new Date().toISOString() });
+    const entry = this.received.get(comparisonId)!;
+    return this.respond({ comparison_id: comparisonId, received_at: entry.at, bundle_sha256: entry.sha, duplicate: !!previous,
+                          cleanup: { enabled: false, eligible: true } });
+  }
+
+  private async buildBundle(comparisonId: string, jobToken: string): Promise<ResultBundle> {
+    const entry = this.comparisons.get(comparisonId);
+    if (!entry) this.fail(404, "comparison_not_found", `No comparison ${comparisonId}.`);
+    if (this.tokens.get(comparisonId) !== jobToken) {
+      this.fail(403, "job_token_invalid", "Send the X-Job-Token returned when this comparison was submitted.");
+    }
+    const data = await this.data();
+    const statuses = entry.runIds.map((id) => this.status(data.runs, id, comparisonId));
+    if (statuses.some((s) => !["completed", "failed", "lost"].includes(s.state))) {
+      this.fail(409, "comparison_not_finished", "Runs are still in progress.");
+    }
+    const exports = await loadExports();
+    const fits: Record<string, unknown> = {};
+    const runs: BundleRun[] = [];
+    for (const status of statuses) {
+      const envelope = { ...this.envelope(data.runs, status.run_id), comparison_id: comparisonId };
+      const fitId = envelope.representation_fit?.representation_id;
+      if (fitId) fits[fitId] = (await loadQuantumPcaRuns()).fits[fitId] ?? null;
+      const files = Object.fromEntries(BUNDLE_EXPORTS.flatMap((name) => {
+        const text = exports[status.run_id]?.[name];
+        return text === undefined ? [] : [[name, text]];
+      }));
+      runs.push({ run_id: status.run_id, method: status.method, noise: status.noise ?? null, optimizer: status.optimizer ?? null,
+                  state: status.state, error: status.error ?? null, submitted_at: status.submitted_at,
+                  started_at: status.started_at, finished_at: status.finished_at, envelope, exports: files });
+    }
+    return { kind: "qcluster_result_bundle", bundle_version: 1, api_version: "1", comparison_id: comparisonId,
+             submitted_at: entry.submittedAt, finished_at: entry.submittedAt, complete: true, runs, fits, demonstration: true };
+  }
+
+  private async submitReplay(request: SubmitRequest, idempotencyKey: string): Promise<SubmitResponse> {
     if (!idempotencyKey) this.fail(422, "invalid_field", "Idempotency-Key is required.", { field: "Idempotency-Key" });
     const body = JSON.stringify(request);
     const previous = this.idempotency.get(idempotencyKey);
