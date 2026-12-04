@@ -87,6 +87,20 @@ Silhouette, ARI, validity, cluster sizes and solver time. A failed measured fit 
 result*, never replaced by the classical one. Fixture mode replays real live comparisons at k = 2
 and 4 (`scripts/export_pca_comparison_fixtures.py`).
 
+### Live ZNE diagnostics (#83)
+
+A completed QAOA run with at most 8 samples has a **ZNE** tab: *Run ZNE diagnostic* (1–30 repeats)
+asks the server to rebuild the run's circuit from its record (graph, objective, depth and final
+angles; nothing refitted or re-optimized), simulate gate noise at scales 1, 3 and 5, and compare the
+unmitigated and extrapolated estimates of the expected cost at **equal shots per repeat**. The result
+shows bias, RMSE, MAE and variance against the exact ideal cost (used only to score), every scale's
+expectation, gates and noise channels, simulator executions apart from sampled shots, discarded
+samples, and whether the rebuilt circuit reproduced the run's own exact cost. It never changes the
+run's clustering. Ineligible runs say why (too many qubits, not completed, invalid repeats). The
+diagnostic is saved in the browser like any experiment; when the server no longer has the source run,
+the app sends the copy saved in this browser instead. Fixture mode replays diagnostics the real API
+computed from the fixture runs (`scripts/export_zne_fixtures.py`).
+
 ### Saved studies (#65)
 
 **Experiment history → Saved studies** shows what notebooks 05, 20, 21 and 22 saved: the full-feature PCA

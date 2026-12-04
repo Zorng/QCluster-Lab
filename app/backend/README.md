@@ -122,3 +122,13 @@ plus derived failed / missing / malformed cases. Rebuild them after re-running t
 - **Paths:** run IDs must match `run-<32 hex>` and exports come from a fixed list, so no request
   can name another file. The absolute results directory is removed from `record.json` (response and
   export) and from every exported file.
+
+## ZNE diagnostics (#83)
+
+`POST /api/v1/diagnostics/zne` (`Idempotency-Key`) with `{"source_run_id": "run-…", "repeats": 30}`
+queues a frozen-parameter ZNE diagnostic of a completed QAOA run (at most 8 qubits, 600 gates at
+scale 5; the preset is `configs/zne_experiments.json`). If the server no longer holds the run, send
+the browser's saved bundle as `source_bundle: {text, sha256}`. `GET /api/v1/diagnostics/{id}` returns
+its state, stage and record (`<results dir>/<zne-id>/diagnostic.json`). Contract:
+`docs/application_contract.md`, *Frozen-parameter ZNE diagnostics (#83)*.
+

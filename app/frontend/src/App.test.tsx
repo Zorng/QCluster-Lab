@@ -125,6 +125,7 @@ describe("App in fixture mode", () => {
     const heads = [...comparison.closest("section")!.querySelectorAll("thead th")].slice(1).map((th) => th.textContent ?? "");
     expect(heads.map((h) => h.split(/[A-Z][a-z]+$|run-|[0-9a-f]{8}/)[0].slice(0, 6))).toEqual(["K-Mean", "Spectr", "QAOACO"]);
 
+    await screen.findByText(/Saved in this browser/, {}, { timeout: 4000 });            // the table is not swapped mid-click
     const qaoaLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("QAOA"))!;
     await user.click(qaoaLink);
     expect(await screen.findByText(/Ideal simulation/)).toBeInTheDocument();
@@ -159,6 +160,7 @@ describe("App in fixture mode", () => {
     expect(await screen.findByText("Shift from ideal at the same angles", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText(/only the noise differs/)).toBeInTheDocument();
 
+    await screen.findByText(/Saved in this browser/, {}, { timeout: 4000 });            // the table is not swapped mid-click
     const gateLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.includes("Gate noise"))!;
     await user.click(gateLink);
     expect(await screen.findByText(/Noisy simulation, gate noise/)).toBeInTheDocument();

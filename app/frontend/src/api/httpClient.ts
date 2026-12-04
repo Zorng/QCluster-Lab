@@ -8,7 +8,7 @@
 import {
   ApiError, type ApiClient, type ApiErrorBody, type Capabilities, type Comparison, type DatasetSummary,
   type DatasetValidation, type ExportFile, type RunEnvelope, type RunStatus, type RunSummaryRow, type SubmitRequest,
-  type StudyDetail, type StudyKind, type StudyKindEntry, type SubmitResponse, type DownloadedBundle, type Receipt,
+  type StudyDetail, type StudyKind, type StudyKindEntry, type SubmitResponse, type DownloadedBundle, type Receipt, type Diagnostic, type ZneRequest,
 } from "./types";
 
 export const BACKEND_START = ".venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000";
@@ -133,6 +133,16 @@ export class HttpApiClient implements ApiClient {
       throw new Error(`The bundle download was interrupted (${error instanceof Error ? error.message : String(error)})`);
     }
     return { text, sha256: response.headers.get("X-Bundle-SHA256") };
+  }
+
+  submitZne(request: ZneRequest, idempotencyKey: string) {
+    return this.json<SubmitResponse>("/diagnostics/zne", {
+      method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey }, body: JSON.stringify(request),
+    });
+  }
+
+  getDiagnostic(diagnosticId: string) {
+    return this.json<Diagnostic>(`/diagnostics/${encodeURIComponent(diagnosticId)}`);
   }
 
   acknowledgeReceipt(comparisonId: string, jobToken: string, bundleSha256: string) {

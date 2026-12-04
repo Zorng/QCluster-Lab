@@ -163,7 +163,8 @@ class StudiesApi(unittest.TestCase):
         self.assertEqual(caps[("method", "qaoa")]["status"], "supported")
         self.assertEqual(caps[("preprocessing", "quantum_pca")]["status"], "supported")        # live since #71
         self.assertEqual(caps[("preprocessing", "quantum_pca")]["limits"]["pca_components"]["allowed"], [2, 4])
-        self.assertEqual(caps[("execution", "zne")]["status"], "study_only")
+        self.assertEqual(caps[("execution", "zne")]["status"], "supported")              # live diagnostic since #83
+        self.assertEqual(caps[("execution", "zne")]["limits"]["n_samples"]["max"], 8)
         self.assertEqual({k for (area, k), o in caps.items() if area == "study" and o["status"] == "saved_results"},
                          {"full_feature_pca", "zne", "pca_clustering", "two_feature_pca", "optimizer_comparison"})
         self.assertNotEqual(caps[("execution", "zne")]["status"], "planned")

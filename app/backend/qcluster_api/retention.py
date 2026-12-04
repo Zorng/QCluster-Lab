@@ -37,7 +37,7 @@ from typing import Any
 BUNDLE_VERSION = 1
 BUNDLE_KIND = "qcluster_result_bundle"
 TERMINAL = ("completed", "failed", "lost")
-RUN_ID = re.compile(r"^run-[0-9a-f]{32}$")
+RUN_ID = re.compile(r"^(run|zne)-[0-9a-f]{32}$")       # run folders and #83 diagnostic folders
 FIT_ID = re.compile(r"^pca-[0-9a-f]{32}$")
 EXPORTS = ("record.csv", "summary.csv", "input_features.csv")
 

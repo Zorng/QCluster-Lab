@@ -23,8 +23,8 @@ from quantum_clustering.run_records import method_of
 API_PREFIX = "/api/v1"
 # Implemented as notebook studies, not as operations the API can run (#65).
 STUDY_ONLY = {
-    "zne": ("Frozen-parameter zero-noise extrapolation is a saved notebook study (Notebook 21). View it under Saved "
-            "studies; the API does not run ZNE."),
+    "zne": ("ZNE is not a clustering method: run it as a diagnostic of a completed QAOA run with "
+            "POST /diagnostics/zne (#83). Notebook 21's study stays under Saved studies."),
 }
 EXPORT_FILES = ("record.json", "record.csv", "summary.csv", "input_features.csv")
 OPTIMIZERS = ("cobyla", "spsa", "adam")
@@ -48,6 +48,20 @@ def quantum_pca_preset(project_root: Path) -> dict[str, Any]:
             "components": list(config["components"]), "phase_bits": config["phase_bits"],
             "discovery_shots": config["discovery_shots"], "tomography_shots_per_basis": config["tomography_shots_per_basis"],
             "tomography_settings": 243, "fit_population": "all_rows_all_features"}
+
+
+def zne_capability(project_root: Path) -> dict[str, Any]:
+    """#83: the live frozen-parameter ZNE diagnostic and its server-side limits."""
+    from quantum_clustering.zne_source import preset
+
+    settings = preset(project_root)
+    return {"area": "execution", "id": "zne", "status": "supported",
+            "reason": "Frozen-parameter ZNE of a completed QAOA run's expected cost (gate noise only; scales 1, 3, 5; "
+                      "linear extrapolation). A diagnostic, not a new clustering.",
+            "limits": {"n_samples": {"min": 2, "max": settings["max_qubits"]},
+                       "max_gates_per_circuit": settings["max_gates_per_circuit"],
+                       "repeats": {"min": 1, "max": len(settings["seeds"]), "default": len(settings["seeds"])},
+                       "total_shots_per_repeat": settings["total_shots"], "scales": settings["scales"]}}
 
 
 def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any]:
@@ -91,7 +105,7 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
              "limits": {"n_samples": {"min": 2, "max": len(noise["readout_wires"])}},
              "reason": ("Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); "
                         "applies to training and final sampling, so angles may be frozen or optimized")},
-            {"area": "execution", "id": "zne", "status": "study_only", "reason": STUDY_ONLY["zne"]},
+            zne_capability(project_root),
             planned("execution", "hardware", "No hardware backend"),
             planned("mode", "classification", "A later, separate mode"),
             # Saved notebook studies: readable through /studies, never executed by the API (#65).

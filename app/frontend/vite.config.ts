@@ -15,5 +15,8 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // Whole UI flows (configure → run → save in IndexedDB → reopen) take 1–3 s alone; under a loaded
+    // machine the 5 s default produced false timeouts.
+    testTimeout: 15000,
   },
 });

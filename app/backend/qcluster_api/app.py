@@ -29,11 +29,14 @@ from quantum_clustering.run_records import summary_rows, validate_run_record
 from . import contract
 from .jobs import Datasets, DatasetSource, JobStore, Worker
 from .retention import Credentials, Janitor, Retention, build_bundle, digest, serialize
-from .requests import ApiError, SubmitRequest, plan_runs, refuse_study_only
+from quantum_clustering.zne_source import SourceError, check_feasibility, config_for, frozen_source
+
+from .requests import ApiError, DiagnosticPlan, MethodPlan, SubmitRequest, ZneRequest, plan_runs, refuse_study_only
 from .studies import KINDS as STUDY_KINDS, Studies
 
 RUN_ID = re.compile(r"^run-[0-9a-f]{32}$")              # anything else can never name a file
 COMPARISON_ID = re.compile(r"^cmp-[0-9a-f]{32}$")
+DIAGNOSTIC_ID = re.compile(r"^zne-[0-9a-f]{32}$")
 MEDIA = {"record.json": "application/json", "record.csv": "text/csv", "summary.csv": "text/csv",
          "input_features.csv": "text/csv"}
 
@@ -141,7 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def status_of(job: dict[str, Any]) -> dict[str, Any]:
         return {k: job.get(k) for k in ("run_id", "comparison_id", "method", "noise", "optimizer", "representation", "state",
-                                        "stage", "submitted_at", "started_at", "finished_at", "error")}
+                                        "stage", "submitted_at", "started_at", "finished_at", "error", "source_run_id")}
 
     def paired_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any] | None:
         """#78: the classical and quantum fits of a paired submission, compared once (None otherwise)."""
@@ -183,6 +186,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "comparison_not_found", f"No comparison {comparison_id}.")
         return jobs
 
+    def load_diagnostic(diagnostic_id: str) -> dict[str, Any] | None:
+        path = results_dir / diagnostic_id / "diagnostic.json"           # diagnostic_id matched zne-<32 hex>
+        return json.loads(path.read_text(encoding="utf-8")) if DIAGNOSTIC_ID.match(diagnostic_id) and path.is_file() else None
+
     def bundle_bytes(comparison_id: str, jobs: list[dict[str, Any]]) -> bytes:
         paired = paired_comparison(jobs)
 
@@ -199,9 +206,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         with store.lock:                                   # cleanup cannot remove files while they are read
             entry = dict(store.data["comparisons"][comparison_id])
-            bundle = build_bundle(comparison_id, entry, jobs, load_record=load_record, load_fit=load_fit,
-                                  envelope=wrap, export_text=text,
-                                  extra=None if paired is None else {"representation_comparison": paired})
+            runs = [job for job in jobs if job["method"] != "zne_diagnostic"]
+            diagnostics = [{key: job.get(key) for key in ("run_id", "source_run_id", "state", "error", "submitted_at",
+                                                          "started_at", "finished_at")} | {"record": load_diagnostic(job["run_id"])}
+                           for job in jobs if job["method"] == "zne_diagnostic"]
+            extra: dict[str, Any] = {}
+            if paired is not None:
+                extra["representation_comparison"] = paired
+            if diagnostics:
+                extra["diagnostics"] = [{"diagnostic_id": d.pop("run_id"), **d} for d in diagnostics]
+            bundle = build_bundle(comparison_id, entry, runs, load_record=load_record, load_fit=load_fit,
+                                  envelope=wrap, export_text=text, extra=extra or None)
+            if diagnostics:
+                bundle["complete"] = bundle["complete"] and all(d["record"] is not None for d in bundle["diagnostics"])
         return serialize(bundle)
 
     def dataset_source(dataset_id: str) -> DatasetSource:
@@ -261,6 +278,88 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         worker.submit(plan)
         # The token is derived, never stored: a retry with the same key gets the same one back.
         return JSONResponse({**response, "job_token": credentials.token(response["comparison_id"])}, status_code=202)
+
+    # ---- frozen-parameter ZNE diagnostics (#83) --------------------------------------------------------
+    def zne_source(body: ZneRequest):
+        """The source run, from this server's files or from the browser's validated bundle. Never a path."""
+        origin: dict[str, Any]
+        if body.source_bundle is not None:
+            data = body.source_bundle.text.encode("utf-8")
+            if digest(data) != body.source_bundle.sha256:
+                raise ApiError(422, "source_bundle_invalid", "The source bundle does not match its SHA-256; send the "
+                               "copy saved in the browser unchanged.", field="source_bundle.sha256")
+            try:
+                bundle = json.loads(data)
+            except ValueError as exc:
+                raise ApiError(422, "source_bundle_invalid", "The source bundle is not JSON.", field="source_bundle.text") from exc
+            if not isinstance(bundle, dict) or bundle.get("kind") != "qcluster_result_bundle" or bundle.get("bundle_version") != 1:
+                raise ApiError(422, "source_bundle_invalid", "The source bundle is not a version 1 result bundle.",
+                               field="source_bundle.text")
+            run = next((r for r in bundle.get("runs") or [] if isinstance(r, dict) and r.get("run_id") == body.source_run_id), None)
+            record = ((run or {}).get("envelope") or {}).get("record")
+            if record is None:
+                raise ApiError(422, "source_bundle_invalid", f"The bundle holds no record for {body.source_run_id}.",
+                               field="source_run_id")
+            if record.get("run_id") != body.source_run_id:
+                raise ApiError(422, "source_bundle_invalid", "The bundle's record belongs to another run.", field="source_run_id")
+            source_dataset = datasets.sources.get((record.get("dataset") or {}).get("id"))
+            if source_dataset is None or (record.get("dataset") or {}).get("sha256") != datasets.load(source_dataset.dataset_id)[2]:
+                raise ApiError(422, "source_dataset_mismatch", "The bundled run was made on a dataset this server does not "
+                               "hold (checksum differs).", field="source_bundle")
+            origin = {"kind": "browser_bundle", "bundle_sha256": body.source_bundle.sha256,
+                      "comparison_id": bundle.get("comparison_id"), "demonstration": bool(bundle.get("demonstration"))}
+        else:
+            record = load_record(body.source_run_id)
+            if record is None:
+                removed = retention.removed_run(body.source_run_id)
+                if removed:
+                    raise ApiError(410, "source_removed", f"The server no longer holds run {body.source_run_id} "
+                                   f"({removed[1]['reason']}); send the bundle saved in the browser as source_bundle.",
+                                   field="source_run_id", details={"reason": removed[1]["reason"]})
+                raise ApiError(404, "run_not_found", f"No saved run {body.source_run_id}; if your browser saved it, "
+                               "send that bundle as source_bundle.", field="source_run_id")
+            origin = {"kind": "server_record"}
+        try:
+            source = frozen_source(record, origin=origin)
+            config = config_for(settings.project_root, body.repeats)
+            feasibility = check_feasibility(source, config)
+        except SourceError as exc:
+            raise ApiError(422, exc.code, str(exc), field="source_run_id") from exc
+        return source, config, feasibility
+
+    @app.post("/api/v1/diagnostics/zne", status_code=202)
+    def submit_zne(body: ZneRequest, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")) -> Any:
+        if not idempotency_key or len(idempotency_key) > 200:
+            raise ApiError(422, "idempotency_key_required", "Send an Idempotency-Key header (for example a UUID)",
+                           field="Idempotency-Key")
+        body_hash = hashlib.sha256(("zne:" + body.model_dump_json()).encode()).hexdigest()
+        previous = store.idempotent(idempotency_key, body_hash)
+        if previous is False:
+            raise ApiError(409, "idempotency_conflict", "This Idempotency-Key was already used with a different body")
+        if previous is not None:
+            return JSONResponse({**previous, "job_token": credentials.token(previous["comparison_id"])}, status_code=202)
+        source, config, feasibility = zne_source(body)          # every check before anything is queued
+        plan = DiagnosticPlan(source, config, noise_models["gate"], feasibility, methods=[MethodPlan(
+            "zne_diagnostic", {}, "gate", id_prefix="zne", job_fields={"source_run_id": body.source_run_id})])
+        response = store.reserve(idempotency_key, body_hash, plan)
+        response["diagnostic_id"] = plan.methods[0].run_id
+        response["source_run_id"] = body.source_run_id
+        with store.lock:
+            store.data["idempotency"][idempotency_key]["response"] = response
+            store._save()
+        worker.submit(plan)
+        return JSONResponse({**response, "job_token": credentials.token(response["comparison_id"])}, status_code=202)
+
+    @app.get("/api/v1/diagnostics/{diagnostic_id}")
+    def get_diagnostic(diagnostic_id: str) -> dict[str, Any]:
+        job = store.job(diagnostic_id) if DIAGNOSTIC_ID.match(diagnostic_id) else None
+        if job is None:
+            removed = retention.removed_run(diagnostic_id) if DIAGNOSTIC_ID.match(diagnostic_id) else None
+            if removed:
+                raise gone(removed[0], removed[1], f"diagnostic {diagnostic_id}")
+            raise ApiError(404, "diagnostic_not_found", f"No diagnostic {diagnostic_id}.")
+        return {**status_of(job), "diagnostic_id": diagnostic_id, "source_run_id": job.get("source_run_id"),
+                "record": load_diagnostic(diagnostic_id)}
 
     @app.get("/api/v1/comparisons/{comparison_id}")
     def get_comparison(comparison_id: str) -> dict[str, Any]:

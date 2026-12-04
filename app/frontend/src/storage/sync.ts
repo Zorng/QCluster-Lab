@@ -149,7 +149,19 @@ export function bundleClient(bundle: ResultBundle, inner: ApiClient): ApiClient 
     getStudyArtifact: (kind, id, path) => inner.getStudyArtifact(kind, id, path),
     getBundle: (id, token) => inner.getBundle(id, token),
     acknowledgeReceipt: (id, token, sha) => inner.acknowledgeReceipt(id, token, sha),
-    async getComparison() { return { comparison_id: bundle.comparison_id, runs: bundle.runs.map(status) }; },
+    async getComparison() {
+      return { comparison_id: bundle.comparison_id, runs: [...bundle.runs.map(status), ...(bundle.diagnostics ?? []).map((d): RunStatus => ({
+        run_id: d.diagnostic_id, comparison_id: bundle.comparison_id, method: "zne_diagnostic", source_run_id: d.source_run_id, state: d.state,
+        stage: null, submitted_at: d.submitted_at, started_at: d.started_at, finished_at: d.finished_at, error: d.error }))] };
+    },
+    async getDiagnostic(diagnosticId) {
+      const d = (bundle.diagnostics ?? []).find((x) => x.diagnostic_id === diagnosticId);
+      if (!d) throw new ApiError(404, { code: "diagnostic_not_in_bundle", message: `Diagnostic ${diagnosticId} is not part of this saved experiment.` });
+      return { run_id: d.diagnostic_id, diagnostic_id: d.diagnostic_id, comparison_id: bundle.comparison_id, method: "zne_diagnostic",
+               source_run_id: d.source_run_id, state: d.state, stage: null, submitted_at: d.submitted_at, started_at: d.started_at,
+               finished_at: d.finished_at, error: d.error, record: d.record };
+    },
+    submitZne: (request, key) => inner.submitZne(request, key),
     async getRunStatus(runId) { return status(byId.get(runId) ?? missing(runId)); },
     async getRun(runId) {
       const run = byId.get(runId) ?? missing(runId);

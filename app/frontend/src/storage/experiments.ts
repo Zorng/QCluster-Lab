@@ -83,7 +83,9 @@ export function validateBundle(value: unknown, comparisonId?: string): ResultBun
   if (b.bundle_version !== 1) fail(`bundle_version ${JSON.stringify(b.bundle_version)} is not supported (expected 1)`);
   if (typeof b.comparison_id !== "string" || !b.comparison_id) fail("comparison_id is missing");
   if (comparisonId && b.comparison_id !== comparisonId) fail(`it belongs to ${b.comparison_id}, not ${comparisonId}`);
-  if (!Array.isArray(b.runs) || b.runs.length === 0) fail("it has no runs");
+  const diagnostics = b.diagnostics ?? [];
+  if (!Array.isArray(b.runs) || !Array.isArray(diagnostics)) fail("runs or diagnostics is malformed");
+  if (b.runs.length === 0 && diagnostics.length === 0) fail("it has no runs");
   if (!b.fits || typeof b.fits !== "object" || Array.isArray(b.fits)) fail("fits is missing");
   const ids = new Set<string>();
   for (const run of b.runs) {
@@ -100,7 +102,16 @@ export function validateBundle(value: unknown, comparisonId?: string): ResultBun
       fail(`run ${run.run_id} has malformed exports`);
     }
   }
-  if (b.complete !== b.runs.every((r) => r.envelope !== null)) fail("complete does not match the runs");
+  for (const d of diagnostics) {
+    if (!d || typeof d.diagnostic_id !== "string" || !/^zne-/.test(d.diagnostic_id)) fail("a diagnostic has no valid ID");
+    if (!TERMINAL.has(d.state)) fail(`diagnostic ${d.diagnostic_id} is ${JSON.stringify(d.state)}, not finished`);
+    if (d.record !== null && (typeof d.record !== "object" || d.record.diagnostic_id !== d.diagnostic_id
+                              || d.record.source_run_id !== d.source_run_id)) {
+      fail(`diagnostic ${d.diagnostic_id} carries another diagnostic's record`);
+    }
+  }
+  const complete = b.runs.every((r) => r.envelope !== null) && diagnostics.every((d) => d.record !== null);
+  if (b.complete !== complete) fail("complete does not match the runs");
   return b;
 }
 
@@ -214,6 +225,20 @@ export class ExperimentStore {
     if (!row) return null;
     if (await sha256Hex(row.text) !== row.sha256) throw new BundleError("The copy stored in this browser is damaged (its digest changed).");
     return validateBundle(JSON.parse(row.text), comparisonId);
+  }
+
+  /** #83: a saved bundle that holds this run's record, to send when the server no longer has the run. */
+  async bundleWithRun(runId: string): Promise<{ text: string; sha256: string } | null> {
+    const tx = this.db.transaction(STORES.bundles, "readonly");
+    const rows = await request(tx.objectStore(STORES.bundles).getAll() as IDBRequest<{ text: string; sha256: string }[]>);
+    for (const row of rows) {
+      if (!row.text.includes(runId)) continue;
+      try {
+        const bundle = JSON.parse(row.text) as ResultBundle;
+        if (bundle.runs?.some((r) => r.run_id === runId && r.envelope)) return { text: row.text, sha256: row.sha256 };
+      } catch { /* a damaged copy is not a source */ }
+    }
+    return null;
   }
 
   /** Explicit deletion: the experiment and its bundle, together. */

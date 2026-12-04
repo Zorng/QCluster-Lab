@@ -14,6 +14,7 @@ import {
 } from "../state/experiment";
 import { RunBar } from "./ExperimentScreen";
 import { ResultsScreen } from "./ResultsScreen";
+import { DiagnosticProgress } from "./Zne";
 import { RunsScreen } from "./RunsScreen";
 
 const STATUS_TEXT: Record<StageStatus, string> = {
@@ -233,6 +234,17 @@ export function ExperimentResults({ api, comparisonId, pollIntervalMs, changedSi
   const [detail, setDetail] = useState<string[] | null>(null);
   useEffect(() => { setFinished(null); setDetail(null); }, [comparisonId]);
 
+  const diagnosticsOnly = (ids: string[] | null) => !!ids && ids.length > 0 && ids.every((id) => id.startsWith("zne-"));
+  if (detail && diagnosticsOnly(detail)) {
+    return (
+      <div className="space-y-5">
+        <Button variant="ghost" size="sm" className="press -ml-2 text-muted-foreground" onClick={() => setDetail(null)}>
+          <ArrowLeft className="size-4" aria-hidden="true" />Back
+        </Button>
+        {detail.map((id) => <DiagnosticProgress key={id} api={api} diagnosticId={id} />)}
+      </div>
+    );
+  }
   if (detail) {
     return <ResultsScreen api={api} runIds={detail} onOpen={setDetail} backLabel="Back to the comparison" onBack={() => setDetail(null)} />;
   }
@@ -245,7 +257,8 @@ export function ExperimentResults({ api, comparisonId, pollIntervalMs, changedSi
           {onEdit && <Button variant="outline" size="sm" className="press" onClick={onEdit}>Go to Review &amp; run</Button>}
         </p>
       )}
-      {finished && finished.length > 0 && <ResultsScreen api={api} runIds={finished} onOpen={setDetail} />}
+      {finished && diagnosticsOnly(finished) && finished.map((id) => <DiagnosticProgress key={id} api={api} diagnosticId={id} />)}
+      {finished && finished.length > 0 && !diagnosticsOnly(finished) && <ResultsScreen api={api} runIds={finished} onOpen={setDetail} />}
       <RunsScreen api={api} comparisonId={comparisonId} pollIntervalMs={pollIntervalMs} onOpen={setDetail}
         onFinished={setFinished} showSaved={false} title="Runs in this experiment" />
     </div>

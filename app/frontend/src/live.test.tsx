@@ -243,3 +243,44 @@ describe.skipIf(!url || !resultsDir)("live classical-versus-quantum PCA comparis
     store.close();
   }, 180000);
 });
+
+describe.skipIf(!url || !resultsDir)("live ZNE diagnostic of a real QAOA run (#83)", () => {
+  it("runs a bounded source run, then its diagnostic through the UI; the result matches the saved record", async () => {
+    const api = new HttpApiClient(url!);
+    // A real 8-qubit QAOA source run (bounded: COBYLA, 30 evaluations).
+    const graph = { kind: "full_rbf", sigma: "median_pairwise_distance" };
+    const submitted = await api.submitRuns({ dataset_id: "wdbc", subset: { n_samples: 8, seed: 42 },
+      preprocessing: { scaling: "zscore", pca_components: 2 }, evaluation: { metrics: ["silhouette", "ari"], space: "zscore_original_features" },
+      methods: [{ method: "qaoa", graph, config: { p: 1, penalty: 1, optimization_shots: 0, final_shots: 1024, seed: 1234 },
+                  optimizer: { method: "cobyla" }, budget: { max_objective_evaluations: 30, max_shots: 0 }, initial_parameters: [0.5, 0.5] }] },
+      `live-zne-${Date.now()}`);
+    const sourceId = submitted.runs[0].run_id;
+    await waitFor(async () => expect((await api.getRunStatus(sourceId)).state).toBe("completed"), { timeout: 120000, interval: 500 });
+    const sourceFile = join(resultsDir!, sourceId, "record.json");
+    const before = readFileSync(sourceFile, "utf-8");
+
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+    await openHistory(user, "All saved runs");
+    const list = await screen.findByRole("region", { name: "Saved runs" }, { timeout: 15000 });
+    const row = await waitFor(() => within(list).getAllByRole("row").find((r) => r.innerHTML.includes(sourceId.slice(4, 14)))!);
+    await user.click(within(row).getByRole("button", { name: /^View/ }));
+    await user.click(await screen.findByRole("tab", { name: "ZNE" }));
+    const repeats = screen.getByRole("spinbutton", { name: "Repeats" });
+    await user.clear(repeats);
+    await user.type(repeats, "5");
+    const submitZne = vi.spyOn(api, "submitZne");
+    await user.click(screen.getByRole("button", { name: "Run ZNE diagnostic" }));
+    const table = await screen.findByRole("table", { name: "Unmitigated versus ZNE" }, { timeout: 120000 });
+
+    const response = await submitZne.mock.results[0].value;
+    const saved = JSON.parse(readFileSync(join(resultsDir!, response.diagnostic_id, "diagnostic.json"), "utf-8"));
+    expect(saved.source_run_id).toBe(sourceId);
+    expect(saved.reconstruction_check.passed).toBe(true);
+    const zne = saved.outputs.summary.find((r: { method: string }) => r.method === "ZNE");
+    expect(within(table).getByRole("rowheader", { name: "ZNE" }).closest("tr")).toHaveTextContent(zne.rmse.toFixed(4));
+    expect(zne.shots).toBe(saved.outputs.summary[0].shots);                                     // equal budgets
+    expect(readFileSync(sourceFile, "utf-8")).toBe(before);                                    // the source is untouched
+    await screen.findByText(/Saved in this browser/, {}, { timeout: 30000 }).catch(() => undefined);
+  }, 240000);
+});

@@ -123,6 +123,29 @@ class Evaluation(_Strict):
     space: Literal["zscore_original_features"] = "zscore_original_features"
 
 
+class SourceBundle(_Strict):
+    """#83: the browser's saved result bundle (#76), when the server no longer holds the source run."""
+    text: str = Field(max_length=25_000_000)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ZneRequest(_Strict):
+    """#83: a frozen-parameter ZNE diagnostic of one completed QAOA run. Never a filesystem path."""
+    source_run_id: str = Field(pattern=r"^run-[0-9a-f]{32}$")
+    source_bundle: SourceBundle | None = None
+    repeats: int = Field(30, ge=1, le=30)
+
+
+@dataclass
+class DiagnosticPlan:
+    """One queued ZNE diagnostic: the validated source, the preset config and the server's gate noise."""
+    source: Any
+    config: Any
+    gate_noise: dict[str, Any]
+    feasibility: dict[str, Any]
+    methods: list[MethodPlan] = field(default_factory=list)
+
+
 class SubmitRequest(_Strict):
     dataset_id: str
     subset: Subset
@@ -141,6 +164,8 @@ class MethodPlan:
     noise_condition: str | None = None        # QAOA only: ideal / gate / readout / gate_and_readout
     run_id: str = ""
     representation: str | None = None         # #78 paired runs: "classical" or "quantum" PCA branch
+    id_prefix: str = "run"                    # #83: diagnostics are "zne-<hex>", never mistaken for runs
+    job_fields: dict[str, Any] = field(default_factory=dict)   # extra job-table fields (e.g. source_run_id)
 
 
 @dataclass
