@@ -60,7 +60,7 @@ describe("validateForm", () => {
 
   it("blocks QAOA above the qubit limit with the reason", () => {
     const form = { ...valid, methods: { kmeans: true, spectral: true, qaoa: true }, nSamples: 40 };
-    expect(validateForm(form, features, capabilities).nSamples).toMatch(/at most 20 samples \(one qubit per sample\)/);
+    expect(validateForm(form, features, capabilities).nSamples).toBe("QAOA supports up to 20 samples (one qubit per sample). You selected 40.");
     expect(validateForm({ ...form, nSamples: 20 }, features, capabilities).nSamples).toBeUndefined();
   });
 
@@ -125,7 +125,11 @@ describe("noise conditions (#49)", () => {
 
   it("limits noise runs to 8 samples", () => {
     const frozen = { ...noisy, nSamples: 12, qaoa: { ...noisy.qaoa, angles: "frozen" as const, frozenAngles: [0.31, 0.42] } };
-    expect(validateForm(frozen, features, capabilities).nSamples).toMatch(/at most 8 samples/);
+    expect(validateForm(frozen, features, capabilities).nSamples)
+      .toBe("Gate noise supports up to 8 samples (density-matrix simulation). You selected 12.");
+    const readoutOnly = { ...frozen, qaoa: { ...frozen.qaoa, conditions: { ideal: true, gate: false, readout: true, gate_and_readout: false } } };
+    expect(validateForm(readoutOnly, features, capabilities).nSamples)
+      .toBe("Readout noise supports up to 8 samples (one calibration row per qubit). You selected 12.");
   });
 
   it("serializes one QAOA entry per condition, paired at the same angles", () => {

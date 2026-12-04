@@ -126,7 +126,7 @@ describe("FixtureApiClient noise (#49)", () => {
     const readoutTrained = { ...base(), methods: [{ ...qaoaEntry({ gate: false, readout: true }), parameters: undefined,
       optimizer: { method: "cobyla" }, budget: { max_objective_evaluations: 10, max_shots: 0 }, initial_parameters: [0.2, 0.2] }] };
     const refused = await api.submitRuns(readoutTrained, "n1b").catch((e) => e);
-    expect(refused.body).toMatchObject({ code: "no_fixture_example", message: expect.stringMatching(/QAOA \(readout noise, optimized\)/) });
+    expect(refused.body).toMatchObject({ code: "no_fixture_example", message: expect.stringMatching(/QAOA \(COBYLA optimizer, readout noise\)/) });
     const tooMany = { ...base(), subset: { n_samples: 12, seed: 0 }, methods: [qaoaEntry({ gate: true, readout: false })] };
     await expectApiError(api.submitRuns(tooMany, "n2"), 422, "limit_exceeded");
   });
@@ -139,7 +139,7 @@ describe("FixtureApiClient noise (#49)", () => {
 
     const one = new FixtureApiClient({ delayMs: 0, scenario: "one" });
     const noise = await one.submitRuns({ ...base(), methods: [qaoaEntry({ gate: true, readout: true })] }, "n5").catch((e) => e);
-    expect(noise.body.message).toBe("Fixture mode has no saved example for: QAOA (gate + readout noise). This data set has no saved noise study. The live API would run it.");
+    expect(noise.body.message).toBe("Fixture mode has no saved example for: QAOA (gate + readout noise, frozen angles). This data set has no saved noise study. The live API would run it.");
   });
 
   it("replays the paired noise study, each entry with the matching noise models", async () => {
@@ -153,5 +153,28 @@ describe("FixtureApiClient noise (#49)", () => {
     expect(source.size).toBe(1);                                        // same frozen angles for every condition
     const exact = envelopes.map((e) => e.record.outputs.qaoa!.exact_probability_expectation!.value);
     expect(exact[1]).toBeGreaterThan(exact[0]);                         // gate noise raises the expected cost here
+  });
+});
+
+describe("FixtureApiClient optimizers (#26 follow-up)", () => {
+  const api = new FixtureApiClient({ delayMs: 0 });
+  const optimized = (method: string, noise: { gate: boolean; readout: boolean } | null = null) => ({
+    method: "qaoa" as const, config: { p: 1 }, optimizer: { method }, budget: { max_objective_evaluations: 80, max_shots: 0 },
+    initial_parameters: [0.2, 0.2], noise,
+  });
+  const request = (methods: ReturnType<typeof optimized>[]) => ({ ...qaoaRequest(), subset: { n_samples: 8, seed: 4801 }, methods });
+
+  it("replays one real Notebook 16 run per optimizer, labelled by optimizer", async () => {
+    const { runs } = await api.submitRuns(request([optimized("cobyla"), optimized("spsa"), optimized("adam")]), "o1");
+    const statuses = await Promise.all(runs.map((r) => api.getRunStatus(r.run_id)));
+    expect(statuses.map((s) => s.optimizer)).toEqual(["cobyla", "spsa", "adam"]);
+    const records = await Promise.all(runs.map((r) => api.getRun(r.run_id)));
+    expect(records.map((r) => r.record.configuration.optimizer?.method)).toEqual(["cobyla", "spsa", "adam"]);
+    expect(new Set(records.map((r) => JSON.stringify(r.record.sample_ids))).size).toBe(1);        // matched subset
+  });
+
+  it("refuses an optimizer and noise combination it has no saved run for", async () => {
+    const refused = await api.submitRuns(request([optimized("spsa", { gate: false, readout: true })]), "o2").catch((e) => e);
+    expect(refused.body.message).toMatch(/no saved example for: QAOA \(SPSA optimizer, readout noise\)\. The saved optimizer comparison/);
   });
 });

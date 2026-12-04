@@ -1,0 +1,5 @@
+subset_seed,condition,shifts_per_gradient,evaluations_for_planned_updates,shots_for_planned_updates
+4801,exact_reference,72,366,0
+4801,ideal_finite_shot,72,366,93696
+4802,exact_reference,72,366,0
+4802,ideal_finite_shot,72,366,93696

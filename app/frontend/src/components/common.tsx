@@ -97,14 +97,16 @@ export const inputClass = "h-9 w-full rounded-md border border-input bg-card px-
 
 /** A labelled number input with its error kept underneath it. Empty input becomes NaN (invalid). */
 export function NumberField(props: {
-  label: string; value: number; onChange: (v: number) => void; error?: string; step?: number; min?: number; className?: string;
+  label: string; value: number; onChange: (v: number) => void; error?: string;
+  /** "any" accepts full precision (for example pasted optimizer angles); a number also sets the arrow-key step. */
+  step?: number | "any"; min?: number; className?: string;
 }) {
   const errorId = `${props.label.replace(/\W+/g, "-").toLowerCase()}-error`;
   return (
     <div className={cn("flex min-w-36 flex-1 flex-col gap-1.5", props.className)}>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         {props.label}
-        <input type="number" inputMode={(props.step ?? 1) < 1 ? "decimal" : "numeric"} enterKeyHint="done"
+        <input type="number" inputMode={props.step === "any" || (props.step ?? 1) < 1 ? "decimal" : "numeric"} enterKeyHint="done"
           className={inputClass} value={Number.isFinite(props.value) ? props.value : ""} step={props.step ?? 1} min={props.min}
           aria-invalid={!!props.error} aria-describedby={props.error ? errorId : undefined}
           onChange={(e) => props.onChange(e.target.value === "" ? Number.NaN : Number(e.target.value))} />

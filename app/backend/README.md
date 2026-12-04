@@ -46,6 +46,7 @@ notebooks write them, under the studies folder (`QCLUSTER_STUDIES_DIR`, default 
 | Zero-noise extrapolation | `21_zne_experiments.ipynb` | `results/zne_experiments/study-<id>/` (one folder per run) |
 | Full-feature PCA through clustering (#61) | `22_full_feature_pca_clustering.ipynb` | `results/full_feature_pca_clustering/study-<id>/` |
 | Earlier two-feature PCA study | `05_pca_comparison.ipynb` | `results/pca_comparison/` |
+| QAOA optimizers (COBYLA, SPSA, Adam) | `16_optimizer_comparison.ipynb` | `results/optimizer_comparison/evaluation-<id>/` |
 
 A study folder copied from another machine works as is: Notebook 22's `study.json` uses relative
 paths, and the other machine's absolute paths inside run records are removed from every served file.

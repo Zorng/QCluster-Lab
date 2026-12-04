@@ -13,6 +13,7 @@ Kinds and where each notebook writes:
 | zne               | 21       | zne_experiments/study-<hex>/                 | fixture.json, wdbc.json |
 | pca_clustering    | 22       | full_feature_pca_clustering/study-<hex>/     | study.json (manifest, relative paths) |
 | two_feature_pca   | 05       | pca_comparison/                              | comparison.json (earlier two-feature study) |
+| optimizer_comparison | 16    | optimizer_comparison/evaluation-<hex>/       | summary.csv, attempts.csv, optimizer_comparison.json |
 """
 
 from __future__ import annotations
@@ -42,6 +43,11 @@ KINDS: dict[str, dict[str, Any]] = {
         "title": "Full-feature PCA through clustering (#61)", "notebook": "22_full_feature_pca_clustering.ipynb",
         "folder": "full_feature_pca_clustering", "per_study_folders": True,
         "description": "K-Means, spectral clustering and QAOA on matched classical vs quantum-assisted PCA representations.",
+    },
+    "optimizer_comparison": {
+        "title": "QAOA optimizers compared (COBYLA, SPSA, Adam)", "notebook": "16_optimizer_comparison.ipynb",
+        "folder": "optimizer_comparison", "per_study_folders": True, "folder_glob": "evaluation-*/", "folder_pattern": r"^(evaluation|development)-[0-9a-f]{32}$",
+        "description": "Matched QAOA runs on the same subsets and repeats, trained by COBYLA, SPSA and Adam, under exact and finite-shot training.",
     },
     "two_feature_pca": {
         "title": "Two-feature PCA demonstration (earlier study)", "notebook": "05_pca_comparison.ipynb",
@@ -272,12 +278,59 @@ def _read_two_feature_pca(folder: Path) -> tuple[dict, dict, list[str]]:
     return header, result, ["comparison.json", "attempts.csv", "summaries.csv", "pca_comparison.png"]
 
 
+OPTIMIZER_NUMERIC = ("attempts", "valid", "invalid", "failed", "silhouette", "silhouette_n", "ari", "ari_n",
+                     "median_exact_expectation", "median_selected_assignment_cost", "median_evaluations",
+                     "median_circuits", "median_shots", "median_optimizer_seconds")
+ATTEMPT_NUMERIC = ("repeat", "subset_seed", "optimizer_seconds", "pipeline_seconds", "silhouette", "ari",
+                   "training_circuit_executions", "training_shots", "final_circuits", "final_shots",
+                   "selected_assignment_cost", "returned_angles_exact_expectation")
+
+
+def _read_optimizer_comparison(folder: Path) -> tuple[dict, dict, list[str]]:
+    configuration = _json(folder / "optimizer_comparison.json")
+    _need(configuration, ("name", "optimizers", "conditions", "subsets"), "optimizer_comparison.json")
+    summary = _csv(folder / "summary.csv", OPTIMIZER_NUMERIC)
+    attempts = _csv(folder / "attempts.csv", ATTEMPT_NUMERIC)
+    if not summary or "optimizer" not in summary[0]:
+        raise StudyError("malformed", "summary.csv has no optimizer rows")
+    failed = sum(row.get("failed") or 0 for row in summary)
+    total = sum(row.get("attempts") or 0 for row in summary)
+    status = "completed" if failed == 0 else "partial" if failed < total else "failed"
+    keep = ("run_id", "condition", "optimizer", "subset_seed", "repeat", "status", "valid", "reason", "outcome", "termination",
+            "optimizer_seconds", "pipeline_seconds", "training_circuit_executions", "training_shots", "final_circuits",
+            "final_shots", "silhouette", "ari", "selected_assignment_cost", "returned_angles_exact_expectation")
+    # The tables carry no provenance; every run record does (they come from one notebook run).
+    provenance: dict[str, Any] = {}
+    for attempt in attempts:
+        record_file = folder / "runs" / str(attempt.get("run_id")) / "record.json"
+        if record_file.is_file():
+            try:
+                provenance = json.loads(record_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                provenance = {}
+            break
+    header = {"study_id": folder.name, "status": status,
+              "reason": None if status == "completed" else f"{failed} of {total} attempts failed",
+              "code": provenance.get("code") or {}, "versions": provenance.get("versions") or {},
+              "dataset_sha256": (configuration.get("dataset") or {}).get("sha256"),
+              "configuration": configuration, "configuration_sha256": None}
+    result = {"summary": summary, "attempts": [{k: a.get(k) for k in keep} for a in attempts],
+              "conditions": [c["name"] for c in configuration["conditions"]],
+              "notes": ["Every optimizer saw the same subsets, repeats and starting angles, so rows are matched comparisons.",
+                        "Values are medians over attempts; runtime is optimizer (training) time in simulation."]}
+    artifacts = ["optimizer_comparison.json", "summary.csv", "attempts.csv", "convergence.csv", "budget_preflight.csv",
+                 "exact_diagnostics.csv", "convergence_exact_reference.png", "convergence_ideal_finite_shot.png",
+                 *(f"runs/{a['run_id']}/{name}" for a in attempts if a.get("run_id") for name in EXPORT_FILES)]
+    return header, result, [a for a in artifacts if (folder / a).is_file() or a.startswith("runs/")]
+
+
 READERS: dict[str, Callable[[Path], tuple[dict, dict, list[str]]]] = {
     "full_feature_pca": _read_full_feature_pca, "zne": _read_zne,
     "pca_clustering": _read_pca_clustering, "two_feature_pca": _read_two_feature_pca,
+    "optimizer_comparison": _read_optimizer_comparison,
 }
 ENTRY = {"full_feature_pca": "comparison.json", "zne": "fixture.json", "pca_clustering": "study.json",
-         "two_feature_pca": "comparison.json"}
+         "two_feature_pca": "comparison.json", "optimizer_comparison": "summary.csv"}
 
 
 class Studies:
@@ -293,7 +346,8 @@ class Studies:
             return [base] if base.is_dir() else []
         if not base.is_dir():
             return []
-        return sorted((p for p in base.iterdir() if p.is_dir() and STUDY_FOLDER.match(p.name)), key=lambda p: p.name)
+        pattern = re.compile(spec.get("folder_pattern", STUDY_FOLDER.pattern))
+        return sorted((p for p in base.iterdir() if p.is_dir() and pattern.match(p.name)), key=lambda p: p.name)
 
     def _read(self, kind: str, folder: Path) -> dict[str, Any]:
         """Header + result for one folder. Unreadable studies keep their folder ID and say why."""
@@ -330,7 +384,7 @@ class Studies:
                                   "artifacts": len(study["artifacts"])})
             out.append({"kind": kind, "title": spec["title"], "description": spec["description"],
                         "notebook": spec["notebook"], "folder": f"results/{spec['folder']}/"
-                        + ("study-*/" if spec["per_study_folders"] else ""), "studies": studies})
+                        + (spec.get("folder_glob", "study-*/") if spec["per_study_folders"] else ""), "studies": studies})
         return out
 
     def _folder(self, kind: str, study_id: str) -> Path | None:

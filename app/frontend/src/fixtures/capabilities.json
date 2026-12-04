@@ -167,6 +167,14 @@
   },
   {
    "area": "study",
+   "id": "optimizer_comparison",
+   "status": "saved_results",
+   "reason": "Matched QAOA runs on the same subsets and repeats, trained by COBYLA, SPSA and Adam, under exact and finite-shot training.",
+   "notebook": "16_optimizer_comparison.ipynb",
+   "folder": "results/optimizer_comparison/"
+  },
+  {
+   "area": "study",
    "id": "two_feature_pca",
    "status": "saved_results",
    "reason": "The earlier two-feature, one-component comparison. Not the full-feature study.",

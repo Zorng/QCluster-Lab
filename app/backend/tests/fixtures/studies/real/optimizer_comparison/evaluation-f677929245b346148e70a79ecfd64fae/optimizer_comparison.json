@@ -1,0 +1,32 @@
+{
+  "config_version": 1,
+  "name": "wdbc_qaoa_optimizer_comparison_v1",
+  "dataset": {
+    "id": "wdbc",
+    "path": "data/raw/wdbc.data",
+    "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a"
+  },
+  "subsets": {
+    "n_samples": 8,
+    "development_seeds": [48],
+    "evaluation_seeds": [4801, 4802]
+  },
+  "representation": {"scaling": "zscore", "pca_components": 2},
+  "evaluation": {"method": "zscore", "fit_population": "full_unlabeled_dataset"},
+  "graph": {"kind": "full_rbf", "sigma": "median_pairwise_distance"},
+  "qaoa": {"p": 1, "penalty": 1.0, "initial_parameters": [0.2, 0.2], "final_shots": 1024},
+  "conditions": [
+    {"name": "exact_reference", "optimization_shots": 0, "max_objective_evaluations": 400, "max_shots": 0},
+    {"name": "ideal_finite_shot", "optimization_shots": 256, "max_objective_evaluations": 400, "max_shots": 102400}
+  ],
+  "repeats": [
+    {"optimizer_seed": 48001, "qaoa_seed": 48101},
+    {"optimizer_seed": 48002, "qaoa_seed": 48102}
+  ],
+  "minimum_adam_updates": 5,
+  "optimizers": [
+    {"method": "cobyla", "settings": {"rhobeg": 0.5, "tol": 0.000001, "max_evaluations": 400}},
+    {"method": "spsa", "settings": {"a": 0.1, "c": 0.1, "A": 5.0, "alpha": 0.602, "gamma": 0.101, "pairs": 1, "max_updates": 400}},
+    {"method": "adam", "settings": {"learning_rate": 0.05, "beta1": 0.9, "beta2": 0.999, "epsilon": 0.00000001, "max_updates": 400}}
+  ]
+}

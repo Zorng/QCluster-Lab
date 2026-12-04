@@ -44,14 +44,41 @@ describe("App in fixture mode", () => {
     expect(screen.getByRole("button", { name: "Continue to experiment" })).toBeDisabled();
   });
 
+  it("names the noise limit beside Run and offers the Noise study preset", async () => {
+    const { user } = setup();
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Small QAOA/ }));          // 12 samples
+    await user.click(screen.getByRole("checkbox", { name: /Gate noise/ }));
+    await user.click(screen.getByRole("radio", { name: "Frozen angles" }));
+    expect(document.getElementById("run-blocked")).toHaveTextContent("Gate noise supports up to 8 samples (density-matrix simulation). You selected 12.");
+    await user.click(screen.getByRole("button", { name: /Use the Noise study preset/ }));
+    expect((screen.getByRole("spinbutton", { name: "Samples" }) as HTMLInputElement).value).toBe("8");
+    expect(document.getElementById("run-blocked")).toBeNull();
+  });
+
+  it("keeps full-precision frozen angles", async () => {
+    const { api, user } = setup();
+    const submit = vi.spyOn(api, "submitRuns");
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Noise study/ }));
+    const gamma = screen.getByRole("spinbutton", { name: "γ0" });
+    await user.clear(gamma);
+    await user.type(gamma, "0.6175685558025638");
+    expect(gamma).toBeValid();                                                     // no step rounding / browser error
+    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
+    expect(submit.mock.calls[0][0].methods[0].parameters![0]).toBe(0.6175685558025638);
+  });
+
   it("blocks QAOA over the qubit limit before anything is sent", async () => {
     const { api, user } = setup();
     const submit = vi.spyOn(api, "submitRuns");
     await toExperiment(user);
     await user.click(screen.getByRole("checkbox", { name: /QAOA/ }));
-    expect(screen.getByText(/QAOA needs at most 20 samples \(one qubit per sample\)\. Current: 40/)).toBeInTheDocument();
     const run = screen.getByRole("button", { name: "Run 3 experiments" });
     expect(run).toBeDisabled();
+    // The exact reason sits beside the disabled button (and under the field).
+    const reasons = document.getElementById(run.getAttribute("aria-describedby")!)!;
+    expect(reasons).toHaveTextContent("Run is disabled:QAOA supports up to 20 samples (one qubit per sample). You selected 40.");
     await user.clear(screen.getByRole("spinbutton", { name: "Samples" }));
     await user.type(screen.getByRole("spinbutton", { name: "Samples" }), "12");
     expect(run).toBeEnabled();

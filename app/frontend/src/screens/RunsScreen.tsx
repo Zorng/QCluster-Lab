@@ -3,7 +3,7 @@ import { ApiError, type ApiClient, type RunStatus, type RunSummaryRow } from "..
 import { CounterValue, MetricValue, Section, StatusBadge } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { METHOD_LABELS, describeError, formatSeconds, humanReason, shortId } from "../state/format";
-import { NOISE_LABELS } from "../state/form";
+import { NOISE_LABELS, OPTIMIZER_LABELS } from "../state/form";
 import type { Loadable } from "../state/loadable";
 import { usePolling } from "../state/usePolling";
 
@@ -88,6 +88,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
                     <tr key={s.run_id}>
                       <td data-label="Method" className={`${td} font-medium`}>
                         {METHOD_LABELS[s.method] ?? humanReason(s.method)}
+                        {s.optimizer && <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-normal text-secondary-foreground">{OPTIMIZER_LABELS[s.optimizer] ?? s.optimizer}</span>}
                         {s.noise && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">{NOISE_LABELS[s.noise]}</span>}
                       </td>
                       <td data-label="Run" className={td}><code className="font-mono text-xs text-muted-foreground" title={s.run_id}>{shortId(s.run_id)}</code></td>
@@ -97,7 +98,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
                       </td>
                       <td className={`${td} text-right`}>
                         <Button variant="outline" size="sm" className="press" disabled={!FINISHED.has(s.state) || !hasRecord(s)} onClick={() => onOpen([s.run_id])}>
-                          View<span className="sr-only"> {METHOD_LABELS[s.method] ?? s.method}{s.noise ? ` ${NOISE_LABELS[s.noise]}` : ""} run</span>
+                          View<span className="sr-only"> {METHOD_LABELS[s.method] ?? s.method}{s.optimizer ? ` ${OPTIMIZER_LABELS[s.optimizer] ?? s.optimizer}` : ""}{s.noise ? ` ${NOISE_LABELS[s.noise]}` : ""} run</span>
                         </Button>
                       </td>
                     </tr>

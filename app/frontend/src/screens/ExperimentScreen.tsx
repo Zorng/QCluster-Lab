@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { METHOD_LABELS, describeError } from "../state/format";
 import {
-  NOISE_LABELS, PRESETS, applyPreset, noiseSupported, runCount, type FieldErrors, type FormState, type PresetId,
+  NOISE_LABELS, OPTIMIZER_LABELS, PRESETS, applyPreset, noiseSupported, runCount, type Optimizer, type FieldErrors, type FormState, type PresetId,
 } from "../state/form";
 
 interface Props {
@@ -40,24 +40,34 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
     (value: FormState[G][K]) => onChange({ ...form, [group]: { ...form[group], [key]: value } });
   const usesGraph = form.methods.spectral || form.methods.qaoa;
   const q = form.qaoa;
-  const [lookup, setLookup] = useState<string | null>(null);
+  const [lookup, setLookup] = useState<{ text: string; warn?: string } | null>(null);
+  // Why Run is disabled: the exact messages, deduplicated, in the order the form shows them.
+  const blockers = [...new Set(Object.values(errors).filter(Boolean) as string[])];
+  const noiseLimitBlocks = /noise supports up to/i.test(errors.nSamples ?? "");
 
   /** Copy the angles of the most recent optimized, ideal QAOA run (for frozen-angle noise runs). */
   const useLatestAngles = async () => {
-    setLookup("Looking for an optimized QAOA run…");
+    setLookup({ text: "Looking for an optimized QAOA run…" });
     try {
       for (const row of (await api.listRuns()).filter((r) => r.method === "qaoa" && r.status === "completed")) {
         const run = await api.getRun(row.run_id);
         const angles = run.record.outputs.qaoa?.parameters;
         if (run.record.configuration.parameters?.mode === "optimized" && !run.record.configuration.execution?.noise && angles) {
           onChange({ ...form, qaoa: { ...q, p: angles.length / 2, angles: "frozen", frozenAngles: [...angles], sourceRunId: run.run_id } });
-          setLookup(`Copied ${angles.length} angles from ${run.run_id.slice(0, 16)}…`);
+          // Angles are tuned to one problem: say which subset they came from, and warn on a mismatch.
+          const selection = run.record.dataset.selection;
+          const trained = selection ? `${selection.n_samples} samples, subset seed ${selection.seed}` : "an unrecorded subset";
+          const mismatch = selection && (selection.n_samples !== form.nSamples || selection.seed !== form.subsetSeed);
+          setLookup({
+            text: `Copied ${angles.length} angles from ${run.run_id.slice(0, 16)}… (optimized on ${trained}).`,
+            warn: mismatch ? `Your subset is ${form.nSamples} samples, seed ${form.subsetSeed}: these angles were tuned for a different problem.` : undefined,
+          });
           return;
         }
       }
-      setLookup("No optimized ideal QAOA run found; run one first or enter angles.");
+      setLookup({ text: "No optimized ideal QAOA run found; run one first or enter angles." });
     } catch (error) {
-      setLookup(describeError(error));
+      setLookup({ text: describeError(error) });
     }
   };
 
@@ -150,7 +160,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
           <fieldset className="mt-5 min-w-0 space-y-2">
             <legend className="mb-1 text-sm font-medium">Angles</legend>
             <div className="flex flex-wrap gap-2">
-              {([["optimize", "Optimize (ideal simulation)"], ["frozen", "Frozen angles"]] as const).map(([value, label]) => (
+              {([["optimize", "Optimize"], ["frozen", "Frozen angles"]] as const).map(([value, label]) => (
                 <label key={value} className={cn(checkRow, "py-2")}>
                   <input type="radio" name="angles" className="mt-0.5 size-4 accent-primary" checked={q.angles === value} onChange={() => setIn("qaoa", "angles")(value)} />
                   <span className="text-sm font-medium">{label}</span>
@@ -158,17 +168,37 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
               ))}
             </div>
             <FieldError id="angles-error" message={errors.qaoaAngles} />
+            {q.angles === "optimize" && (
+              <fieldset className="space-y-2 rounded-lg bg-muted/50 p-3">
+                <legend className="sr-only">Optimizers</legend>
+                <p className="text-sm font-medium">Optimizers <span className="font-normal text-muted-foreground">(one run each, compared side by side)</span></p>
+                <div className="flex flex-wrap gap-2">
+                  {(methodOption("qaoa")?.optimizers ?? ["cobyla"]).map((o) => (
+                    <label key={o} className={cn(checkRow, "py-2")}>
+                      <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={q.optimizers.includes(o as Optimizer)}
+                        onChange={(e) => setIn("qaoa", "optimizers")(e.target.checked
+                          ? [...q.optimizers, o as Optimizer] : q.optimizers.filter((x) => x !== o))} />
+                      <span className="text-sm font-medium">{OPTIMIZER_LABELS[o] ?? o}</span>
+                    </label>
+                  ))}
+                </div>
+                <FieldError id="optimizers-error" message={errors.qaoaOptimizers} />
+              </fieldset>
+            )}
             {q.angles === "frozen" && (
               <div className="space-y-3 rounded-lg bg-muted/50 p-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <Button type="button" variant="outline" size="sm" className="press h-auto min-h-8 whitespace-normal py-1.5 text-left" onClick={() => void useLatestAngles()}>
                     <Sparkles className="size-4" aria-hidden="true" />Use angles from the latest optimized QAOA run
                   </Button>
-                  {lookup && <span role="status" className="reason text-sm text-muted-foreground">{lookup}</span>}
+                  {lookup && (
+                    <span role="status" className="reason text-sm text-muted-foreground">{lookup.text}
+                      {lookup.warn && <span className="block text-warning">{lookup.warn}</span>}</span>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-3">
                   {Array.from({ length: 2 * q.p }, (_, i) => (
-                    <NumberField key={i} label={`${i % 2 === 0 ? "γ" : "β"}${Math.floor(i / 2)}`} step={0.01} className="max-w-48"
+                    <NumberField key={i} label={`${i % 2 === 0 ? "γ" : "β"}${Math.floor(i / 2)}`} step="any" className="max-w-56"
                       value={q.frozenAngles[i] ?? Number.NaN} onChange={(v) => setFrozen(i, v)} />
                   ))}
                 </div>
@@ -236,11 +266,6 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
               </div>
               {q.angles === "optimize" && (
                 <div className="flex flex-wrap gap-3">
-                  <label className="flex min-w-36 flex-1 flex-col gap-1.5 text-sm font-medium">Optimizer
-                    <select className={inputClass} value={q.optimizer} onChange={(e) => setIn("qaoa", "optimizer")(e.target.value as FormState["qaoa"]["optimizer"])}>
-                      {(methodOption("qaoa")?.optimizers ?? ["cobyla"]).map((o) => <option key={o} value={o}>{o.toUpperCase()}</option>)}
-                    </select>
-                  </label>
                   <NumberField label="Training shots (0 = exact)" value={q.optimizationShots} error={errors.qaoaOptimizationShots} min={0} onChange={setIn("qaoa", "optimizationShots")} />
                   <NumberField label="Budget (evaluations)" value={q.maxEvaluations} error={errors.qaoaBudget} min={1} onChange={setIn("qaoa", "maxEvaluations")} />
                   <NumberField label="Starting angle" step={0.1} value={q.initialAngle} error={errors.qaoaInitial} onChange={setIn("qaoa", "initialAngle")} />
@@ -253,7 +278,21 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
 
       <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur">
         {submitError && <p role="alert" className="reason mr-auto text-sm text-destructive">Submission failed: {submitError}</p>}
-        {!valid && <span id="run-blocked" className="mr-auto text-sm text-muted-foreground">Fix the highlighted settings to run.</span>}
+        {!valid && (
+          <div id="run-blocked" className="mr-auto min-w-0 space-y-1 text-sm">
+            <p className="font-medium text-destructive">Run is disabled:</p>
+            <ul className="reason list-disc space-y-0.5 pl-5 text-destructive">
+              {blockers.slice(0, 3).map((message) => <li key={message}>{message}</li>)}
+              {blockers.length > 3 && <li className="list-none text-muted-foreground">and {blockers.length - 3} more, shown next to their settings</li>}
+            </ul>
+            {noiseLimitBlocks && (
+              <Button type="button" variant="outline" size="sm" className="press mt-1"
+                onClick={() => onChange(applyPreset(form, "noise_study", capabilities))}>
+                <Gauge className="size-4" aria-hidden="true" />Use the Noise study preset (8 samples)
+              </Button>
+            )}
+          </div>
+        )}
         <Button type="submit" className="press" disabled={!valid || submitting} aria-describedby={!valid ? "run-blocked" : undefined}>
           {submitting ? "Submitting…" : `Run ${count} experiment${count === 1 ? "" : "s"}`}
         </Button>

@@ -113,8 +113,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
     def status_of(job: dict[str, Any]) -> dict[str, Any]:
-        return {k: job[k] for k in ("run_id", "comparison_id", "method", "noise", "state", "stage",
-                                    "submitted_at", "started_at", "finished_at", "error")}
+        return {k: job.get(k) for k in ("run_id", "comparison_id", "method", "noise", "optimizer", "state", "stage",
+                                        "submitted_at", "started_at", "finished_at", "error")}
 
     def dataset_source(dataset_id: str) -> DatasetSource:
         source = datasets.sources.get(dataset_id)
@@ -190,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "run_not_found", f"No run {run_id}.")
         timing = record["timing"]
         return {"run_id": run_id, "comparison_id": None, "method": contract.method_of(record), "noise": None,
+                "optimizer": (record["configuration"].get("optimizer") or {}).get("method"),
                 "state": record["status"], "stage": None, "submitted_at": None,
                 "started_at": timing.get("started_at_utc"), "finished_at": timing.get("finished_at_utc"), "error": None}
 

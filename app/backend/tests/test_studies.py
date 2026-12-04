@@ -45,7 +45,8 @@ class StudiesApi(unittest.TestCase):
     # ---- catalog ---------------------------------------------------------------------------------
     def test_catalog_lists_every_kind_with_its_folder_and_status(self):
         kinds = {k["kind"]: k for k in self.get("")[1]["kinds"]}
-        self.assertEqual(set(kinds), {"full_feature_pca", "zne", "pca_clustering", "two_feature_pca"})
+        self.assertEqual(set(kinds), {"full_feature_pca", "zne", "pca_clustering", "two_feature_pca", "optimizer_comparison"})
+        self.assertEqual(kinds["optimizer_comparison"]["folder"], "results/optimizer_comparison/evaluation-*/")
         self.assertEqual(kinds["pca_clustering"]["folder"], "results/full_feature_pca_clustering/study-*/")
         self.assertIn("earlier", kinds["two_feature_pca"]["title"].lower())
         zne = {s["study_id"]: s for s in kinds["zne"]["studies"]}
@@ -59,7 +60,7 @@ class StudiesApi(unittest.TestCase):
     def test_an_empty_results_folder_lists_kinds_with_no_studies(self):
         api = self.client(Path(tempfile.mkdtemp()))
         kinds = api.get("/api/v1/studies").json()["kinds"]
-        self.assertEqual([k["studies"] for k in kinds], [[], [], [], []])
+        self.assertEqual([k["studies"] for k in kinds], [[]] * 5)
         self.assertTrue(all(k["notebook"].endswith(".ipynb") and k["folder"].startswith("results/") for k in kinds))
 
     # ---- each kind, from real exports ---------------------------------------------------------------
@@ -106,6 +107,20 @@ class StudiesApi(unittest.TestCase):
         self.assertEqual(study["configuration"]["feature_names"], ["mean_radius", "mean_texture"])
         self.assertTrue(study["result"]["summaries"])
 
+    def test_optimizer_comparison_shows_cobyla_spsa_and_adam_side_by_side(self):
+        study = self.get(f"/optimizer_comparison/{SOURCES['optimizer_comparison']}")[1]
+        self.assertEqual(study["status"], "completed")
+        rows = {(r["condition"], r["optimizer"]): r for r in study["result"]["summary"]}
+        self.assertEqual(set(rows), {(c, o) for c in ("exact_reference", "ideal_finite_shot") for o in ("cobyla", "spsa", "adam")})
+        for row in rows.values():                        # the columns the view shows, all saved
+            for key in ("silhouette", "ari", "median_optimizer_seconds", "median_circuits", "median_shots"):
+                self.assertIsNotNone(row[key], key)
+        self.assertEqual(rows[("ideal_finite_shot", "spsa")]["median_shots"], 102400)
+        self.assertEqual(len(study["result"]["attempts"]), 24)
+        self.assertTrue(all(a["run_id"].startswith("run-") for a in study["result"]["attempts"]))
+        png = self.api.get(f"/api/v1/studies/optimizer_comparison/{SOURCES['optimizer_comparison']}/artifacts/convergence_exact_reference.png")
+        self.assertEqual(png.status_code, 200)
+
     # ---- failed, missing and malformed -----------------------------------------------------------------
     def test_failed_missing_and_malformed_are_explicit(self):
         failed = self.client(FIXTURES / "edge/failed_fit").get(f"/api/v1/studies/full_feature_pca/{EDGE['failed_fit']}").json()
@@ -149,7 +164,7 @@ class StudiesApi(unittest.TestCase):
         self.assertEqual(caps[("preprocessing", "quantum_pca")]["status"], "study_only")
         self.assertEqual(caps[("execution", "zne")]["status"], "study_only")
         self.assertEqual({k for (area, k), o in caps.items() if area == "study" and o["status"] == "saved_results"},
-                         {"full_feature_pca", "zne", "pca_clustering", "two_feature_pca"})
+                         {"full_feature_pca", "zne", "pca_clustering", "two_feature_pca", "optimizer_comparison"})
         self.assertNotIn("planned", {caps[("execution", "zne")]["status"], caps[("preprocessing", "quantum_pca")]["status"]})
 
     def test_running_a_study_only_operation_is_refused_with_its_reason(self):

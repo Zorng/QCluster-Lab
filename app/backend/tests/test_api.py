@@ -218,6 +218,17 @@ class Runs(ApiTestCase):
         self.assertEqual(len(noise[3]["readout"]["wires"]), 4)                  # one calibration row per wire
         self.assertTrue(all(r["configuration"]["parameters"]["fixed"] == [0.3, 0.4] for r in records))
 
+    def test_several_optimizers_in_one_submission_are_labelled(self):
+        entries = [qaoa_entry(optimizer={"method": m}) for m in ("cobyla", "spsa", "adam")]
+        submitted = self.run_to_end(body(n=4, methods=entries))
+        statuses = [self.client.get(f"/api/v1/runs/{r['run_id']}/status").json() for r in submitted["runs"]]
+        self.assertEqual([s["optimizer"] for s in statuses], ["cobyla", "spsa", "adam"])
+        self.assertEqual([s["state"] for s in statuses], ["completed"] * 3)
+        records = [self.client.get(f"/api/v1/runs/{r['run_id']}").json()["record"] for r in submitted["runs"]]
+        self.assertEqual([r["configuration"]["optimizer"]["method"] for r in records], ["cobyla", "spsa", "adam"])
+        frozen_status = self.client.get(f"/api/v1/runs/{self.run_to_end(body(n=4, methods=[frozen(None)]))['runs'][0]['run_id']}/status").json()
+        self.assertIsNone(frozen_status["optimizer"])
+
     def test_readout_noise_can_be_trained(self):
         # Since #55 the package applies readout noise during training too; only gate noise needs frozen angles.
         submitted = self.run_to_end(body(n=4, methods=[qaoa_entry(noise={"gate": False, "readout": True})]))
