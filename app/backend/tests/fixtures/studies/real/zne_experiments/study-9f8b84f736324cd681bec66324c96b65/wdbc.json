@@ -1,0 +1,109 @@
+{
+ "schema_version": 1,
+ "kind": "frozen_qaoa_zne_diagnostic",
+ "run_id": "zne-a488d154c5404a8ca2f661d04de45267",
+ "status": "skipped",
+ "failure_reason": "set QCLUSTER_ZNE_SOURCE_DIR to the #48 evaluation directory",
+ "code": {
+  "commit": "01921e54ffebdee35a05ec8953ce2b8d8277627f",
+  "dirty": true,
+  "source_sha256": "98ebe03dc224fd1fa7eea614e99cb348339e93afaf28a2ad2a28214023f84c42"
+ },
+ "versions": {
+  "python": "3.11.18",
+  "numpy": "2.4.6",
+  "quantum-clustering": "0.1.0",
+  "scikit-learn": "1.9.1",
+  "scipy": "1.17.1",
+  "threadpoolctl": "3.8.0",
+  "pandas": "3.1.1",
+  "matplotlib": "3.11.2",
+  "pennylane": "0.45.1"
+ },
+ "dataset": {
+  "id": "wdbc",
+  "replay_selector": {
+   "path": "data/raw/wdbc.data",
+   "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+   "phase": "evaluation",
+   "condition": "ideal_finite_shot",
+   "subset_seed": 4801,
+   "repeat": 1,
+   "optimizer": "cobyla"
+  }
+ },
+ "configuration": {
+  "seeds": [
+   6001,
+   6002,
+   6003,
+   6004,
+   6005,
+   6006,
+   6007,
+   6008,
+   6009,
+   6010,
+   6011,
+   6012,
+   6013,
+   6014,
+   6015,
+   6016,
+   6017,
+   6018,
+   6019,
+   6020,
+   6021,
+   6022,
+   6023,
+   6024,
+   6025,
+   6026,
+   6027,
+   6028,
+   6029,
+   6030
+  ],
+  "total_shots": 3072,
+  "max_gates_per_circuit": 600,
+  "max_setup_seconds": 30.0,
+  "noise": {
+   "gate": {
+    "channel": "independent_one_qubit_pauli_depolarization",
+    "placement": "after_each_executed_gate_on_its_wires",
+    "after_one_qubit": 0.002,
+    "per_wire_after_two_qubit": 0.01,
+    "source": "synthetic illustrative rates selected before execution"
+   },
+   "readout": null
+  }
+ },
+ "resources": {
+  "diagnostic": {
+   "objective_evaluations": 0,
+   "circuit_executions": 0,
+   "shots": 0,
+   "gradient_evaluations": 0
+  },
+  "circuit_execution_attempts": 0
+ },
+ "timing": {
+  "boundary": "frozen_qaoa_expectation_diagnostic_v1",
+  "setup_seconds": null,
+  "diagnostic_seconds": null,
+  "input_verification_seconds": 2.583954483270645e-06
+ },
+ "outputs": {
+  "exact_ideal_expectation": null,
+  "fixture_unitary_max_errors": {},
+  "summary": [],
+  "circuit_stages": [],
+  "repeats": []
+ },
+ "instance": "wdbc",
+ "protocol_snapshots_sha256": {
+  "zne_experiments.json": "ff26d002d9bb22f7b1143b3febad5937d75345ec7b9711845156aeb52e38bc66",
+  "noise_experiments.json": "b64ef740cce039036752440ef6258eea4ffa2a771588ec66f0abf32673c8d779"
+ }
+}

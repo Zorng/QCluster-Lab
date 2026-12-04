@@ -1,0 +1,179 @@
+{
+ "representation_id": "pca-9b22de4049b64b2b96f3c4a1fae57acc",
+ "branch": "quantum",
+ "components": 4,
+ "quantum_seed": 101,
+ "status": "completed",
+ "reason": null,
+ "fit": {
+  "status": "completed",
+  "reason": null,
+  "diagnostics": {
+   "phase_bits": 12,
+   "seed": 101,
+   "retained": 4,
+   "padding": 2,
+   "min_peak_mass_fraction": 0.0140625,
+   "min_peak_separation_bins": 8,
+   "window_radius_bins": 2,
+   "heuristics": {
+    "max_physical_correction": 0.3,
+    "max_imaginary_norm": 0.2,
+    "min_reconstructed_gap": 0.01,
+    "min_retained_mass": 0.6
+   },
+   "qpe_operator_array_bytes": 67108864,
+   "peaks": [
+    907,
+    389,
+    192,
+    135
+   ],
+   "next_peak": 113,
+   "windows": [
+    [
+     905,
+     906,
+     907,
+     908,
+     909
+    ],
+    [
+     387,
+     388,
+     389,
+     390,
+     391
+    ],
+    [
+     190,
+     191,
+     192,
+     193,
+     194
+    ],
+    [
+     133,
+     134,
+     135,
+     136,
+     137
+    ]
+   ],
+   "postselection_probability": 0.11765279072942406,
+   "physical_projection_frobenius": 0.1148888416165613,
+   "imaginary_frobenius": 0.04862501922965208,
+   "reconstructed_eigenvalues": [
+    3.140030212276547e-05,
+    0.00010491326480857072,
+    0.00024744638975956313,
+    0.0003144287029658946,
+    0.0005464981365351681,
+    0.0006609999802684971,
+    0.0009017394861642998,
+    0.0012548037413552926,
+    0.001681104747026869,
+    0.0023339630248240097,
+    0.002862947737300013,
+    0.0031527146485833177,
+    0.003527418977692204,
+    0.004779917263053793,
+    0.005108800091623517,
+    0.005849714819833835,
+    0.00637799766630437,
+    0.007069156471541218,
+    0.007551601381108366,
+    0.009004348378391844,
+    0.009357156004246673,
+    0.011765172348079092,
+    0.012516743778470465,
+    0.012774654374281316,
+    0.01489760380094164,
+    0.01575010465717517,
+    0.01928522642436214,
+    0.020343301523633405,
+    0.1971614559687444,
+    0.2038945586857908,
+    0.208536651144975,
+    0.21035545607803627
+   ],
+   "retained_mass": 0.8199481218775465,
+   "padding_leakage": 0.0009725903576152786,
+   "elapsed_seconds": 0.40628690004814416,
+   "timing_seconds": {
+    "covariance_seconds": 0.00011830002767965198,
+    "qpe_operator_simulation_seconds": 0.252359299978707,
+    "discovery_and_postselection_seconds": 0.020349500002339482,
+    "tomography_seconds": 0.13287839997792616,
+    "reconstruction_and_projection_seconds": 0.0004338000435382128
+   }
+  },
+  "resources": {
+   "discovery_shots": 1048576,
+   "tomography_shots": 1990656,
+   "tomography_settings": 243,
+   "target_basis_states": 32
+  }
+ },
+ "rotation_checks": [
+  {
+   "subset_seed": 4801,
+   "distance_sq_max_abs": 1.4210854715202004e-14,
+   "graph_weight_max_abs": 1.1102230246251565e-16,
+   "tolerance": 1e-10,
+   "passed": true
+  },
+  {
+   "subset_seed": 4802,
+   "distance_sq_max_abs": 4.263256414560601e-14,
+   "graph_weight_max_abs": 1.6653345369377348e-16,
+   "tolerance": 1e-10,
+   "passed": true
+  },
+  {
+   "subset_seed": 4803,
+   "distance_sq_max_abs": 5.684341886080802e-14,
+   "graph_weight_max_abs": 1.6653345369377348e-16,
+   "tolerance": 1e-10,
+   "passed": true
+  }
+ ],
+ "downstream_run_ids": [
+  "run-f1942438089c46fcb97914eb0fd0333c",
+  "run-3736e4ab8d1a488abaf88faa718b41a8",
+  "run-12c246d1d6b7491a927f167e073b69b4",
+  "run-ea65d548d5c8494793f4a30f91604e3f",
+  "run-d24af87e0bab44f5b2bfaad2203faeb6",
+  "run-450ec70fca7046219538d3706cbf4039",
+  "run-cd750d5690dc4eb49f42b10b7cf87e6f",
+  "run-a159deb6e81f4c45a9f5d5d7514fe794",
+  "run-fa07a8a8e2eb476280af7892890fe960",
+  "run-eb57002991d447d0aab3c1721472e3b4",
+  "run-81f5c036d7624492b12ef7eb1be63cc9",
+  "run-c6a09efadb804d4aba9c2566b820c304",
+  "run-1719f9f8b766439e8e3ece99d67a9e78",
+  "run-c41daa541f83430ebfdddd7ef96afc47",
+  "run-7b6ad527653a4fc59bc651a1ada1171e",
+  "run-5427e60d0517477e88f416bca713e7ee",
+  "run-01feac76829b401e83b78bb889ffd449",
+  "run-99809dcfc1624363854b496f8f7e0345"
+ ],
+ "resources": {
+  "discovery_shots": 1048576,
+  "tomography_shots": 1990656,
+  "tomography_settings": 243,
+  "target_basis_states": 32,
+  "tomography_accepted_shots": 233876
+ },
+ "timing": {
+  "covariance_seconds": 0.00011830002767965198,
+  "qpe_operator_simulation_seconds": 0.252359299978707,
+  "discovery_and_postselection_seconds": 0.020349500002339482,
+  "tomography_seconds": 0.13287839997792616,
+  "reconstruction_and_projection_seconds": 0.0004338000435382128,
+  "charged_fit_seconds": 0.4087197000044398
+ },
+ "study_id": "study-120730cca33741c6902fc98e98e7f9ab",
+ "configuration_sha256": "b53e0b58d5e79d0d61e96bb6762ea62dcbb50b9951927f80f22da6ad0781c6c7",
+ "scaled_input_sha256": "b729b478d6b74fe73030a33eac1fc5929d96c29309b3f32c8d7c5d4a42d9eacc"
+}

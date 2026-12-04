@@ -42,12 +42,25 @@ Point it elsewhere with `QCLUSTER_API_PROXY=http://host:port npm run dev:live`. 
 not running, the screens say so and show the command above. `npm run build:live` builds the live
 app; serve it behind the same `/api` path, or set `VITE_API_BASE` to the API's full URL.
 
+### Saved studies (#65)
+
+**Saved studies** in the sidebar shows what notebooks 05, 20, 21 and 22 saved: the full-feature PCA
+subspaces, ZNE, the PCA → clustering comparison (#61) and, clearly labelled, the earlier two-feature
+study. It is read-only, with status, IDs, configuration, figures and downloads; missing or malformed
+files are shown as such. In live mode the backend reads them from `results/` (see
+[app/backend/README.md](../backend/README.md#saved-notebook-studies-65) for where each folder goes);
+fixture mode uses trimmed copies of real exports (`src/fixtures/studies.json`, built by
+`scripts/export_study_fixtures.py`), and the dev "Worst case" data set adds failed, missing and
+malformed studies.
+
 ### Acceptance check against a real backend (#26)
 
 `src/live.test.tsx` clicks through the UI (Small QAOA preset: K-Means, spectral, QAOA on 12 samples)
 against a running backend, then checks that run IDs, the submitted configuration, assignments,
 metrics, the displayed values and all four exports agree with the record files the backend saved.
-It is skipped unless both variables are set:
+A second test opens every saved study through the UI and checks statuses and files against the study
+folder; start the backend with `QCLUSTER_STUDIES_DIR=app/backend/tests/fixtures/studies/real` and pass
+the same absolute path as `QCLUSTER_STUDIES_DIR` to `npm run test:live`. Each test is skipped unless its variables are set:
 
 ```sh
 QCLUSTER_RESULTS_DIR=/tmp/qc-live .venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8765   # repo root

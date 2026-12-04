@@ -1,0 +1,163 @@
+{
+ "representation_id": "pca-920b1c435ef748a89f152fb21274f95f",
+ "branch": "quantum",
+ "components": 2,
+ "quantum_seed": 7,
+ "status": "completed",
+ "reason": null,
+ "fit": {
+  "status": "completed",
+  "reason": null,
+  "diagnostics": {
+   "phase_bits": 12,
+   "seed": 7,
+   "retained": 2,
+   "padding": 2,
+   "min_peak_mass_fraction": 0.0140625,
+   "min_peak_separation_bins": 8,
+   "window_radius_bins": 2,
+   "heuristics": {
+    "max_physical_correction": 0.3,
+    "max_imaginary_norm": 0.2,
+    "min_reconstructed_gap": 0.01,
+    "min_retained_mass": 0.6
+   },
+   "qpe_operator_array_bytes": 67108864,
+   "peaks": [
+    907,
+    389
+   ],
+   "next_peak": 192,
+   "windows": [
+    [
+     905,
+     906,
+     907,
+     908,
+     909
+    ],
+    [
+     387,
+     388,
+     389,
+     390,
+     391
+    ]
+   ],
+   "postselection_probability": 0.058210555028656935,
+   "physical_projection_frobenius": 0.21372689068938286,
+   "imaginary_frobenius": 0.05397019529674157,
+   "reconstructed_eigenvalues": [
+    5.1189124795067306e-05,
+    0.00010403444576678798,
+    0.000222191019460176,
+    0.0002502916836965076,
+    0.0005022005517094807,
+    0.0006005757108244687,
+    0.000731483863334015,
+    0.0009982457874387672,
+    0.0012590255050128343,
+    0.0017858041927695527,
+    0.0020036504489528454,
+    0.00322124316389167,
+    0.004557377339799008,
+    0.004755048272898449,
+    0.005561750035925553,
+    0.006184883091286704,
+    0.006739815342807929,
+    0.008186685254353291,
+    0.009720359540498819,
+    0.010376214573867566,
+    0.012065370858649576,
+    0.012858166436355905,
+    0.015065123374356702,
+    0.015749934793024774,
+    0.01774047600046816,
+    0.018631390532584193,
+    0.01911186925464149,
+    0.021676798501615968,
+    0.025738036822875492,
+    0.029011016884994748,
+    0.3666628584143653,
+    0.377876889176978
+   ],
+   "retained_mass": 0.7445397475913433,
+   "padding_leakage": 0.00011847526369443065,
+   "elapsed_seconds": 0.3880774999852292,
+   "timing_seconds": {
+    "covariance_seconds": 0.00021609995746985078,
+    "qpe_operator_simulation_seconds": 0.24323700001696125,
+    "discovery_and_postselection_seconds": 0.019617399957496673,
+    "tomography_seconds": 0.1243916000239551,
+    "reconstruction_and_projection_seconds": 0.0004797999863512814
+   }
+  },
+  "resources": {
+   "discovery_shots": 1048576,
+   "tomography_shots": 1990656,
+   "tomography_settings": 243,
+   "target_basis_states": 32
+  }
+ },
+ "rotation_checks": [
+  {
+   "subset_seed": 4801,
+   "distance_sq_max_abs": 2.842170943040401e-14,
+   "graph_weight_max_abs": 2.220446049250313e-16,
+   "tolerance": 1e-10,
+   "passed": true
+  },
+  {
+   "subset_seed": 4802,
+   "distance_sq_max_abs": 2.842170943040401e-14,
+   "graph_weight_max_abs": 2.220446049250313e-16,
+   "tolerance": 1e-10,
+   "passed": true
+  },
+  {
+   "subset_seed": 4803,
+   "distance_sq_max_abs": 2.842170943040401e-14,
+   "graph_weight_max_abs": 1.1102230246251565e-16,
+   "tolerance": 1e-10,
+   "passed": true
+  }
+ ],
+ "downstream_run_ids": [
+  "run-50a88b9780084c0ea23ac70382e2c1ed",
+  "run-c1952f7ff0bd4b7d9fdaae2b4fcb5fe9",
+  "run-f8032b4ee0f74162a0800715b225df94",
+  "run-da7afefd9d3643df8d3b14ce196f45ea",
+  "run-8650aa13ed594cd4912685afaae886ba",
+  "run-a5dcaafe7abd4e749ebfbfbfb062f57b",
+  "run-ada2a67fa6f44695b607012cbb4678e5",
+  "run-451b4c7ecbe343609fbc20f3742d245d",
+  "run-20bd04af84184f2abf961ca1e5d9f99d",
+  "run-64e351b8f7894189a0904a4e7ae73fe6",
+  "run-08acb310d7a94e1fbfb9b2a36dbf778f",
+  "run-51d8ea803c62448f8fd7b352eacea3ca",
+  "run-9dfd967cf50b4e0b8cb20647c9de9022",
+  "run-97b00c12961a4d26905720808bd45a74",
+  "run-d839c108e5c7486ab81405a7b967b32f",
+  "run-fef4233e71a14456bbb9b904197bba24",
+  "run-13b147257cda4e9aae9fc98bf195a293",
+  "run-9289bee788a0495aa670352e86f47bf0"
+ ],
+ "resources": {
+  "discovery_shots": 1048576,
+  "tomography_shots": 1990656,
+  "tomography_settings": 243,
+  "target_basis_states": 32,
+  "tomography_accepted_shots": 115604
+ },
+ "timing": {
+  "covariance_seconds": 0.00021609995746985078,
+  "qpe_operator_simulation_seconds": 0.24323700001696125,
+  "discovery_and_postselection_seconds": 0.019617399957496673,
+  "tomography_seconds": 0.1243916000239551,
+  "reconstruction_and_projection_seconds": 0.0004797999863512814,
+  "charged_fit_seconds": 0.39036329998634756
+ },
+ "study_id": "study-120730cca33741c6902fc98e98e7f9ab",
+ "configuration_sha256": "b53e0b58d5e79d0d61e96bb6762ea62dcbb50b9951927f80f22da6ad0781c6c7",
+ "scaled_input_sha256": "b729b478d6b74fe73030a33eac1fc5929d96c29309b3f32c8d7c5d4a42d9eacc"
+}

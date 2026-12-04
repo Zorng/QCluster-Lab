@@ -4,6 +4,9 @@
 //     --app-dir app/backend --port 8765                                    # from the repository root
 //   QCLUSTER_API_URL=http://127.0.0.1:8765/api/v1 QCLUSTER_RESULTS_DIR=/tmp/qc-live npm run test:live
 //
+// Saved studies (#65): start the backend with QCLUSTER_STUDIES_DIR=app/backend/tests/fixtures/studies/real
+// and pass the same folder as QCLUSTER_STUDIES_DIR here; the second test opens every study in the UI.
+//
 // It clicks through the UI like a user (Small QAOA preset: K-Means, spectral and QAOA on 12 WDBC
 // samples), then checks that what the UI submitted, received and shows agrees with the record files
 // the backend saved: run IDs, configuration, assignments, metrics and every export.
@@ -13,10 +16,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import { HttpApiClient } from "./api/httpClient";
-import { EXPORT_FILES, type RunRecord, type SubmitRequest } from "./api/types";
+import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest } from "./api/types";
 
 const url = process.env.QCLUSTER_API_URL;
 const resultsDir = process.env.QCLUSTER_RESULTS_DIR;
+const studiesDir = process.env.QCLUSTER_STUDIES_DIR;
 
 describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)", () => {
   it("runs the Small QAOA preset through the UI; everything agrees with the backend's saved files", async () => {
@@ -26,7 +30,9 @@ describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)"
     render(<App api={api} pollIntervalMs={250} />);
 
     expect(await screen.findByText(/Live: runs execute on the backend/)).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Continue to features" }, { timeout: 15000 }));
+    // Wait for the real validation: the Continue button is disabled until it has passed.
+    await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
+    await user.click(screen.getByRole("button", { name: "Continue to features" }));
     await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
     await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
     await user.click(screen.getByRole("button", { name: "Run 3 experiments" }));
@@ -75,3 +81,32 @@ describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)"
     }
   }, 180000);
 });
+
+describe.skipIf(!url || !studiesDir)("live saved studies against the FastAPI backend (#65)", () => {
+  it("opens every saved study through the UI; statuses and files agree with the folder on disk", async () => {
+    const api = new HttpApiClient(url!);
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+    await user.click(await screen.findByRole("button", { name: "Saved studies" }, { timeout: 15000 }));
+    const kinds = await api.listStudies();
+    const studies = kinds.flatMap((k) => k.studies.map((s) => ({ ...s, title: k.title })));
+    expect(studies.length).toBeGreaterThan(0);
+    for (const s of studies) {
+      const section = await screen.findByRole("region", { name: s.title });
+      const row = within(section).getAllByRole("row").find((r) => r.textContent?.includes(s.study_id))!;
+      expect(row).toHaveTextContent(s.status);
+      await user.click(within(row).getByRole("button", { name: /^View/ }));
+      const detail = await api.getStudy(s.kind as StudyKind, s.study_id);
+      await screen.findByRole("heading", { name: "Provenance and downloads" });
+      expect(screen.getAllByText(detail.study_id, { selector: "code" }).length).toBeGreaterThan(0);
+      expect(screen.getByRole("region", { name: "Provenance and downloads" })).toBeInTheDocument();
+      // Every served table equals the file in the study folder (CSV is never rewritten).
+      for (const artifact of detail.artifacts.filter((a) => a.path.endsWith(".csv") && !a.path.startsWith("runs/"))) {
+        const served = await (await api.getStudyArtifact(detail.kind, detail.study_id, artifact.path)).text();
+        expect(served).toBe(readFileSync(join(studiesDir!, detail.location, artifact.path), "utf-8"));
+      }
+      await user.click(screen.getByRole("button", { name: "Back to saved studies" }));
+    }
+  }, 180000);
+});
+

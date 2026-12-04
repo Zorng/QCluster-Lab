@@ -21,6 +21,9 @@ import {
   type RunStatus,
   type RunSummaryRow,
   type SubmitRequest,
+  type StudyDetail,
+  type StudyKind,
+  type StudyKindEntry,
   type SubmitResponse,
 } from "./types";
 
@@ -67,6 +70,22 @@ function loadDemo(): Promise<FixtureData> {
   return demoCache;
 }
 let exportsCache: Promise<Record<string, Record<string, string>>> | null = null;
+type StudyFixtures = { kinds: StudyKindEntry[]; details: Record<string, StudyDetail> };
+type StudyArtifacts = Record<string, Record<string, { media: string; text?: string; base64?: string }>>;
+let studiesCache: Promise<{ real: StudyFixtures; edge: StudyFixtures }> | null = null;
+let studyArtifactsCache: Promise<StudyArtifacts> | null = null;
+
+/** Saved-study fixtures (#65): the backend's reader run over trimmed real exports. Loaded on first use. */
+function loadStudies() {
+  studiesCache ??= import("../fixtures/studies.json").then((m) => m.default as unknown as { real: StudyFixtures; edge: StudyFixtures });
+  return studiesCache;
+}
+
+function loadStudyArtifacts() {
+  studyArtifactsCache ??= import("../fixtures/study_artifacts.json").then((m) => m.default as StudyArtifacts);
+  return studyArtifactsCache;
+}
+
 function loadExports() {
   exportsCache ??= import("../fixtures/exports.json").then((m) => m.default as Record<string, Record<string, string>>);
   return exportsCache;
@@ -299,6 +318,46 @@ export class FixtureApiClient implements ApiClient {
   }
 
   /** The runner's own exported files (server paths removed); record.json is the envelope's record. */
+  /** Demo data shows the real studies; "worst case" adds the failed / missing / malformed ones; "empty" none. */
+  private async studies(): Promise<StudyFixtures> {
+    const { real, edge } = await loadStudies();
+    if (this.scenario === "empty") return { kinds: real.kinds.map((k) => ({ ...k, studies: [] })), details: {} };
+    if (this.scenario !== "worst") return real;
+    return {
+      kinds: real.kinds.map((k, i) => ({ ...k, studies: [...k.studies, ...edge.kinds[i].studies] })),
+      details: { ...real.details, ...edge.details },
+    };
+  }
+
+  async listStudies() {
+    return this.respond((await this.studies()).kinds);
+  }
+
+  async getStudy(kind: StudyKind, studyId: string) {
+    const study = (await this.studies()).details[`${kind}/${studyId}`];
+    if (!study) this.fail(404, "study_not_found", `No saved ${kind} study ${studyId}.`);
+    return this.respond(study);
+  }
+
+  async getStudyArtifact(kind: StudyKind, studyId: string, path: string): Promise<Blob> {
+    const study = (await this.studies()).details[`${kind}/${studyId}`];
+    if (!study) this.fail(404, "study_not_found", `No saved ${kind} study ${studyId}.`);
+    if (!study.artifacts.some((a) => a.path === path)) {
+      this.fail(404, "artifact_not_found", `${path} is not a listed artifact of this study`);
+    }
+    const file = (await loadStudyArtifacts())[`${kind}/${studyId}`]?.[path];
+    if (!file) {
+      this.fail(404, "artifact_not_in_fixture", `${path} is not included in fixture mode (large files are left out); `
+        + "it downloads in live mode.");
+    }
+    await this.delay();
+    if (file.base64 !== undefined) {
+      const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+      return new Blob([bytes], { type: file.media });
+    }
+    return new Blob([file.text ?? ""], { type: file.media });
+  }
+
   async exportFile(runId: string, file: ExportFile): Promise<Blob> {
     const envelope = this.envelope((await this.data()).runs, runId);
     const text = file === "record.json"

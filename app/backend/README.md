@@ -34,16 +34,38 @@ Settings (environment variables, all optional):
 | `QCLUSTER_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Origins allowed to call the API (the Vite dev server) |
 | `QCLUSTER_PROJECT_ROOT` | the repository | Where `configs/` is read from |
 
+## Saved notebook studies (#65)
+
+`GET /api/v1/studies` lists the studies the notebooks saved; the API only reads them (it never runs
+quantum PCA or ZNE, and answers `501 capability_study_only` if asked to). Put study folders where the
+notebooks write them, under the studies folder (`QCLUSTER_STUDIES_DIR`, default `results/`):
+
+| Study | Notebook | Folder |
+|---|---|---|
+| Full-feature PCA subspaces | `20_full_feature_pca_comparison.ipynb` | `results/full_feature_pca/` |
+| Zero-noise extrapolation | `21_zne_experiments.ipynb` | `results/zne_experiments/study-<id>/` (one folder per run) |
+| Full-feature PCA through clustering (#61) | `22_full_feature_pca_clustering.ipynb` | `results/full_feature_pca_clustering/study-<id>/` |
+| Earlier two-feature PCA study | `05_pca_comparison.ipynb` | `results/pca_comparison/` |
+
+A study folder copied from another machine works as is: Notebook 22's `study.json` uses relative
+paths, and the other machine's absolute paths inside run records are removed from every served file.
+Missing or unreadable files are reported (`incomplete`, `malformed`), never filled in.
+`qcluster_api/studies.py` is the reader; the format is documented in the contract.
+
 ## Tests
 
 ```sh
 .venv/bin/python -m unittest discover -s app/backend/tests -v
 ```
 
-17 tests, about 2 seconds, fully offline: a small file in the WDBC format stands in for the real
+28 tests, about 3 seconds, fully offline: a small file in the WDBC format stands in for the real
 data. They cover the documented shapes, request validation (reference column, unknown features,
 misspelt fields), every limit, noise rules, idempotency, job states (queued → running → completed or
 failed, and lost after a restart), failed and invalid records, paging, exports and path hiding.
+`test_studies.py` reads `tests/fixtures/studies/`: trimmed copies of real Notebook 05/20/21/22 exports
+plus derived failed / missing / malformed cases. Rebuild them after re-running the notebooks with
+`.venv/bin/python app/backend/scripts/make_study_fixtures.py` (then
+`.venv/bin/python app/frontend/scripts/export_study_fixtures.py` for fixture mode).
 
 ## How it works
 

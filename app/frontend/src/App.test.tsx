@@ -122,7 +122,7 @@ describe("App in fixture mode", () => {
     const qaoaRow = within(saved).getAllByRole("row").find((r) => r.textContent?.startsWith("QAOA"))!;
     await user.click(within(qaoaRow).getByRole("button", { name: /^View/ }));
     await user.click(await screen.findByRole("tab", { name: "Circuit" }));
-    expect(screen.getByRole("img", { name: /QAOA circuit as executed: \d+ qubits/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /QAOA circuit: \d+ qubits/ })).toBeInTheDocument();
     expect(screen.getByText(/Operations as a table/)).toBeInTheDocument();
     const silhouette = screen.getByText("Silhouette").parentElement!;
     expect(silhouette.textContent).toMatch(/\d\.\d{3}(?!\d)/);

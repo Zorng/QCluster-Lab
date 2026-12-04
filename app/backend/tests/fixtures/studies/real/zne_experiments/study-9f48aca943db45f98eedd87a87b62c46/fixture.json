@@ -1,0 +1,570 @@
+{
+ "schema_version": 1,
+ "kind": "qaoa_zne_diagnostic",
+ "run_id": "zne-74fd3d2876ea4c27997e3e8dd600bda4",
+ "status": "completed",
+ "failure_reason": null,
+ "dataset": {
+  "id": "synthetic_qaoa_noise_fixture",
+  "sample_ids": [
+   "a",
+   "b",
+   "c",
+   "d"
+  ],
+  "feature_names": [
+   "x",
+   "y"
+  ],
+  "shape": [
+   4,
+   2
+  ],
+  "dtype": "float64-little-endian",
+  "input_sha256": "98fd9a86c2c9449356137ca81fbc00d10f95e921fc3a83caa0dfab4b92c87c39"
+ },
+ "code": {
+  "commit": "01921e54ffebdee35a05ec8953ce2b8d8277627f",
+  "dirty": true,
+  "source_sha256": "98ebe03dc224fd1fa7eea614e99cb348339e93afaf28a2ad2a28214023f84c42"
+ },
+ "versions": {
+  "python": "3.11.18",
+  "numpy": "2.4.6",
+  "quantum-clustering": "0.1.0",
+  "scikit-learn": "1.9.1",
+  "scipy": "1.17.1",
+  "threadpoolctl": "3.8.0",
+  "pandas": "3.1.1",
+  "matplotlib": "3.11.2",
+  "pennylane": "0.45.1"
+ },
+ "configuration": {
+  "seeds": [
+   6001,
+   6002,
+   6003,
+   6004,
+   6005,
+   6006,
+   6007,
+   6008,
+   6009,
+   6010,
+   6011,
+   6012,
+   6013,
+   6014,
+   6015,
+   6016,
+   6017,
+   6018,
+   6019,
+   6020,
+   6021,
+   6022,
+   6023,
+   6024,
+   6025,
+   6026,
+   6027,
+   6028,
+   6029,
+   6030
+  ],
+  "total_shots": 3072,
+  "max_gates_per_circuit": 600,
+  "max_setup_seconds": 30.0,
+  "noise": {
+   "gate": {
+    "channel": "independent_one_qubit_pauli_depolarization",
+    "placement": "after_each_executed_gate_on_its_wires",
+    "after_one_qubit": 0.002,
+    "per_wire_after_two_qubit": 0.01,
+    "source": "synthetic illustrative rates selected before execution"
+   },
+   "readout": null
+  },
+  "objective": {
+   "name": "similarity_cut_soft_balance",
+   "version": 1,
+   "direction": "minimize",
+   "formula": "sum_{i<j} w_ij (x_i - x_j)^2 + penalty * (sum_i x_i - n/2)^2",
+   "penalty": 1.0,
+   "penalty_scaling": "absolute, in similarity-weight units; no normalization",
+   "pair_counting": "each undirected edge once, i < j",
+   "bit_order": "x[i] is vertex i / sample_ids[i]; display string left-to-right is x[0]..x[n-1]",
+   "spin_convention": "z_i = 1 - 2 x_i (Pauli-Z eigenvalue; x=0 -> +1, x=1 -> -1)",
+   "constants": "retained in QUBO and Ising energies",
+   "valid_partition": "both groups nonempty (0 < sum_i x_i < n)"
+  },
+  "depth": 1,
+  "parameter_names": [
+   "gamma_0",
+   "beta_0"
+  ],
+  "frozen_parameters": [
+   0.3,
+   0.4
+  ],
+  "parameter_source": {
+   "kind": "issue_49_configured_fixture"
+  },
+  "graph": {
+   "builder": "quantum_clustering.graphs.build_similarity_graph",
+   "builder_version": 1,
+   "config": {
+    "kind": "full_rbf",
+    "sigma": "median_pairwise_distance",
+    "n_neighbors": null,
+    "symmetrization": null,
+    "on_isolated": "record",
+    "on_disconnected": "record"
+   },
+   "representation": {
+    "feature_names": [
+     "x",
+     "y"
+    ],
+    "n_samples": 4,
+    "n_features": 2,
+    "metadata": null
+   },
+   "distance": "euclidean",
+   "similarity": "rbf: exp(-d^2 / (2 sigma^2))",
+   "sigma": 2.159492631309623,
+   "sigma_source": "median_pairwise_distance",
+   "diagonal": "zero_no_self_loops",
+   "neighbour_tie_policy": null,
+   "labels_used": false,
+   "construction_counts": {
+    "n_candidate_pairs": 6,
+    "n_underflow_pairs": 0,
+    "n_duplicate_pairs": 0,
+    "neighbour_list_sizes": null
+   },
+   "diagnostics": {
+    "n_vertices": 4,
+    "n_edges": 6,
+    "edge_density": 1.0,
+    "n_components": 1,
+    "component_sizes": [
+     4
+    ],
+    "isolated_sample_ids": [],
+    "degree_min": 2.087028963918495,
+    "degree_max": 2.2077141533769575,
+    "degree_mean": 2.147371558647726
+   }
+  },
+  "graph_weights": [
+   [
+    0.0,
+    0.9946534581055618,
+    0.5763160561583631,
+    0.51605944965457
+   ],
+   [
+    0.9946534581055618,
+    0.0,
+    0.6367446391130324,
+    0.5763160561583631
+   ],
+   [
+    0.5763160561583631,
+    0.6367446391130324,
+    0.0,
+    0.9946534581055618
+   ],
+   [
+    0.51605944965457,
+    0.5763160561583631,
+    0.9946534581055618,
+    0.0
+   ]
+  ],
+  "scales": [
+   1,
+   3,
+   5
+  ],
+  "intercept_weights": [
+   1.0833333333333333,
+   0.3333333333333333,
+   -0.4166666666666667
+  ],
+  "fit": "unweighted_linear_intercept"
+ },
+ "resources": {
+  "diagnostic": {
+   "objective_evaluations": 0,
+   "circuit_executions": 4,
+   "shots": 184320,
+   "gradient_evaluations": 0
+  },
+  "circuit_execution_attempts": 4
+ },
+ "timing": {
+  "boundary": "frozen_qaoa_expectation_diagnostic_v1",
+  "setup_seconds": 0.1132314580027014,
+  "diagnostic_seconds": 0.12691891693975776,
+  "input_verification_seconds": 0.0017489590682089329
+ },
+ "outputs": {
+  "fixture_unitary_max_errors": {
+   "1": 0.0,
+   "3": 2.8563087602660313e-16,
+   "5": 4.577566798522237e-16
+  },
+  "exact_ideal_expectation": 3.255181294531039,
+  "circuit_stages": [
+   {
+    "condition": "exact_ideal",
+    "scale": 1,
+    "planned_gates": 26,
+    "backend": "default.qubit",
+    "gates": {
+     "Hadamard": 4,
+     "RZ": 6,
+     "RX": 4,
+     "CNOT": 12
+    },
+    "depolarizing_channels": 0,
+    "seconds": 0.003341207979246974,
+    "circuit_execution_attempts": 1,
+    "circuit_executions": 1,
+    "status": "completed",
+    "reason": null,
+    "expectation": 3.255181294531039
+   },
+   {
+    "condition": "noisy",
+    "scale": 1,
+    "planned_gates": 26,
+    "backend": "default.mixed",
+    "gates": {
+     "Hadamard": 4,
+     "RZ": 6,
+     "RX": 4,
+     "CNOT": 12
+    },
+    "depolarizing_channels": 38,
+    "seconds": 0.011046457919292152,
+    "circuit_execution_attempts": 1,
+    "circuit_executions": 1,
+    "status": "completed",
+    "reason": null,
+    "expectation": 3.2380352759882705
+   },
+   {
+    "condition": "noisy",
+    "scale": 3,
+    "planned_gates": 78,
+    "backend": "default.mixed",
+    "gates": {
+     "Hadamard": 12,
+     "RZ": 18,
+     "RX": 12,
+     "CNOT": 36
+    },
+    "depolarizing_channels": 114,
+    "seconds": 0.02726374997291714,
+    "circuit_execution_attempts": 1,
+    "circuit_executions": 1,
+    "status": "completed",
+    "reason": null,
+    "expectation": 3.212642867628756
+   },
+   {
+    "condition": "noisy",
+    "scale": 5,
+    "planned_gates": 130,
+    "backend": "default.mixed",
+    "gates": {
+     "Hadamard": 20,
+     "RZ": 30,
+     "RX": 20,
+     "CNOT": 60
+    },
+    "depolarizing_channels": 190,
+    "seconds": 0.044078333070501685,
+    "circuit_execution_attempts": 1,
+    "circuit_executions": 1,
+    "status": "completed",
+    "reason": null,
+    "expectation": 3.1946304119493147
+   }
+  ],
+  "repeats": [
+   {
+    "seed": 6001,
+    "unmitigated": 3.243304986892756,
+    "zne": 3.2675638038419184,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 6.333924829959869e-06
+   },
+   {
+    "seed": 6002,
+    "unmitigated": 3.2395288025692293,
+    "zne": 3.2527527614746976,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 4.665926098823547e-06
+   },
+   {
+    "seed": 6003,
+    "unmitigated": 3.23982935192093,
+    "zne": 3.2220149406737937,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 4.00003045797348e-06
+   },
+   {
+    "seed": 6004,
+    "unmitigated": 3.239338973502411,
+    "zne": 3.2725422793924723,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 3.500026650726795e-06
+   },
+   {
+    "seed": 6005,
+    "unmitigated": 3.2300062401983047,
+    "zne": 3.2299079510090474,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 3.0419323593378067e-06
+   },
+   {
+    "seed": 6006,
+    "unmitigated": 3.252866570508298,
+    "zne": 3.2789505676287787,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 3.00002284348011e-06
+   },
+   {
+    "seed": 6007,
+    "unmitigated": 3.246176422887979,
+    "zne": 3.2483310880718985,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.9579969123005867e-06
+   },
+   {
+    "seed": 6008,
+    "unmitigated": 3.2336065281692847,
+    "zne": 3.23548458402189,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 3.5830307751893997e-06
+   },
+   {
+    "seed": 6009,
+    "unmitigated": 3.2370316394519563,
+    "zne": 3.2600770730262005,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.8330832719802856e-06
+   },
+   {
+    "seed": 6010,
+    "unmitigated": 3.229655330574282,
+    "zne": 3.2578587355082202,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.834014594554901e-06
+   },
+   {
+    "seed": 6011,
+    "unmitigated": 3.225387609244707,
+    "zne": 3.246611865704234,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.7080532163381577e-06
+   },
+   {
+    "seed": 6012,
+    "unmitigated": 3.2327855915323247,
+    "zne": 3.247356886943132,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.6669586077332497e-06
+   },
+   {
+    "seed": 6013,
+    "unmitigated": 3.241189571118069,
+    "zne": 3.2539282165448014,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.9170187190175056e-06
+   },
+   {
+    "seed": 6014,
+    "unmitigated": 3.2397026110881217,
+    "zne": 3.252522801826541,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5830231606960297e-06
+   },
+   {
+    "seed": 6015,
+    "unmitigated": 3.244113540066445,
+    "zne": 3.225454610795258,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5830231606960297e-06
+   },
+   {
+    "seed": 6016,
+    "unmitigated": 3.2342102331097546,
+    "zne": 3.2085136713029554,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.625049091875553e-06
+   },
+   {
+    "seed": 6017,
+    "unmitigated": 3.242868151258824,
+    "zne": 3.274326860403913,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5420449674129486e-06
+   },
+   {
+    "seed": 6018,
+    "unmitigated": 3.225841463712547,
+    "zne": 3.2215193210235915,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.625049091875553e-06
+   },
+   {
+    "seed": 6019,
+    "unmitigated": 3.243665248989944,
+    "zne": 3.2925863391546253,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5420449674129486e-06
+   },
+   {
+    "seed": 6020,
+    "unmitigated": 3.2402589387310123,
+    "zne": 3.2524010592031676,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.624932676553726e-06
+   },
+   {
+    "seed": 6021,
+    "unmitigated": 3.2358253037239613,
+    "zne": 3.2339336546358792,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.625049091875553e-06
+   },
+   {
+    "seed": 6022,
+    "unmitigated": 3.2492750765820766,
+    "zne": 3.22782375739453,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5420449674129486e-06
+   },
+   {
+    "seed": 6023,
+    "unmitigated": 3.2323028788499286,
+    "zne": 3.2171107376182437,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.499902620911598e-06
+   },
+   {
+    "seed": 6024,
+    "unmitigated": 3.2448650406825053,
+    "zne": 3.2513315087610843,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.625049091875553e-06
+   },
+   {
+    "seed": 6025,
+    "unmitigated": 3.2517591638569017,
+    "zne": 3.241062808211364,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5829067453742027e-06
+   },
+   {
+    "seed": 6026,
+    "unmitigated": 3.2312794901444484,
+    "zne": 3.249500808679038,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5830231606960297e-06
+   },
+   {
+    "seed": 6027,
+    "unmitigated": 3.251647855284704,
+    "zne": 3.2632518518359745,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5419285520911217e-06
+   },
+   {
+    "seed": 6028,
+    "unmitigated": 3.248985893021448,
+    "zne": 3.2429828814022947,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.8329668566584587e-06
+   },
+   {
+    "seed": 6029,
+    "unmitigated": 3.2285606096319,
+    "zne": 3.257781661212883,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.500019036233425e-06
+   },
+   {
+    "seed": 6030,
+    "unmitigated": 3.2403428861288535,
+    "zne": 3.230043149123856,
+    "unmitigated_reason": null,
+    "zne_reason": null,
+    "fit_seconds": 2.5830231606960297e-06
+   }
+  ],
+  "summary": [
+   {
+    "method": "Unmitigated",
+    "completed": 30,
+    "incomplete": 0,
+    "paired": 30,
+    "shots": 92160,
+    "bias": -0.015974227749908716,
+    "variance": 6.002822979520336e-05,
+    "mae": 0.015974227749908716,
+    "rmse": 0.01769754901131746
+   },
+   {
+    "method": "ZNE",
+    "completed": 30,
+    "incomplete": 0,
+    "paired": 30,
+    "shots": 92160,
+    "bias": -0.007997019983496178,
+    "variance": 0.00038522420865434,
+    "mae": 0.016550854731871848,
+    "rmse": 0.020888650753833587
+   }
+  ]
+ },
+ "instance": "fixture",
+ "protocol_snapshots_sha256": {
+  "zne_experiments.json": "ff26d002d9bb22f7b1143b3febad5937d75345ec7b9711845156aeb52e38bc66",
+  "noise_experiments.json": "b64ef740cce039036752440ef6258eea4ffa2a771588ec66f0abf32673c8d779"
+ }
+}

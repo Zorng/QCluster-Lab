@@ -26,7 +26,8 @@ from quantum_clustering.run_records import summary_rows, validate_run_record
 
 from . import contract
 from .jobs import Datasets, DatasetSource, JobStore, Worker
-from .requests import ApiError, SubmitRequest, plan_runs
+from .requests import ApiError, SubmitRequest, plan_runs, refuse_study_only
+from .studies import KINDS as STUDY_KINDS, Studies
 
 RUN_ID = re.compile(r"^run-[0-9a-f]{32}$")              # anything else can never name a file
 COMPARISON_ID = re.compile(r"^cmp-[0-9a-f]{32}$")
@@ -44,6 +45,7 @@ class Settings:
 
     project_root: Path = field(default_factory=lambda: Path(os.environ.get("QCLUSTER_PROJECT_ROOT", _root())))
     results_dir: Path | None = None
+    studies_dir: Path | None = None
     datasets: list[DatasetSource] | None = None
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get(
         "QCLUSTER_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","))
@@ -52,6 +54,8 @@ class Settings:
         self.project_root = Path(self.project_root)
         if self.results_dir is None:
             self.results_dir = Path(os.environ.get("QCLUSTER_RESULTS_DIR", self.project_root / "results" / "api"))
+        if self.studies_dir is None:     # where the notebooks save their studies (read-only for the API)
+            self.studies_dir = Path(os.environ.get("QCLUSTER_STUDIES_DIR", self.project_root / "results"))
         if self.datasets is None:
             config = json.loads((self.project_root / "configs/end_to_end_comparison.json").read_text(encoding="utf-8"))
             self.datasets = [DatasetSource(
@@ -70,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store = JobStore(results_dir / "_api" / "jobs.json")
     worker = Worker(store, datasets, project_root=settings.project_root, results_dir=results_dir)
     noise_models = contract.noise_settings(settings.project_root)
+    studies = Studies(Path(settings.studies_dir))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -155,6 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(409, "idempotency_conflict", "This Idempotency-Key was already used with a different body")
         if previous is not None:
             return JSONResponse(previous, status_code=202)          # a retry: same runs, nothing new started
+        refuse_study_only(body)                      # a capability answer comes before any data question
         dataset_source(body.dataset_id)
         try:
             features, _, _ = datasets.load(body.dataset_id)
@@ -234,5 +240,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         text = contract.scrub_text(text, record["outputs"].get("artifacts", {}).get("directory"))
         return Response(text, media_type=MEDIA[file],
                         headers={"Content-Disposition": f'attachment; filename="{run_id}-{file}"'})
+
+    # ---- saved notebook studies (#65): read-only, never executed ------------------------------------
+    @app.get("/api/v1/studies")
+    def list_studies() -> dict[str, Any]:
+        return {"kinds": studies.catalog()}
+
+    @app.get("/api/v1/studies/{kind}/{study_id}")
+    def get_study(kind: str, study_id: str) -> dict[str, Any]:
+        study = studies.study(kind, study_id) if kind in STUDY_KINDS else None
+        if study is None:
+            raise ApiError(404, "study_not_found", f"No saved {kind} study {study_id}.")
+        return study
+
+    @app.get("/api/v1/studies/{kind}/{study_id}/artifacts/{path:path}")
+    def get_study_artifact(kind: str, study_id: str, path: str) -> Response:
+        found = studies.artifact(kind, study_id, path) if kind in STUDY_KINDS else None
+        if found is None:
+            raise ApiError(404, "study_not_found", f"No saved {kind} study {study_id}.")
+        if isinstance(found, str):
+            raise ApiError(404, "artifact_not_found", found)
+        content, media = found
+        name = f"{study_id}-{path.replace('/', '_')}"
+        disposition = "inline" if media == "image/png" else "attachment"
+        return Response(content, media_type=media, headers={"Content-Disposition": f'{disposition}; filename="{name}"'})
 
     return app

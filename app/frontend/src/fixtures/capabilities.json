@@ -35,8 +35,8 @@
   {
    "area": "preprocessing",
    "id": "quantum_pca",
-   "status": "demonstration_only",
-   "reason": "Two original features, k = 1, simulator; not a clustering input"
+   "status": "study_only",
+   "reason": "Measured (quantum-assisted) PCA of all 30 features at k = 2 and 4 is a saved notebook study (Notebooks 20 and 22; the earlier two-feature demonstration is Notebook 05). View it under Saved studies; the API does not run quantum PCA."
   },
   {
    "area": "method",
@@ -126,8 +126,8 @@
   {
    "area": "execution",
    "id": "zne",
-   "status": "planned",
-   "reason": "Zero-noise extrapolation is a separate follow-up study"
+   "status": "study_only",
+   "reason": "Frozen-parameter zero-noise extrapolation is a saved notebook study (Notebook 21). View it under Saved studies; the API does not run ZNE."
   },
   {
    "area": "execution",
@@ -140,6 +140,38 @@
    "id": "classification",
    "status": "planned",
    "reason": "A later, separate mode"
+  },
+  {
+   "area": "study",
+   "id": "full_feature_pca",
+   "status": "saved_results",
+   "reason": "Classical PCA and measured (quantum-assisted) PCA subspaces of all 30 WDBC features, k = 2 and 4.",
+   "notebook": "20_full_feature_pca_comparison.ipynb",
+   "folder": "results/full_feature_pca/"
+  },
+  {
+   "area": "study",
+   "id": "zne",
+   "status": "saved_results",
+   "reason": "Unmitigated vs ZNE estimates of the expected QAOA cost under synthetic gate noise, scored against the exact ideal value.",
+   "notebook": "21_zne_experiments.ipynb",
+   "folder": "results/zne_experiments/"
+  },
+  {
+   "area": "study",
+   "id": "pca_clustering",
+   "status": "saved_results",
+   "reason": "K-Means, spectral clustering and QAOA on matched classical vs quantum-assisted PCA representations.",
+   "notebook": "22_full_feature_pca_clustering.ipynb",
+   "folder": "results/full_feature_pca_clustering/"
+  },
+  {
+   "area": "study",
+   "id": "two_feature_pca",
+   "status": "saved_results",
+   "reason": "The earlier two-feature, one-component comparison. Not the full-feature study.",
+   "notebook": "05_pca_comparison.ipynb",
+   "folder": "results/pca_comparison/"
   }
  ],
  "missing_data_policy": "reject",
