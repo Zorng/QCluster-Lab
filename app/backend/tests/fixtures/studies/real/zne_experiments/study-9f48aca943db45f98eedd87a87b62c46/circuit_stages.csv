@@ -1,0 +1,9 @@
+instance,run_id,condition,scale,status,reason,backend,planned_gates,gates,depolarizing_channels,circuit_execution_attempts,circuit_executions,expectation,seconds
+fixture,zne-74fd3d2876ea4c27997e3e8dd600bda4,exact_ideal,1,completed,,default.qubit,26,"{""Hadamard"": 4, ""RZ"": 6, ""RX"": 4, ""CNOT"": 12}",0,1,1,3.255181294531039,0.003341207979246974
+fixture,zne-74fd3d2876ea4c27997e3e8dd600bda4,noisy,1,completed,,default.mixed,26,"{""Hadamard"": 4, ""RZ"": 6, ""RX"": 4, ""CNOT"": 12}",38,1,1,3.2380352759882705,0.011046457919292152
+fixture,zne-74fd3d2876ea4c27997e3e8dd600bda4,noisy,3,completed,,default.mixed,78,"{""Hadamard"": 12, ""RZ"": 18, ""RX"": 12, ""CNOT"": 36}",114,1,1,3.212642867628756,0.02726374997291714
+fixture,zne-74fd3d2876ea4c27997e3e8dd600bda4,noisy,5,completed,,default.mixed,130,"{""Hadamard"": 20, ""RZ"": 30, ""RX"": 20, ""CNOT"": 60}",190,1,1,3.1946304119493147,0.044078333070501685
+wdbc,zne-e581f42a759f436dab32c69db13dea71,exact_ideal,1,completed,,default.qubit,100,"{""Hadamard"": 8, ""RZ"": 28, ""RX"": 8, ""CNOT"": 56}",0,1,1,9.914916260475092,0.008433999959379435
+wdbc,zne-e581f42a759f436dab32c69db13dea71,noisy,1,completed,,default.mixed,100,"{""Hadamard"": 8, ""RZ"": 28, ""RX"": 8, ""CNOT"": 56}",156,1,1,9.904239864591371,1.8920442080125213
+wdbc,zne-e581f42a759f436dab32c69db13dea71,noisy,3,completed,,default.mixed,300,"{""Hadamard"": 24, ""RZ"": 84, ""RX"": 24, ""CNOT"": 168}",468,1,1,9.892978585757032,5.0730052079306915
+wdbc,zne-e581f42a759f436dab32c69db13dea71,noisy,5,completed,,default.mixed,500,"{""Hadamard"": 40, ""RZ"": 140, ""RX"": 40, ""CNOT"": 280}",780,1,1,9.888055540831076,6.28153962502256

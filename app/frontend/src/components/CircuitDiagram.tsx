@@ -1,150 +1,240 @@
+// QAOA circuit drawing in a textbook / circuit-designer style (q[i] wires, gate tiles with a colour
+// accent per gate family, dashed barriers between sections, numbered time steps, measurement boxes).
+// The circuit itself comes from state/circuit.ts, which is checked gate-for-gate against PennyLane.
 import { useMemo, useState } from "react";
 import type { RunRecord } from "../api/types";
-import { circuitFromRecord, executedOperations, layoutColumns, sectionOf, type Operation } from "../state/circuit";
+import { circuitFromRecord, executedOperations, layoutColumns, sectionOf, type Gate, type Operation } from "../state/circuit";
 import { useSettings } from "../state/settings";
 
-const RH = 30;      // wire spacing
-const LEFT = 44;    // wire labels
-const TOP = 34;     // section labels
-const BOX = 20;
-const GATE_W = 30;  // column width for a gate
-const NOISE_W = 14; // column width when a column holds only noise channels
+const ROW = 48;        // wire spacing
+const TILE = 34;       // gate tile size
+const COL = 50;        // column width for a gate
+const NOISE_COL = 30;  // column width for a column holding only noise channels
+const LEFT = 58;       // wire labels
+const TOP = 30;        // section labels
+const AXIS = 26;       // time-step numbers under the wires
 
-const BOX_STYLE: Partial<Record<Operation["name"], { fill: string; text: string; label: string }>> = {
-  Hadamard: { fill: "var(--muted)", text: "var(--foreground)", label: "H" },
-  IsingZZ: { fill: "var(--primary)", text: "var(--primary-foreground)", label: "ZZ" },
-  RZ: { fill: "var(--primary)", text: "var(--primary-foreground)", label: "RZ" },
-  RX: { fill: "var(--secondary)", text: "var(--secondary-foreground)", label: "RX" },
+/** Gate families, as circuit designers colour them: the accent is a left edge on a white tile. */
+const FAMILY = {
+  hadamard: { accent: "#d0613a" },
+  rotation: { accent: "#7a2b52" },
+  noise: { accent: "#d97706" },
+} as const;
+
+type Item = {
+  kind: "H" | "RX" | "RZ" | "RZZ" | "CNOT" | "NOISE";
+  wires: number[];
+  angle: number | null;
+  probability: number | null;
+  gate: number;          // index into model.gates
 };
 
-/** The circuit this run simulated: every operation the simulator executed, in order, noise included. */
+function logicalItems(gates: Gate[]): Item[] {
+  return gates.map((g, i) => ({ kind: g.kind, wires: g.wires, angle: g.angle, probability: null, gate: i }));
+}
+
+function executedItems(ops: Operation[], showNoise: boolean): Item[] {
+  return ops.filter((op) => showNoise || op.name !== "DepolarizingChannel").map((op) => ({
+    kind: op.name === "Hadamard" ? "H" : op.name === "IsingZZ" ? "RZZ" : op.name === "DepolarizingChannel" ? "NOISE"
+      : (op.name as Item["kind"]),
+    wires: op.wires, angle: op.name === "DepolarizingChannel" ? null : op.params[0] ?? null,
+    probability: op.name === "DepolarizingChannel" ? op.params[0] : null, gate: op.gate,
+  }));
+}
+
+/** Italic gate name with an optional subscript, e.g. R_X, as in textbook circuits. */
+function TileLabel({ x, y, kind }: { x: number; y: number; kind: Item["kind"] }) {
+  const [main, sub] = kind === "H" ? ["H", ""] : kind === "NOISE" ? ["D", ""] : ["R", kind.slice(1)];
+  return (
+    <text x={x} y={y + 5} textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontStyle="italic"
+      fontSize={kind === "NOISE" ? 12 : 15} fill="#1f2937">
+      {main}{sub && <tspan fontSize={sub.length > 1 ? 8 : 10} dy={4}>{sub}</tspan>}
+    </text>
+  );
+}
+
+function Tile({ cx, cy, kind, active, small }: { cx: number; cy: number; kind: Item["kind"]; active: boolean; small?: boolean }) {
+  const size = small ? 20 : TILE;
+  const accent = kind === "H" ? FAMILY.hadamard.accent : kind === "NOISE" ? FAMILY.noise.accent : FAMILY.rotation.accent;
+  return (
+    <g>
+      <rect x={cx - size / 2} y={cy - size / 2} width={size} height={size} fill="white"
+        stroke={active ? "#111827" : "#9ca3af"} strokeWidth={active ? 1.5 : 1} />
+      <rect x={cx - size / 2} y={cy - size / 2} width={small ? 3 : 4} height={size} fill={accent} />
+      <TileLabel x={cx + (small ? 1 : 2)} y={cy} kind={kind} />
+    </g>
+  );
+}
+
+/** The QAOA circuit this run simulated, drawn from its own record. */
 export function CircuitDiagram({ record }: { record: RunRecord }) {
   const { display } = useSettings();
   const model = useMemo(() => circuitFromRecord(record), [record]);
   const ops = useMemo(() => (model.available ? executedOperations(model) : []), [model]);
-  const columns = useMemo(() => (model.available
-    ? layoutColumns(ops.map((op) => ({ wires: op.wires, section: sectionOf(model.gates[op.gate]) })), model.n) : []), [model, ops]);
+  const [view, setView] = useState<"logical" | "executed">("logical");
+  const [showNoise, setShowNoise] = useState(true);
   const [active, setActive] = useState<number | null>(null);
+
+  const items = useMemo(() => {
+    if (!model.available) return [];
+    return view === "logical" ? logicalItems(model.gates) : executedItems(ops, showNoise);
+  }, [model, ops, view, showNoise]);
+  const columns = useMemo(() => (model.available
+    ? layoutColumns(items.map((it) => ({ wires: it.wires, section: sectionOf(model.gates[it.gate]) })), model.n) : []),
+  [model, items]);
 
   if (!model.available) return <p className="text-sm text-muted-foreground">No circuit to draw: {model.reason}.</p>;
   const { n, p, gates } = model;
   const fmt = (v: number) => v.toFixed(display.decimals);
+  const executedDiffers = !!model.gateNoise;      // without gate noise, the logical circuit is what ran
 
-  // Column widths: narrow when a column holds only noise channels.
+  // Geometry: variable column widths (narrow for noise-only columns), barriers between sections.
   const nColumns = Math.max(...columns) + 1;
-  const widths = Array.from({ length: nColumns }, () => NOISE_W);
-  ops.forEach((op, i) => { if (op.name !== "DepolarizingChannel") widths[columns[i]] = GATE_W; });
-  const starts = widths.reduce<number[]>((acc, _w, c) => [...acc, c === 0 ? LEFT : acc[c - 1] + widths[c - 1]], []);
-  const x = (c: number) => starts[c] + widths[c] / 2;
-  const measureX = starts[nColumns - 1] + widths[nColumns - 1] + 40;   // room for one-column section labels
-  const width = measureX + GATE_W;
-  const height = TOP + n * RH;
-  const y = (wire: number) => TOP + wire * RH + RH / 2;
-
+  const widths = Array.from({ length: nColumns }, () => NOISE_COL);
+  items.forEach((it, i) => { if (it.kind !== "NOISE") widths[columns[i]] = COL; });
   const sections: { label: string; from: number; to: number }[] = [];
-  ops.forEach((op, i) => {
-    const label = sectionOf(gates[op.gate]);
+  items.forEach((it, i) => {
+    const label = sectionOf(gates[it.gate]);
     const last = sections[sections.length - 1];
     if (last?.label === label) last.to = Math.max(last.to, columns[i]);
     else sections.push({ label, from: columns[i], to: columns[i] });
   });
-  const hovered = active === null ? null : ops[active];
+  const GAP = 18;                                  // room for a dashed barrier between sections
+  const sectionStart = new Set(sections.slice(1).map((s) => s.from));
+  const starts: number[] = [];
+  widths.forEach((_, c) => starts.push((c === 0 ? LEFT : starts[c - 1] + widths[c - 1]) + (sectionStart.has(c) ? GAP : 0)));
+  const x = (c: number) => starts[c] + widths[c] / 2;
+  const y = (wire: number) => TOP + wire * ROW + ROW / 2;
+  const right = starts[nColumns - 1] + widths[nColumns - 1] + 24;
+  const measureX = right + 18;
+  const width = measureX + 32;
+  const height = TOP + n * ROW + AXIS;
+  const hovered = active === null ? null : items[active];
   const zzPerLayer = gates.filter((g) => g.kind === "RZZ").length / p;
-  const channels = ops.filter((op) => op.name === "DepolarizingChannel").length;
+  // Short names fit even one-column sections; the legend explains them.
+  const sectionText = (label: string) => {
+    const layer = label.match(/\d+/)?.[0];
+    if (label.startsWith("U_C")) return `cost  U_C(γ${layer})`;
+    if (label.startsWith("U_B")) return `mixer  U_B(β${layer})`;
+    return "|+⟩";
+  };
 
   return (
     <figure className="space-y-3">
       <figcaption className="text-sm text-muted-foreground">
-        {n} qubits (qubit i = sample i), p = {p}: H on every qubit, then per layer {zzPerLayer} ZZ cost rotations
-        (one per pair with J ≠ 0) and {n} RX mixers, then measurement of every qubit
-        {model.gateNoise ? "; with gate noise each ZZ runs as CNOT · RZ · CNOT and every gate is followed by a depolarizing channel" : ""}.
-        Angles from the θ final sampling used ({model.thetaSource === "fixed" ? "frozen" : "optimized"}): {model.thetaNames.map((name, i) => `${name} = ${fmt(model.theta[i])}`).join(", ")}.
+        {n} qubits (q[i] = sample i), depth p = {p}: Hadamards, then per layer {zzPerLayer} R<sub>ZZ</sub> cost rotations
+        (one per pair with J ≠ 0) and {n} R<sub>X</sub> mixers, then measurement. Angles from the θ final sampling used
+        ({model.thetaSource === "fixed" ? "frozen" : "optimized"}): {model.thetaNames.map((name, i) => `${name} = ${fmt(model.theta[i])}`).join(", ")}.
       </figcaption>
-      <div className="relative max-w-full overflow-x-auto rounded-lg border bg-card" onPointerLeave={() => setActive(null)}>
+
+      {executedDiffers && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <div role="radiogroup" aria-label="Circuit view" className="inline-flex rounded-lg bg-muted p-[3px]">
+            {([["logical", "Logical gates"], ["executed", "As executed (with noise)"]] as const).map(([value, label]) => (
+              <button key={value} type="button" role="radio" aria-checked={view === value} onClick={() => { setView(value); setActive(null); }}
+                className={`press rounded-md px-3 py-1 ${view === value ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {view === "executed" && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="size-4 accent-primary" checked={showNoise} onChange={(e) => setShowNoise(e.target.checked)} />
+              Show noise channels
+            </label>
+          )}
+        </div>
+      )}
+
+      <div className="relative max-w-full overflow-x-auto rounded-lg border bg-white" onPointerLeave={() => setActive(null)}>
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" className="block"
-          aria-label={`QAOA circuit as executed: ${n} qubits, ${p} layer${p === 1 ? "" : "s"}, ${ops.length - channels} gates${channels ? ` and ${channels} noise channels` : ""}. The operation list is available as a table below.`}>
-          {sections.map((s) => {
-            const narrow = s.to - s.from < 2;
-            return (
-              <g key={s.label + s.from}>
-                <rect x={starts[s.from] + 1} y={4} width={starts[s.to] + widths[s.to] - starts[s.from] - 2} height={height - 8} rx={6}
-                  fill={s.label.startsWith("U_C") ? "var(--primary)" : "var(--muted-foreground)"} opacity={0.05} />
-                <text x={narrow ? starts[s.from] + 3 : (starts[s.from] + starts[s.to] + widths[s.to]) / 2} y={20}
-                  textAnchor={narrow ? "start" : "middle"} fontSize={11} fill="var(--muted-foreground)">{s.label}</text>
-              </g>
-            );
-          })}
-          {Array.from({ length: n }, (_, wire) => (
-            <g key={wire}>
-              <text x={6} y={y(wire) + 4} fontSize={11} fontFamily="var(--font-mono)" fill="var(--muted-foreground)">q{wire}</text>
-              <line x1={LEFT - 4} x2={measureX} y1={y(wire)} y2={y(wire)} stroke="var(--border)" strokeWidth={1.5} />
-              <rect x={measureX - BOX / 2} y={y(wire) - BOX / 2} width={BOX} height={BOX} rx={3} fill="var(--card)" stroke="var(--foreground)" />
-              <path d={`M ${measureX - 6} ${y(wire) + 4} A 6 6 0 0 1 ${measureX + 6} ${y(wire) + 4}`} fill="none" stroke="var(--foreground)" />
-              <line x1={measureX} y1={y(wire) + 4} x2={measureX + 5} y2={y(wire) - 5} stroke="var(--foreground)" />
-              {model.readoutNoise && <circle cx={measureX + BOX / 2} cy={y(wire) - BOX / 2} r={3.5} fill="var(--highlight)" stroke="var(--card)" />}
+          aria-label={`QAOA circuit${view === "executed" ? " as executed" : ""}: ${n} qubits, ${p} layer${p === 1 ? "" : "s"}, ${items.length} operations drawn. The full operation list is a table below.`}>
+          {/* section labels and dashed barriers */}
+          {sections.map((s, k) => (
+            <g key={s.label + s.from}>
+              <text x={starts[s.from]} y={18} fontSize={11} fill="#6b7280" fontFamily="ui-sans-serif, system-ui">{sectionText(s.label)}</text>
+              {k > 0 && <line x1={starts[s.from] - GAP / 2} x2={starts[s.from] - GAP / 2} y1={TOP + 4} y2={TOP + n * ROW - 4}
+                stroke="#374151" strokeDasharray="4 4" strokeWidth={1} />}
             </g>
           ))}
-          {ops.map((op, i) => {
+          {/* wires, labels, measurement */}
+          {Array.from({ length: n }, (_, wire) => (
+            <g key={wire}>
+              <text x={8} y={y(wire) + 5} fontSize={14} fontFamily="ui-monospace, Menlo, monospace" fill="#374151">q[{wire}]</text>
+              <line x1={LEFT - 6} x2={measureX - 14} y1={y(wire)} y2={y(wire)} stroke="#9ca3af" strokeWidth={1} />
+              <rect x={measureX - 14} y={y(wire) - 14} width={28} height={28} rx={2} fill="#facc15" />
+              <path d={`M ${measureX - 8} ${y(wire) + 6} A 8 8 0 0 1 ${measureX + 8} ${y(wire) + 6}`} fill="none" stroke="#1f2937" strokeWidth={1.4} />
+              <line x1={measureX} y1={y(wire) + 6} x2={measureX + 6} y2={y(wire) - 6} stroke="#1f2937" strokeWidth={1.4} />
+              {model.readoutNoise && <circle cx={measureX + 14} cy={y(wire) - 14} r={4} fill={FAMILY.noise.accent} stroke="white" />}
+            </g>
+          ))}
+          {/* time-step axis */}
+          {widths.map((_, c) => (
+            <g key={c}>
+              <text x={x(c)} y={TOP + n * ROW + 18} fontSize={10} fill="#9ca3af" textAnchor="middle" fontFamily="ui-monospace, Menlo, monospace">{c + 1}</text>
+            </g>
+          ))}
+          {/* operations */}
+          {items.map((it, i) => {
             const cx = x(columns[i]);
             const on = active === i;
-            const lo = Math.min(...op.wires);
-            const hi = Math.max(...op.wires);
-            const ring = on ? "var(--foreground)" : "transparent";
+            const [a, b] = it.wires;
             let body;
-            if (op.name === "DepolarizingChannel") {
-              body = <rect x={cx - 4.5} y={y(lo) - 4.5} width={9} height={9} transform={`rotate(45 ${cx} ${y(lo)})`} fill="var(--highlight)" stroke={ring} strokeWidth={2} />;
-            } else if (op.name === "CNOT") {
-              const [control, target] = op.wires;
+            if (it.kind === "CNOT") {
               body = (
                 <>
-                  <line x1={cx} x2={cx} y1={y(control)} y2={y(target) + (target > control ? 8 : -8)} stroke="var(--foreground)" strokeWidth={on ? 2.5 : 1.5} />
-                  <circle cx={cx} cy={y(control)} r={4} fill="var(--foreground)" />
-                  <circle cx={cx} cy={y(target)} r={8} fill="var(--card)" stroke="var(--foreground)" strokeWidth={1.5} />
-                  <line x1={cx - 8} x2={cx + 8} y1={y(target)} y2={y(target)} stroke="var(--foreground)" strokeWidth={1.5} />
-                  <line x1={cx} x2={cx} y1={y(target) - 8} y2={y(target) + 8} stroke="var(--foreground)" strokeWidth={1.5} />
+                  <line x1={cx} x2={cx} y1={y(a)} y2={y(b)} stroke="#6b7280" strokeWidth={on ? 2 : 1.2} />
+                  <circle cx={cx} cy={y(a)} r={4.5} fill="#6b7280" />
+                  <circle cx={cx} cy={y(b)} r={10} fill="white" stroke="#6b7280" strokeWidth={1.2} />
+                  <line x1={cx - 10} x2={cx + 10} y1={y(b)} y2={y(b)} stroke="#6b7280" strokeWidth={1.2} />
+                  <line x1={cx} x2={cx} y1={y(b) - 10} y2={y(b) + 10} stroke="#6b7280" strokeWidth={1.2} />
+                </>
+              );
+            } else if (it.kind === "RZZ") {
+              body = (
+                <>
+                  <line x1={cx} x2={cx} y1={y(a)} y2={y(b)} stroke="#6b7280" strokeWidth={on ? 2 : 1.2} />
+                  <circle cx={cx} cy={y(a)} r={4.5} fill="#6b7280" />
+                  <Tile cx={cx} cy={y(b)} kind="RZZ" active={on} />
                 </>
               );
             } else {
-              const style = BOX_STYLE[op.name]!;
-              body = (
-                <>
-                  {op.wires.length === 2 && <line x1={cx} x2={cx} y1={y(lo)} y2={y(hi)} stroke="var(--primary)" strokeWidth={on ? 3 : 1.5} />}
-                  {op.wires.map((wire) => (
-                    <g key={wire}>
-                      <rect x={cx - BOX / 2} y={y(wire) - BOX / 2} width={BOX} height={BOX} rx={3} fill={style.fill} stroke={ring} strokeWidth={2} />
-                      <text x={cx} y={y(wire) + 3.5} textAnchor="middle" fontSize={op.name === "Hadamard" ? 11 : 8.5} fontWeight={600} fill={style.text}>{style.label}</text>
-                    </g>
-                  ))}
-                </>
-              );
+              body = <Tile cx={cx} cy={y(a)} kind={it.kind} active={on} small={it.kind === "NOISE"} />;
             }
+            const lo = Math.min(...it.wires);
+            const hi = Math.max(...it.wires);
             return (
               <g key={i} onPointerEnter={() => setActive(i)} className="cursor-default">
                 {body}
-                <rect x={cx - widths[columns[i]] / 2} y={y(lo) - RH / 2} width={widths[columns[i]]} height={(hi - lo + 1) * RH} fill="transparent" />
+                <rect x={cx - widths[columns[i]] / 2} y={y(lo) - ROW / 2} width={widths[columns[i]]} height={(hi - lo + 1) * ROW} fill="transparent" />
               </g>
             );
           })}
         </svg>
         {hovered && (
           <div role="tooltip" className="pointer-events-none absolute z-10 rounded-md border bg-popover px-2 py-1 text-xs shadow-md"
-            style={{ left: x(columns[active!]) + 16, top: y(Math.min(...hovered.wires)) - 8 }}>
-            <span className="font-medium">{hovered.name}</span> <span className="text-muted-foreground">on q{hovered.wires.join(", q")}</span>
-            {hovered.name === "DepolarizingChannel"
-              ? <span className="block tabular">p = {hovered.params[0]}</span>
-              : hovered.params.length > 0 && <span className="block tabular">angle {fmt(hovered.params[0])} rad</span>}
+            style={{ left: x(columns[active!]) + 22, top: y(Math.min(...hovered.wires)) - 10 }}>
+            <span className="font-medium">{hovered.kind === "NOISE" ? "Depolarizing channel" : hovered.kind === "RZZ" ? "R_ZZ (IsingZZ)" : hovered.kind}</span>
+            <span className="text-muted-foreground"> on q[{hovered.wires.join("], q[")}]</span>
+            {hovered.angle !== null && <span className="block tabular">angle {fmt(hovered.angle)} rad</span>}
+            {hovered.probability !== null && <span className="block tabular">p = {hovered.probability}</span>}
             <span className="block font-mono text-muted-foreground">from {gates[hovered.gate].name}
               {gates[hovered.gate].coefficient !== null && <> · J = {fmt(gates[hovered.gate].coefficient!)}</>}</span>
           </div>
         )}
       </div>
+
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" aria-label="Circuit legend">
-        <li><span className="font-medium text-foreground">ZZ</span> IsingZZ(2γJ<sub>ij</sub>) = e<sup>−iγJ<sub>ij</sub>Z<sub>i</sub>Z<sub>j</sub></sup>, J<sub>ij</sub> = (λ − w<sub>ij</sub>)/2</li>
-        <li><span className="font-medium text-foreground">RX</span> RX(2β) = e<sup>−iβX</sup></li>
-        {model.gateNoise && <li><span className="mr-1 inline-block size-2 rotate-45 bg-highlight align-middle" aria-hidden="true" />depolarizing channel: p = {model.gateNoise.oneQubit} after a one-qubit gate, {model.gateNoise.perWireTwoQubit} per wire after a CNOT</li>}
-        {model.readoutNoise && <li><span className="mr-1 inline-block size-2 rounded-full bg-highlight align-middle" aria-hidden="true" />readout error, applied to the measured distribution before sampling</li>}
-        <li>q<sub>i</sub> is the record's i-th sample{model.sampleIds[0] ? ` (q0 = sample ${model.sampleIds[0]})` : ""}; bit strings read q0 first</li>
+        <li><span className="font-medium text-foreground">H</span> Hadamard (start in |+⟩)</li>
+        <li><span className="font-medium text-foreground">R<sub>ZZ</sub></span> = e<sup>−iγJ<sub>ij</sub>Z<sub>i</sub>Z<sub>j</sub></sup> on the two joined qubits, J<sub>ij</sub> = (λ − w<sub>ij</sub>)/2</li>
+        <li><span className="font-medium text-foreground">R<sub>X</sub></span>(2β) = e<sup>−iβX</sup> mixer{p === 1 ? `, angle ${fmt(2 * model.theta[1])} on every qubit` : ""}</li>
+        <li>Sections: |+⟩ start, then per layer the cost U<sub>C</sub>(γ) and the mixer U<sub>B</sub>(β), split by dashed barriers; numbers below are time steps</li>
+        {view === "executed" && <li><span className="font-medium text-foreground">●–⊕</span> CNOT (R<sub>ZZ</sub> runs as CNOT · R<sub>Z</sub> · CNOT under gate noise)</li>}
+        {view === "executed" && model.gateNoise && showNoise && <li><span className="font-medium text-foreground">D</span> depolarizing channel: p = {model.gateNoise.oneQubit} after a one-qubit gate, {model.gateNoise.perWireTwoQubit} per wire after a CNOT</li>}
+        {model.readoutNoise && <li><span className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: FAMILY.noise.accent }} aria-hidden="true" />readout error on the measurement</li>}
+        {view === "logical" && model.gateNoise && <li>Gate noise acts after every executed gate: choose “As executed” to see where.</li>}
       </ul>
+
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Operations as a table ({ops.length}, in execution order)</summary>
         <div className="mt-2 max-h-72 overflow-auto rounded-md border">

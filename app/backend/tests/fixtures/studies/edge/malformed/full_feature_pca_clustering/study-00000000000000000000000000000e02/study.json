@@ -1,0 +1,223 @@
+{
+ "study_id": "study-120730cca33741c6902fc98e98e7f9ab",
+ "configuration_sha256": "b53e0b58d5e79d0d61e96bb6762ea62dcbb50b9951927f80f22da6ad0781c6c7",
+ "scaled_input_sha256": "b729b478d6b74fe73030a33eac1fc5929d96c29309b3f32c8d7c5d4a42d9eacc",
+ "schema_version": 1,
+ "kind": "full_feature_pca_clustering",
+ "status": "completed",
+ "config_path": "config.json",
+ "code": {
+  "commit": "fa1aacaf3b43ac4f04caab5b5e24d3a0d1f079aa",
+  "dirty": true,
+  "source_sha256": "58bb975452a9446f8a10a9fe1d3daa3447e943ca4ff06b71d56a6c0951c1c12c"
+ },
+ "versions": {
+  "python": "3.13.16",
+  "numpy": "2.5.5",
+  "quantum-clustering": "0.1.0",
+  "scikit-learn": "1.9.1",
+  "scipy": "1.18.1",
+  "threadpoolctl": "3.8.0",
+  "pandas": "3.1.1",
+  "matplotlib": "3.11.2",
+  "pennylane": "0.45.1"
+ },
+ "dataset": {
+  "id": "wdbc",
+  "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+  "raw": {
+   "feature_names": [
+    "mean_radius",
+    "mean_texture",
+    "mean_perimeter",
+    "mean_area",
+    "mean_smoothness",
+    "mean_compactness",
+    "mean_concavity",
+    "mean_concave_points",
+    "mean_symmetry",
+    "mean_fractal_dimension",
+    "se_radius",
+    "se_texture",
+    "se_perimeter",
+    "se_area",
+    "se_smoothness",
+    "se_compactness",
+    "se_concavity",
+    "se_concave_points",
+    "se_symmetry",
+    "se_fractal_dimension",
+    "worst_radius",
+    "worst_texture",
+    "worst_perimeter",
+    "worst_area",
+    "worst_smoothness",
+    "worst_compactness",
+    "worst_concavity",
+    "worst_concave_points",
+    "worst_symmetry",
+    "worst_fractal_dimension"
+   ],
+   "shape": [
+    569,
+    30
+   ],
+   "dtype": "float64-little-endian",
+   "input_sha256": "71a23a6e2a694bbb7d5dccea90a9518276eaac52f20e122d1b6b2c7e88ebbc1a"
+  },
+  "scaled": {
+   "feature_names": [
+    "mean_radius",
+    "mean_texture",
+    "mean_perimeter",
+    "mean_area",
+    "mean_smoothness",
+    "mean_compactness",
+    "mean_concavity",
+    "mean_concave_points",
+    "mean_symmetry",
+    "mean_fractal_dimension",
+    "se_radius",
+    "se_texture",
+    "se_perimeter",
+    "se_area",
+    "se_smoothness",
+    "se_compactness",
+    "se_concavity",
+    "se_concave_points",
+    "se_symmetry",
+    "se_fractal_dimension",
+    "worst_radius",
+    "worst_texture",
+    "worst_perimeter",
+    "worst_area",
+    "worst_smoothness",
+    "worst_compactness",
+    "worst_concavity",
+    "worst_concave_points",
+    "worst_symmetry",
+    "worst_fractal_dimension"
+   ],
+   "shape": [
+    569,
+    30
+   ],
+   "dtype": "float64-little-endian",
+   "input_sha256": "b729b478d6b74fe73030a33eac1fc5929d96c29309b3f32c8d7c5d4a42d9eacc"
+  }
+ },
+ "scaler": {
+  "version": 1,
+  "method": "zscore",
+  "missing_policy": "reject",
+  "constant_policy": "drop"
+ },
+ "seeds": {
+  "representation_measurement": [
+   7,
+   42,
+   101
+  ],
+  "subset": [
+   4801,
+   4802,
+   4803
+  ],
+  "downstream_repeats": [
+   {
+    "solver_seed": 6101,
+    "qaoa_sampling_root_seed": 6111
+   },
+   {
+    "solver_seed": 6102,
+    "qaoa_sampling_root_seed": 6112
+   }
+  ],
+  "rotation": 6117
+ },
+ "subsets": [
+  {
+   "seed": 4801,
+   "sample_ids": [
+    "866083",
+    "8711003",
+    "8811842",
+    "886776",
+    "8910499",
+    "896839",
+    "906024",
+    "921385"
+   ],
+   "graph": {
+    "kind": "full_rbf",
+    "sigma": 5.7909416891990215,
+    "n_neighbors": null,
+    "symmetrization": null,
+    "on_isolated": "record",
+    "on_disconnected": "record"
+   }
+  },
+  {
+   "seed": 4802,
+   "sample_ids": [
+    "8510653",
+    "874839",
+    "879523",
+    "8911230",
+    "893988",
+    "894047",
+    "9112594",
+    "911296201"
+   ],
+   "graph": {
+    "kind": "full_rbf",
+    "sigma": 5.644140634990823,
+    "n_neighbors": null,
+    "symmetrization": null,
+    "on_isolated": "record",
+    "on_disconnected": "record"
+   }
+  },
+  {
+   "seed": 4803,
+   "sample_ids": [
+    "852631",
+    "865468",
+    "86973701",
+    "88199202",
+    "887181",
+    "89263202",
+    "906878",
+    "9111596"
+   ],
+   "graph": {
+    "kind": "full_rbf",
+    "sigma": 8.21552316251806,
+    "n_neighbors": null,
+    "symmetrization": null,
+    "on_isolated": "record",
+    "on_disconnected": "record"
+   }
+  }
+ ],
+ "fit_records": [
+  {
+   "representation_id": "pca-f26aeff56b854067af78364637962c7e",
+   "branch": "classical",
+   "components": 2,
+   "representation_measurement_seed": null,
+   "status": "completed",
+   "reason": null,
+   "record_path": "fits/pca-f26aeff56b854067af78364637962c7e.json",
+   "solver_runs": 18,
+   "discovery_shots": 0,
+   "tomography_shots": 0,
+   "tomography_settings": 0,
+   "tomography_accepted_shots": 0,
+   "target_basis_states": null,
+   "tomography_rejected_shots": 0,
+   "charged_fit_seconds": 0.002354399999603629
+  },
+  {
+   "representation_id": "pca-920b1c435ef748a89f152fb21274f95f",
+   "br

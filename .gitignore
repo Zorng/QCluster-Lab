@@ -32,6 +32,9 @@ Thumbs.db
 # Generated results; retain the directory placeholder
 /results/*
 !/results/.gitkeep
+# Study outputs belong under results/ (for example results/full_feature_pca_clustering/study-*);
+# never commit one that lands in the repository root
+/study-*/
 
 # Raw and private data
 /data/raw/

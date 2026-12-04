@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Atom, Database, FlaskConical, ListChecks, Menu, Settings as SettingsIcon, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Atom, Database, FlaskConical, Library, ListChecks, Menu, Settings as SettingsIcon, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { createApiClient } from "./api";
-import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation, type RunSummaryRow } from "./api/types";
+import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation, type RunSummaryRow, type StudyKind } from "./api/types";
 import { FixtureBanner, StatusBadge } from "./components/common";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -14,19 +14,21 @@ import { FeaturesScreen } from "./screens/FeaturesScreen";
 import { ResultsScreen } from "./screens/ResultsScreen";
 import { RunsScreen } from "./screens/RunsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { StudiesScreen, StudyDetailScreen } from "./screens/StudiesScreen";
 import { SettingsContext, loadSettings, saveSettings, type Settings } from "./state/settings";
 import { describeError } from "./state/format";
 import { defaultForm, featuresStepValid, serializeForm, validateForm, type FormState } from "./state/form";
 import type { Loadable } from "./state/loadable";
 
-type Step = "dataset" | "features" | "experiment" | "runs" | "results" | "settings";
-const STEPS: { id: Exclude<Step, "results" | "settings">; label: string; icon: LucideIcon }[] = [
+type Step = "dataset" | "features" | "experiment" | "runs" | "results" | "settings" | "studies" | "study";
+const STEPS: { id: Exclude<Step, "results" | "settings" | "studies" | "study">; label: string; icon: LucideIcon }[] = [
   { id: "dataset", label: "Dataset", icon: Database },
   { id: "features", label: "Features", icon: SlidersHorizontal },
   { id: "experiment", label: "Experiment", icon: FlaskConical },
   { id: "runs", label: "Runs", icon: ListChecks },
 ];
-const TITLES: Record<Step, string> = { dataset: "Dataset", features: "Features", experiment: "Experiment", runs: "Runs", results: "Results", settings: "Settings" };
+const TITLES: Record<Step, string> = { dataset: "Dataset", features: "Features", experiment: "Experiment", runs: "Runs", results: "Results", settings: "Settings",
+  studies: "Saved studies", study: "Saved study" };
 
 function newKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `key-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -47,6 +49,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   const [resultIds, setResultIds] = useState<string[]>([]);
   const [recent, setRecent] = useState<RunSummaryRow[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [openStudy, setOpenStudy] = useState<{ kind: StudyKind; id: string } | null>(null);
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const runDefaults = useRef(settings.runDefaults);
   runDefaults.current = settings.runDefaults;
@@ -75,7 +78,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   // otherwise stay on the button that was pressed). Not on first load, so the page isn't scrolled.
   // Keyed on the screen actually shown, so StrictMode's double effect run cannot count as a change.
   useEffect(() => {
-    const screen = `${step}:${resultIds.join(",")}`;
+    const screen = `${step}:${resultIds.join(",")}:${openStudy?.id ?? ""}`;
     const first = shownScreen.current === null;
     if (shownScreen.current === screen) return;
     shownScreen.current = screen;
@@ -83,7 +86,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     const heading = mainRef.current?.querySelector<HTMLElement>("h2");
     heading?.setAttribute("tabindex", "-1");
     heading?.focus();
-  }, [step, resultIds]);
+  }, [step, resultIds, openStudy]);
 
   useEffect(() => {
     api.getCapabilities().then(setCapabilities, () => setCapabilities(null));
@@ -175,6 +178,11 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
             );
           })}
         </ol>
+        <button type="button" aria-current={step === "studies" || step === "study" ? "page" : undefined} onClick={() => go("studies")}
+          className={cn("press mt-2 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm",
+            step === "studies" || step === "study" ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+          <Library className="size-4" aria-hidden="true" /><span>Saved studies</span>
+        </button>
         <button type="button" aria-current={step === "settings" ? "page" : undefined} onClick={() => go("settings")}
           className={cn("press mt-2 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm",
             step === "settings" ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
@@ -267,6 +275,10 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
             <ResultsScreen api={api} runIds={resultIds} onBack={() => go("runs")} onOpen={(ids) => setResultIds(ids)} />
           )}
           {step === "settings" && <SettingsScreen settings={settings} onChange={changeSettings} />}
+          {step === "studies" && <StudiesScreen api={api} onOpen={(kind, id) => { setOpenStudy({ kind, id }); go("study"); }} />}
+          {step === "study" && openStudy && (
+            <StudyDetailScreen api={api} kind={openStudy.kind} studyId={openStudy.id} onBack={() => go("studies")} />
+          )}
         </main>
       </div>
       {devToggle && <DataToggle />}

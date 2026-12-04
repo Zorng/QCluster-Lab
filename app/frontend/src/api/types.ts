@@ -1,7 +1,9 @@
 // Shapes from docs/application_contract.md (Issue #24). Run records are the unchanged
 // v1 records from the Python runner, so only the fields the UI reads are typed here.
 
-export type CapabilityStatus = "supported" | "planned" | "demonstration_only";
+/** supported: the API runs it. study_only: a saved notebook study, never run by the API (#65).
+ * saved_results: a study kind (area "study") whose saved results can be viewed. planned: not built yet. */
+export type CapabilityStatus = "supported" | "study_only" | "saved_results" | "planned" | "demonstration_only";
 
 export interface Capability {
   area: string;
@@ -290,6 +292,58 @@ export class ApiError extends Error {
   }
 }
 
+// ---- Saved notebook studies (#65): read-only, never executed by the API --------------------------
+export type StudyKind = "full_feature_pca" | "zne" | "pca_clustering" | "two_feature_pca";
+export type StudyStatus = "completed" | "partial" | "failed" | "incomplete" | "malformed";
+
+export interface StudySummary {
+  study_id: string;
+  kind: StudyKind;
+  status: StudyStatus;
+  reason: string | null;
+  /** When the files were saved on the server (file time), not when the study ran. */
+  saved_at: string | null;
+  /** Relative to the results folder, never an absolute path. */
+  location: string;
+  code_commit: string | null;
+  artifacts: number;
+}
+
+export interface StudyKindEntry {
+  kind: StudyKind;
+  title: string;
+  description: string;
+  notebook: string;
+  folder: string;
+  studies: StudySummary[];
+}
+
+export interface StudyArtifact {
+  path: string;
+  media_type: string;
+  bytes: number | null;
+  present: boolean;
+}
+
+export interface StudyDetail {
+  study_id: string;
+  kind: StudyKind;
+  title: string;
+  notebook: string;
+  location: string;
+  saved_at: string | null;
+  status: StudyStatus;
+  reason: string | null;
+  code: Record<string, unknown>;
+  versions: Record<string, string>;
+  dataset_sha256: string | null;
+  configuration: Record<string, unknown> | null;
+  configuration_sha256: string | null;
+  /** Kind-specific (see docs/application_contract.md, Saved studies); null when unreadable. */
+  result: Record<string, any> | null;  // eslint-disable-line @typescript-eslint/no-explicit-any
+  artifacts: StudyArtifact[];
+}
+
 /** The single adapter the UI talks to; #26 replaces the fixture implementation with HTTP. */
 export interface ApiClient {
   readonly mode: "fixture" | "live";
@@ -302,4 +356,7 @@ export interface ApiClient {
   getRun(runId: string): Promise<RunEnvelope>;
   listRuns(): Promise<RunSummaryRow[]>;
   exportFile(runId: string, file: ExportFile): Promise<Blob>;
+  listStudies(): Promise<StudyKindEntry[]>;
+  getStudy(kind: StudyKind, studyId: string): Promise<StudyDetail>;
+  getStudyArtifact(kind: StudyKind, studyId: string, path: string): Promise<Blob>;
 }

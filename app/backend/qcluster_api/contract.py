@@ -21,6 +21,14 @@ from quantum_clustering.pca import fit_pca
 from quantum_clustering.run_records import method_of
 
 API_PREFIX = "/api/v1"
+# Implemented as notebook studies, not as operations the API can run (#65).
+STUDY_ONLY = {
+    "quantum_pca": ("Measured (quantum-assisted) PCA of all 30 features at k = 2 and 4 is a saved notebook study "
+                    "(Notebooks 20 and 22; the earlier two-feature demonstration is Notebook 05). View it under Saved "
+                    "studies; the API does not run quantum PCA."),
+    "zne": ("Frozen-parameter zero-noise extrapolation is a saved notebook study (Notebook 21). View it under Saved "
+            "studies; the API does not run ZNE."),
+}
 EXPORT_FILES = ("record.json", "record.csv", "summary.csv", "input_features.csv")
 OPTIMIZERS = ("cobyla", "spsa", "adam")
 REFERENCE_COLUMN = "diagnosis"
@@ -34,6 +42,8 @@ def noise_settings(project_root: Path) -> dict[str, Any]:
 
 
 def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any]:
+    from .studies import KINDS as STUDY_KINDS          # studies.py imports this module
+
     noise = noise_settings(project_root)
     planned = lambda area, id_, reason: {"area": area, "id": id_, "status": "planned", "reason": reason}  # noqa: E731
     return {
@@ -45,8 +55,8 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
             {"area": "preprocessing", "id": "zscore", "status": "supported"},
             {"area": "preprocessing", "id": "range", "status": "supported"},
             {"area": "preprocessing", "id": "classical_pca", "status": "supported"},
-            {"area": "preprocessing", "id": "quantum_pca", "status": "demonstration_only",
-             "reason": "Two original features, k = 1, simulator; not a clustering input"},
+            {"area": "preprocessing", "id": "quantum_pca", "status": "study_only",
+             "reason": STUDY_ONLY["quantum_pca"]},
             {"area": "method", "id": "kmeans", "status": "supported"},
             {"area": "method", "id": "spectral", "status": "supported"},
             {"area": "method", "id": "qaoa", "status": "supported",
@@ -66,9 +76,12 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
              "limits": {"n_samples": {"min": 2, "max": len(noise["readout_wires"])}},
              "reason": ("Assignment errors from the IBM ibm_boston calibration screenshot (one row per wire); "
                         "applies to training and final sampling, so angles may be frozen or optimized")},
-            planned("execution", "zne", "Zero-noise extrapolation is a separate follow-up study"),
+            {"area": "execution", "id": "zne", "status": "study_only", "reason": STUDY_ONLY["zne"]},
             planned("execution", "hardware", "No hardware backend"),
             planned("mode", "classification", "A later, separate mode"),
+            # Saved notebook studies: readable through /studies, never executed by the API (#65).
+            *({"area": "study", "id": kind, "status": "saved_results", "reason": spec["description"],
+               "notebook": spec["notebook"], "folder": f"results/{spec['folder']}/"} for kind, spec in STUDY_KINDS.items()),
         ],
         "missing_data_policy": "reject",
         "n_clusters": [2],

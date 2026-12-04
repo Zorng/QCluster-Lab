@@ -1,0 +1,359 @@
+{
+ "comparison_id": "93593f52-1e72-4b03-933a-56f979027ad1",
+ "skipped": [],
+ "configuration": {
+  "feature_names": [
+   "mean_radius",
+   "mean_texture"
+  ],
+  "subset_size": 64,
+  "subset_seed": 42,
+  "scaling_methods": [
+   "zscore",
+   "range"
+  ],
+  "retained_components": 1,
+  "phase_bits": 8,
+  "shots_per_setting": 8192,
+  "quantum_seeds": [
+   7,
+   42,
+   101
+  ]
+ },
+ "configuration_sha256": "fe342c7fabc35a6cce38ba02971701f783eb38fe5797554e6e494ace15166044",
+ "code": {
+  "commit": "34234aee32e130ccc5e95ee282b9144f5901e65a",
+  "dirty": false
+ },
+ "versions": {
+  "python": "3.11.18",
+  "numpy": "2.4.6",
+  "pandas": "3.1.1",
+  "scipy": "1.17.1",
+  "qiskit": "2.3.1",
+  "matplotlib": "3.11.2"
+ },
+ "memory": {
+  "value": null,
+  "reason": "not measured"
+ },
+ "studies": [
+  {
+   "study_id": "eced68f8-f52d-409b-93b3-0e922434ef10",
+   "dataset": "synthetic",
+   "provenance": {
+    "source": "deterministic notebook fixture",
+    "sha256": "45782c3daa88e0f2dd0bda31e628624907bc74c7f339e1abe5e8943ef60dcde6"
+   },
+   "scaling": "zscore",
+   "comparison": {
+    "timing": {
+     "shared_scaler_fit_transform_seconds": 0.00033679103944450617,
+     "classical_fit_seconds": 0.0004551669117063284,
+     "classical_transform_seconds": 0.00017683301120996475,
+     "classical_pipeline_seconds": 0.0009687909623607993,
+     "boundary": "scaler fit and transform plus PCA fit and transform; excludes loading, selection, metrics, export"
+    },
+    "summary": {
+     "attempts": 3,
+     "successes": 3,
+     "failures": 0,
+     "unresolved": 0,
+     "metrics": {
+      "projector_distance": {
+       "count": 3,
+       "mean": 0.0052598725283411335,
+       "std_ddof0": 0.0037468641872618023
+      },
+      "principal_angle_radians": {
+       "count": 3,
+       "mean": 0.003719313823640539,
+       "std_ddof0": 0.0026494588363084296
+      },
+      "eigenvalue_absolute_error": {
+       "count": 3,
+       "mean": 0.004027676059756402,
+       "std_ddof0": 0.00019446905945709987
+      },
+      "pair_distance_mean_absolute_error": {
+       "count": 3,
+       "mean": 0.004332005513090271,
+       "std_ddof0": 0.00308456102857421
+      },
+      "quantum_captured_variance_ratio": {
+       "count": 3,
+       "mean": 0.6900716572074108,
+       "std_ddof0": 8.260030261157284e-06
+      },
+      "classical_optimal_variance_ratio": {
+       "count": 3,
+       "mean": 0.6900795845240509,
+       "std_ddof0": 1.1102230246251565e-16
+      },
+      "captured_variance_gap": {
+       "count": 3,
+       "mean": 7.927316640306733e-06,
+       "std_ddof0": 8.260030261157284e-06
+      }
+     }
+    },
+    "execution_note": "Quantum time is ideal classical statevector simulation, including classical operator construction; no hardware or graph execution."
+   },
+   "quantum_run_records": [
+    {
+     "run_id": "c4a494d5-9106-4e11-8322-9756738d7532",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "ac13d051-b8e4-4ec7-a8c2-619b4f7655b6",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "92e01b91-d8e5-41ae-9b8b-1a8f31902c5c",
+     "status": "completed",
+     "failure_reason": null
+    }
+   ]
+  },
+  {
+   "study_id": "498ad997-8874-4747-b3f7-6c435922b8f0",
+   "dataset": "synthetic",
+   "provenance": {
+    "source": "deterministic notebook fixture",
+    "sha256": "45782c3daa88e0f2dd0bda31e628624907bc74c7f339e1abe5e8943ef60dcde6"
+   },
+   "scaling": "range",
+   "comparison": {
+    "timing": {
+     "shared_scaler_fit_transform_seconds": 0.00010133290197700262,
+     "classical_fit_seconds": 0.0002377500059083104,
+     "classical_transform_seconds": 0.00013887498062103987,
+     "classical_pipeline_seconds": 0.0004779578885063529,
+     "boundary": "scaler fit and transform plus PCA fit and transform; excludes loading, selection, metrics, export"
+    },
+    "summary": {
+     "attempts": 3,
+     "successes": 3,
+     "failures": 0,
+     "unresolved": 0,
+     "metrics": {
+      "projector_distance": {
+       "count": 3,
+       "mean": 0.014358520647565902,
+       "std_ddof0": 0.008428570181154652
+      },
+      "principal_angle_radians": {
+       "count": 3,
+       "mean": 0.010153357379805225,
+       "std_ddof0": 0.005960235096951818
+      },
+      "eigenvalue_absolute_error": {
+       "count": 3,
+       "mean": 0.0006119967938192916,
+       "std_ddof0": 1.4072717111094361e-05
+      },
+      "pair_distance_mean_absolute_error": {
+       "count": 3,
+       "mean": 0.00434422812704979,
+       "std_ddof0": 0.0025542386720110955
+      },
+      "quantum_captured_variance_ratio": {
+       "count": 3,
+       "mean": 0.7008077873692092,
+       "std_ddof0": 4.7742798920155805e-05
+      },
+      "classical_optimal_variance_ratio": {
+       "count": 3,
+       "mean": 0.7008634683115527,
+       "std_ddof0": 0.0
+      },
+      "captured_variance_gap": {
+       "count": 3,
+       "mean": 5.568094234335389e-05,
+       "std_ddof0": 4.7742798920155805e-05
+      }
+     }
+    },
+    "execution_note": "Quantum time is ideal classical statevector simulation, including classical operator construction; no hardware or graph execution."
+   },
+   "quantum_run_records": [
+    {
+     "run_id": "0206a6d5-6358-432e-9b95-b8f2c98f803d",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "92296e93-4cba-4201-86d7-3a195edbf073",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "fb5d1cdb-5e32-4c4b-9967-612a71a94703",
+     "status": "completed",
+     "failure_reason": null
+    }
+   ]
+  },
+  {
+   "study_id": "358caff8-78c8-41c7-9b39-86ff9e90273f",
+   "dataset": "wdbc",
+   "provenance": {
+    "source": "UCI WDBC wdbc.data",
+    "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a"
+   },
+   "scaling": "zscore",
+   "comparison": {
+    "timing": {
+     "shared_scaler_fit_transform_seconds": 0.0001377919688820839,
+     "classical_fit_seconds": 0.0002571670338511467,
+     "classical_transform_seconds": 0.00014841696247458458,
+     "classical_pipeline_seconds": 0.0005433759652078152,
+     "boundary": "scaler fit and transform plus PCA fit and transform; excludes loading, selection, metrics, export"
+    },
+    "summary": {
+     "attempts": 3,
+     "successes": 3,
+     "failures": 0,
+     "unresolved": 0,
+     "metrics": {
+      "projector_distance": {
+       "count": 3,
+       "mean": 0.007014425364038217,
+       "std_ddof0": 0.006894993867378099
+      },
+      "principal_angle_radians": {
+       "count": 3,
+       "mean": 0.004960038931627252,
+       "std_ddof0": 0.004875622185071015
+      },
+      "eigenvalue_absolute_error": {
+       "count": 3,
+       "mean": 0.0031191054821431883,
+       "std_ddof0": 0.00015869625243579633
+      },
+      "pair_distance_mean_absolute_error": {
+       "count": 3,
+       "mean": 0.004453095092795218,
+       "std_ddof0": 0.004375720279804329
+      },
+      "quantum_captured_variance_ratio": {
+       "count": 3,
+       "mean": 0.6744352647346389,
+       "std_ddof0": 2.2171160891674544e-05
+      },
+      "classical_optimal_variance_ratio": {
+       "count": 3,
+       "mean": 0.6744521417762669,
+       "std_ddof0": 0.0
+      },
+      "captured_variance_gap": {
+       "count": 3,
+       "mean": 1.6877041628116096e-05,
+       "std_ddof0": 2.2171160891674544e-05
+      }
+     }
+    },
+    "execution_note": "Quantum time is ideal classical statevector simulation, including classical operator construction; no hardware or graph execution."
+   },
+   "quantum_run_records": [
+    {
+     "run_id": "86890bce-a806-42fb-b79e-8fa115cbe27e",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "329f4c39-dbc1-419d-833e-1c8f86f8b71a",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "2175c1b9-0176-4a88-b632-4ca77ba04bd3",
+     "status": "completed",
+     "failure_reason": null
+    }
+   ]
+  },
+  {
+   "study_id": "34ae4bb8-3cf3-472b-86d2-a8f5aa94f81f",
+   "dataset": "wdbc",
+   "provenance": {
+    "source": "UCI WDBC wdbc.data",
+    "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a"
+   },
+   "scaling": "range",
+   "comparison": {
+    "timing": {
+     "shared_scaler_fit_transform_seconds": 0.00011829205323010683,
+     "classical_fit_seconds": 0.0002459579845890403,
+     "classical_transform_seconds": 0.0001438329927623272,
+     "classical_pipeline_seconds": 0.0005080830305814743,
+     "boundary": "scaler fit and transform plus PCA fit and transform; excludes loading, selection, metrics, export"
+    },
+    "summary": {
+     "attempts": 3,
+     "successes": 3,
+     "failures": 0,
+     "unresolved": 0,
+     "metrics": {
+      "projector_distance": {
+       "count": 3,
+       "mean": 0.01215039251559148,
+       "std_ddof0": 0.004443892938156285
+      },
+      "principal_angle_radians": {
+       "count": 3,
+       "mean": 0.00859177516849924,
+       "std_ddof0": 0.003142447801757005
+      },
+      "eigenvalue_absolute_error": {
+       "count": 3,
+       "mean": 0.0001404747607675431,
+       "std_ddof0": 5.623896563889955e-06
+      },
+      "pair_distance_mean_absolute_error": {
+       "count": 3,
+       "mean": 0.0016598755604029698,
+       "std_ddof0": 0.0006050985389326735
+      },
+      "quantum_captured_variance_ratio": {
+       "count": 3,
+       "mean": 0.6746944330165215,
+       "std_ddof0": 2.036784579637397e-05
+      },
+      "classical_optimal_variance_ratio": {
+       "count": 3,
+       "mean": 0.6747236783047121,
+       "std_ddof0": 0.0
+      },
+      "captured_variance_gap": {
+       "count": 3,
+       "mean": 2.9245288190593577e-05,
+       "std_ddof0": 2.036784579637397e-05
+      }
+     }
+    },
+    "execution_note": "Quantum time is ideal classical statevector simulation, including classical operator construction; no hardware or graph execution."
+   },
+   "quantum_run_records": [
+    {
+     "run_id": "306e5e34-c4aa-4563-b3c2-fdb891fcc2f8",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "853ee5b2-230c-4a2a-8267-1a06e45ee323",
+     "status": "completed",
+     "failure_reason": null
+    },
+    {
+     "run_id": "7ecfc8c4-ea6d-46a6-80be-8bbd04176589",
+     "status": "completed",
+     "failure_reason": null
+    }
+   ]
+  }
+ ]
+}

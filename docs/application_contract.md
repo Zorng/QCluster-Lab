@@ -58,7 +58,7 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Features | Choose any of the 30 numeric features | supported (thin backend helper needed) | Column selection on `FeatureData`; no dedicated function yet |
 | Preprocessing | `zscore` or `range` scaling | supported | `fit_scaler` (#2) |
 | Preprocessing | Classical PCA, *k* components | supported | `fit_pca` (#3) |
-| Preprocessing | Quantum PCA | **demonstration only** | Two original features, *k* = 1, simulator; not a clustering input (#5, #6). Offered as a separate comparison view, disabled as a preprocessing step |
+| Preprocessing | Quantum (measured) PCA | **study only** | Saved notebook studies: full-feature *k* = 2 and 4 (Notebook 20, #64) and its clustering comparison (Notebook 22, #61); the earlier two-feature demonstration is Notebook 05. Viewable under Saved studies; the API does not run it (`501 capability_study_only`) |
 | Method | Direct K-Means | supported | `run_kmeans_experiment` (#21) |
 | Method | Spectral clustering on a similarity graph | supported | `run_spectral_experiment` (#13, #14) |
 | Method | QAOA on the graph objective (ideal simulation) | supported | `run_qaoa_experiment` (#16, #37); at most 20 samples |
@@ -68,7 +68,8 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Execution | Ideal simulation | supported | PennyLane `default.qubit` |
 | Execution | Gate noise (independent Pauli depolarization after each executed gate; synthetic rates 0.002 / 0.01) | supported, frozen angles only, ≤ 8 samples | `QAOANoise(gate=…)` (#49), `default.mixed` density matrix |
 | Execution | Readout noise (assignment errors from the IBM `ibm_boston` calibration screenshot, one row per wire) | supported, frozen or optimized angles (applies during training too, #55), ≤ 8 samples | `QAOANoise(readout=…)` (#49) |
-| Execution | Zero-noise extrapolation, hardware | **planned** | Not implemented |
+| Execution | Zero-noise extrapolation | **study only** | Frozen-parameter ZNE is a saved notebook study (Notebook 21, #63); viewable under Saved studies; the API does not run it |
+| Execution | Hardware | **planned** | Not implemented |
 | Mode | Classification | **later, separate mode** | Out of scope for this interface |
 | Export | `record.json`, `record.csv`, `summary.csv`, `input_features.csv` | supported | #11 runner |
 
@@ -238,6 +239,12 @@ Base path `/api/v1`, JSON over HTTP. Field names follow the Python records
 | `GET /datasets` | `{"datasets": [{dataset_id, name, license, n_rows}]}` (`n_rows` null when the file is absent or invalid) |
 | `GET /runs` | Summary rows of saved runs (`summary_rows`), newest first |
 | `GET /runs/{run_id}/exports/{file}` | Download `record.json`, `record.csv`, `summary.csv` or `input_features.csv` |
+
+Status values: `supported` (the API runs it), `study_only` (implemented as a notebook study whose
+saved results are readable, never run by the API), `saved_results` (a study kind under
+`area: "study"`), `planned`, `rejected`. A request naming a study-only operation
+(`preprocessing.pca_method: "quantum"`, a method entry's `mitigation: "zne"`) is refused with
+`501 capability_study_only` and the reason, before any data is read.
 
 ### `GET /capabilities` (excerpt)
 
@@ -488,6 +495,34 @@ includes `run_id`, `status`, `valid`, `reason`, `end_to_end_seconds`,
 `summary.csv`, `input_features.csv`. A run with no `record.json` is incomplete and its
 exports return `404 run_incomplete`. The runner writes the absolute result directory into
 both `record.json` and `record.csv`; the API removes it from both before serving them.
+
+## Saved studies (#65)
+
+Notebooks 05, 20, 21 and 22 save studies under `results/` (Git-ignored). They are not clustering
+run records: the API reads them **read-only**, never reruns them, and reports what is there.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /studies` | `{"kinds": [{kind, title, description, notebook, folder, studies: [{study_id, kind, status, reason, saved_at, location, code_commit, artifacts}]}]}`; every kind is listed, with `studies: []` when nothing is saved |
+| `GET /studies/{kind}/{study_id}` | The study: header (`study_id`, `status`, `reason`, `notebook`, `location`, `saved_at`, `code`, `versions`, `dataset_sha256`, `configuration`, `configuration_sha256`), `result` (per kind, below) and `artifacts: [{path, media_type, bytes, present}]` |
+| `GET /studies/{kind}/{study_id}/artifacts/{path}` | One listed file: PNG served inline, JSON and CSV as attachments named `<study_id>-<path>` |
+
+| `kind` | Notebook | Folder under `results/` | `result` holds |
+|---|---|---|---|
+| `full_feature_pca` | 20 | `full_feature_pca/` (`comparison.json`) | per *k*: classical captured variance and timing; per measured fit: status/reason, captured variance, projector distance, principal angles, pair-distance error, discovery/tomography shots and settings, postselection, simulator time |
+| `zne` | 21 | `zne_experiments/study-*/` | per instance (`fixture`, `wdbc`): status/reason, run ID, exact ideal expectation, frozen angles and their source run, unmitigated vs ZNE bias, variance, MAE, RMSE, completed/paired seeds and shots, circuit stages per scale (gates, noise channels, executions), incomplete repeats |
+| `pca_clustering` | 22 | `full_feature_pca_clustering/study-*/` (`study.json`) | attempt counts, cost accounting (PCA fitting and measurement separate from solvers), seeds, subsets, fit records, `paired_summary` rows (Silhouette, ARI, solver time; classical vs quantum medians and deltas), attempts that were not valid |
+| `two_feature_pca` | 05 | `pca_comparison/` | the earlier two-feature study's summaries, labelled as such |
+
+`status` is `completed`, `partial` (some fits or instances completed), `failed`, `incomplete` (an
+expected file is missing, for example `study.json`, which Notebook 22 writes last) or `malformed`
+(a file cannot be parsed or has the wrong kind or version); `reason` says which. Values that are
+not saved are `null`, never invented. Artifacts come from an allow-list (Notebook 22: the paths in
+its manifest, which are relative so a shared folder works on any machine, plus the runner's export
+files beside each listed run record). Run records keep their v1 schema; the absolute
+`outputs.artifacts.directory`, possibly another machine's, is removed from every served file. ZNE
+results are expectation estimates, never cluster assignments; measured PCA subspaces are not
+ordered classical axes. Where the server looks: `QCLUSTER_STUDIES_DIR` (default `results/`).
 
 ## Frontend/backend boundary
 

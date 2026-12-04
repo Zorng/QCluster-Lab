@@ -22,7 +22,7 @@ from quantum_clustering.optimizers import OptimizerConfig
 from quantum_clustering.qaoa import QAOAConfig
 from quantum_clustering.spectral import SpectralConfig
 
-from .contract import OPTIMIZERS, REFERENCE_COLUMN
+from .contract import OPTIMIZERS, REFERENCE_COLUMN, STUDY_ONLY
 
 MAX_SEED = 2**32 - 1
 
@@ -56,6 +56,8 @@ class Subset(_Strict):
 class Preprocessing(_Strict):
     scaling: Literal["zscore", "range"] | None = "zscore"
     pca_components: int | None = None
+    # "quantum" names an operation that exists only as a notebook study: refused with 501 (#65).
+    pca_method: Literal["classical", "quantum"] = "classical"
 
 
 class Graph(_Strict):
@@ -103,6 +105,8 @@ class MethodEntry(_Strict):
     parameters: list[float] | None = None
     noise: NoiseChoice | None = None
     parameter_source_run_id: str | None = None
+    # "zne" names a notebook-only study: refused with 501 (#65).
+    mitigation: Literal["none", "zne"] | None = None
 
 
 class Evaluation(_Strict):
@@ -231,9 +235,19 @@ def _qaoa(entry: MethodEntry, n: int, index: int, noise_models: dict[str, Any]) 
     return MethodPlan("qaoa", kwargs, noise_condition=condition)
 
 
+def refuse_study_only(body: SubmitRequest) -> None:
+    """Operations that exist only as saved notebook studies are never run here, whatever the data (501)."""
+    if body.preprocessing.pca_method == "quantum":
+        raise ApiError(501, "capability_study_only", STUDY_ONLY["quantum_pca"], field="preprocessing.pca_method")
+    for index, entry in enumerate(body.methods):
+        if entry.mitigation == "zne":
+            raise ApiError(501, "capability_study_only", STUDY_ONLY["zne"], field=f"methods[{index}].mitigation")
+
+
 def plan_runs(body: SubmitRequest, *, dataset_features: list[str], n_rows: int,
               noise_models: dict[str, Any]) -> RunPlan:
     """Check a validated body against the dataset and the contract's limits; return the runs to queue."""
+    refuse_study_only(body)
     n = body.subset.n_samples
     _limit(not 2 <= n <= n_rows, f"Subset size must be between 2 and {n_rows}", "subset.n_samples", n_rows, n)
     features = body.features if body.features is not None else list(dataset_features)

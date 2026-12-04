@@ -1,0 +1,5 @@
+instance,run_id,condition,scale,status,reason,backend,planned_gates,gates,depolarizing_channels,circuit_execution_attempts,circuit_executions,expectation,seconds
+fixture,zne-e2b18f4c46124b8aa97c450084d52ba1,exact_ideal,1,completed,,default.qubit,26,"{""Hadamard"": 4, ""RZ"": 6, ""RX"": 4, ""CNOT"": 12}",0,1,1,3.255181294531039,0.0030148749938234687
+fixture,zne-e2b18f4c46124b8aa97c450084d52ba1,noisy,1,completed,,default.mixed,26,"{""Hadamard"": 4, ""RZ"": 6, ""RX"": 4, ""CNOT"": 12}",38,1,1,3.2380352759882705,0.010582624934613705
+fixture,zne-e2b18f4c46124b8aa97c450084d52ba1,noisy,3,completed,,default.mixed,78,"{""Hadamard"": 12, ""RZ"": 18, ""RX"": 12, ""CNOT"": 36}",114,1,1,3.212642867628756,0.027264292002655566
+fixture,zne-e2b18f4c46124b8aa97c450084d52ba1,noisy,5,completed,,default.mixed,130,"{""Hadamard"": 20, ""RZ"": 30, ""RX"": 20, ""CNOT"": 60}",190,1,1,3.1946304119493147,0.08102066593710333

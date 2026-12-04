@@ -82,8 +82,8 @@ export function FeaturesScreen({ validation, capabilities, form, errors, onChang
               <input type="radio" name="reduction" disabled aria-describedby="qpca-reason" className="mt-1 size-4" />
               <span className="text-sm">
                 <span className="flex items-center gap-2 font-medium">Quantum PCA
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">demonstration only</span></span>
-                <span className="text-muted-foreground" id="qpca-reason">{qpca?.reason}. See notebook 04 and 05.</span>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{qpca?.status === "study_only" ? "saved study only" : humanReason(qpca?.status) || "not available"}</span></span>
+                <span className="text-muted-foreground" id="qpca-reason">{qpca?.reason ?? "Not available in this application."}</span>
               </span>
             </label>
           </fieldset>

@@ -1,0 +1,33 @@
+{
+  "config_version": 1,
+  "dataset": {
+    "id": "wdbc",
+    "path": "data/raw/wdbc.data",
+    "sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+    "fit_shape": [569, 30],
+    "subset_size": 8,
+    "subset_seeds": [4801, 4802, 4803]
+  },
+  "scaling": "zscore",
+  "components": [2, 4],
+  "quantum_pca": {
+    "phase_bits": 12,
+    "discovery_shots": 1048576,
+    "tomography_shots_per_basis": 8192,
+    "seeds": [7, 42, 101]
+  },
+  "solver_repeats": [
+    {"solver_seed": 6101, "qaoa_sampling_root_seed": 6111},
+    {"solver_seed": 6102, "qaoa_sampling_root_seed": 6112}
+  ],
+  "rotation_seed": 6117,
+  "graph": {"kind": "full_rbf", "sigma_policy": "shared_scaled_original_subset_median"},
+  "kmeans": {"n_clusters": 2, "init": "k-means++", "n_init": 10, "max_iter": 300,
+             "tol": 0.0001, "algorithm": "lloyd", "n_threads": 1},
+  "qaoa": {
+    "circuit": {"p": 1, "penalty": 1.0, "optimization_shots": 0, "final_shots": 1024},
+    "optimizer": {"method": "cobyla", "settings": {"max_evaluations": 80}},
+    "budget": {"max_objective_evaluations": 80, "max_shots": 0},
+    "initial_parameters": [0.2, 0.2]
+  }
+}

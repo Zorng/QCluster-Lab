@@ -8,7 +8,7 @@
 import {
   ApiError, type ApiClient, type ApiErrorBody, type Capabilities, type Comparison, type DatasetSummary,
   type DatasetValidation, type ExportFile, type RunEnvelope, type RunStatus, type RunSummaryRow, type SubmitRequest,
-  type SubmitResponse,
+  type StudyDetail, type StudyKind, type StudyKindEntry, type SubmitResponse,
 } from "./types";
 
 export const BACKEND_START = ".venv/bin/uvicorn qcluster_api.app:create_app --factory --app-dir app/backend --port 8000";
@@ -103,6 +103,20 @@ export class HttpApiClient implements ApiClient {
       cursor = response.headers.get("X-Next-Cursor");
     } while (cursor);
     return rows;
+  }
+
+  async listStudies() {
+    return (await this.json<{ kinds: StudyKindEntry[] }>("/studies")).kinds;
+  }
+
+  getStudy(kind: StudyKind, studyId: string) {
+    return this.json<StudyDetail>(`/studies/${encodeURIComponent(kind)}/${encodeURIComponent(studyId)}`);
+  }
+
+  /** `path` is a manifest-relative path (it may contain "/"): each segment is encoded, the slashes kept. */
+  async getStudyArtifact(kind: StudyKind, studyId: string, path: string) {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    return (await this.send(`/studies/${encodeURIComponent(kind)}/${encodeURIComponent(studyId)}/artifacts/${encoded}`)).blob();
   }
 
   async exportFile(runId: string, file: ExportFile) {

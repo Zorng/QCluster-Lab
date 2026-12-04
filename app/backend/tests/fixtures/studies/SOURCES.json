@@ -1,0 +1,17 @@
+{
+ "note": "Trimmed copies of real notebook exports; see app/backend/scripts/make_study_fixtures.py.",
+ "full_feature_pca": {
+  "study_id": "c3632dac-18d3-4328-a47a-d8c0b13153e0",
+  "code": "01921e54ffebdee35a05ec8953ce2b8d8277627f"
+ },
+ "zne": [
+  "study-9f48aca943db45f98eedd87a87b62c46",
+  "study-9f8b84f736324cd681bec66324c96b65"
+ ],
+ "pca_clustering": "study-120730cca33741c6902fc98e98e7f9ab",
+ "edge": {
+  "failed_fit": "c3632dac-18d3-4328-a47a-d8c0b13153e0-derived-failed-fit",
+  "missing": "study-00000000000000000000000000000e01",
+  "malformed": "study-00000000000000000000000000000e02"
+ }
+}

@@ -1,0 +1,789 @@
+{
+ "study_id": "c3632dac-18d3-4328-a47a-d8c0b13153e0-derived-failed-fit",
+ "configuration": {
+  "data_path": "data/raw/wdbc.data",
+  "scaling": "zscore",
+  "components": [
+   2,
+   4
+  ],
+  "phase_bits": 12,
+  "discovery_shots": 1048576,
+  "tomography_shots_per_basis": 8192,
+  "seeds": [
+   7,
+   42,
+   101
+  ]
+ },
+ "configuration_sha256": "0b28724f43e29201a091a1a5c1f8d660ef5ff3e9b4e450131b5ba8b89e50879b",
+ "memory": {
+  "peak_process_bytes": null,
+  "reason": "not measured"
+ },
+ "record_format": "focused PCA comparison, not v1 run record",
+ "dataset_sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+ "code": {
+  "git_commit": "01921e54ffebdee35a05ec8953ce2b8d8277627f",
+  "git_dirty": true,
+  "git_status": [
+   " M .gitignore"
+  ],
+  "tracked_diff_sha256": "46deb00b2b3eea97c0bc3713946decc0a81fba1f9aeff65bef1494a4c8720f70",
+  "source_sha256": {
+   "src/quantum_clustering/full_quantum_pca.py": "5acbe3800f9e2a6572100d1d40bcc2a816edc0467809410970095c7f58b45334",
+   "src/quantum_clustering/full_pca_experiment.py": "2be6803022a1123741cd7317f74889559546804df347c597df200e0ebdf6b3c3"
+  }
+ },
+ "versions": {
+  "python": "3.11.18",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1"
+ },
+ "preparation_seconds": 0.006494875065982342,
+ "scaler": {
+  "version": 1,
+  "method": "zscore",
+  "missing_policy": "reject",
+  "constant_policy": "drop"
+ },
+ "runs": [
+  {
+   "run_id": "4b7041d6-712e-4dc2-82f4-854ac5bce07f",
+   "k": 2,
+   "seed": 7,
+   "classical_fit_seconds": 0.006354582961648703,
+   "classical_transform_seconds": 0.0003817920805886388,
+   "classical_pipeline_seconds": 0.013231250108219683,
+   "quantum_pipeline_seconds": 0.5497459170874208,
+   "quantum": {
+    "status": "completed",
+    "reason": null,
+    "diagnostics": {
+     "phase_bits": 12,
+     "seed": 7,
+     "retained": 2,
+     "padding": 2,
+     "min_peak_mass_fraction": 0.0140625,
+     "min_peak_separation_bins": 8,
+     "window_radius_bins": 2,
+     "heuristics": {
+      "max_physical_correction": 0.3,
+      "max_imaginary_norm": 0.2,
+      "min_reconstructed_gap": 0.01,
+      "min_retained_mass": 0.6
+     },
+     "qpe_operator_array_bytes": 67108864,
+     "peaks": [
+      907,
+      389
+     ],
+     "next_peak": 192,
+     "windows": [
+      [
+       905,
+       906,
+       907,
+       908,
+       909
+      ],
+      [
+       387,
+       388,
+       389,
+       390,
+       391
+      ]
+     ],
+     "postselection_probability": 0.058210555028657344,
+     "physical_projection_frobenius": 0.2138953368661186,
+     "imaginary_frobenius": 0.05421959778289455,
+     "reconstructed_eigenvalues": [
+      6.009630432665096e-05,
+      0.0001386001342520974,
+      0.00019381464768185904,
+      0.000259232175401781,
+      0.00043048825699518005,
+      0.0005395655026980464,
+      0.0007529709111773406,
+      0.0008564357961651607,
+      0.001374643229698338,
+      0.0017554531738413826,
+      0.0022289607193029756,
+      0.003501557289928473,
+      0.004514321590557815,
+      0.005000281346781134,
+      0.005336606613092358,
+      0.006220909334587597,
+      0.006720963205208724,
+      0.008194193493826253,
+      0.009837075492665895,
+      0.010145665727953694,
+      0.012050925359134657,
+      0.01330202028352453,
+      0.015235846063315106,
+      0.015501718806115398,
+      0.017529428804788916,
+      0.018745007891983734,
+      0.019082788452547864,
+      0.02165086512085015,
+      0.025500124999466512,
+      0.028938471129440983,
+      0.3665133404686566,
+      0.3778876276740326
+     ],
+     "retained_mass": 0.7444009681426892,
+     "padding_leakage": 0.00014078924361743295,
+     "elapsed_seconds": 0.5432510420214385,
+     "timing_seconds": {
+      "covariance_seconds": 0.0025380830047652125,
+      "qpe_operator_simulation_seconds": 0.25616462493781,
+      "discovery_and_postselection_seconds": 0.04847287491429597,
+      "tomography_seconds": 0.1994988339720294,
+      "reconstruction_and_projection_seconds": 0.036470291088335216
+     }
+    },
+    "resources": {
+     "discovery_shots": 1048576,
+     "tomography_shots": 1990656,
+     "tomography_settings": 243,
+     "target_basis_states": 32
+    }
+   },
+   "metrics": {
+    "projector_distance": 0.08695513483547697,
+    "principal_angles_radians": [
+     0.0396773249149504,
+     0.04699743937886696
+    ],
+    "classical_captured_variance": 0.6324320765155936,
+    "quantum_captured_variance": 0.6313838397588394,
+    "mean_pair_distance_absolute_error": 0.035864290284927706
+   }
+  },
+  {
+   "run_id": "8fdfb450-e277-470e-8015-11effefc36c7",
+   "k": 2,
+   "seed": 42,
+   "classical_fit_seconds": 0.006354582961648703,
+   "classical_transform_seconds": 0.0003817920805886388,
+   "classical_pipeline_seconds": 0.013231250108219683,
+   "quantum_pipeline_seconds": 1.1592157089617103,
+   "quantum": {
+    "status": "completed",
+    "reason": null,
+    "diagnostics": {
+     "phase_bits": 12,
+     "seed": 42,
+     "retained": 2,
+     "padding": 2,
+     "min_peak_mass_fraction": 0.0140625,
+     "min_peak_separation_bins": 8,
+     "window_radius_bins": 2,
+     "heuristics": {
+      "max_physical_correction": 0.3,
+      "max_imaginary_norm": 0.2,
+      "min_reconstructed_gap": 0.01,
+      "min_retained_mass": 0.6
+     },
+     "qpe_operator_array_bytes": 67108864,
+     "peaks": [
+      907,
+      389
+     ],
+     "next_peak": 192,
+     "windows": [
+      [
+       905,
+       906,
+       907,
+       908,
+       909
+      ],
+      [
+       387,
+       388,
+       389,
+       390,
+       391
+      ]
+     ],
+     "postselection_probability": 0.058210555028657344,
+     "physical_projection_frobenius": 0.2233044362227248,
+     "imaginary_frobenius": 0.05735584331789799,
+     "reconstructed_eigenvalues": [
+      2.500380033398767e-06,
+      2.8336170273703084e-05,
+      7.646023716361242e-05,
+      0.0002096395246050212,
+      0.000340361901935841,
+      0.0007290202596791027,
+      0.000854279212672668,
+      0.0013974256176841721,
+      0.0019443973810578956,
+      0.002430673286228618,
+      0.0033213156140736934,
+      0.003974207721132088,
+      0.004962527007879269,
+      0.005158177895298879,
+      0.006032368928891696,
+      0.006172658314842664,
+      0.006877925266949042,
+      0.009268882215570854,
+      0.010179993391939186,
+      0.010695896987367753,
+      0.011583223310930759,
+      0.011958757262895033,
+      0.013143186720337591,
+      0.0157782149713177,
+      0.017278166077472696,
+      0.019352934794711805,
+      0.0212247478761334,
+      0.023943363574353484,
+      0.026205330553487127,
+      0.02808627487411894,
+      0.3635128715460587,
+      0.3732758811229033
+     ],
+     "retained_mass": 0.736788752668962,
+     "padding_leakage": 0.00023320022445832652,
+     "elapsed_seconds": 1.152720833895728,
+     "timing_seconds": {
+      "covariance_seconds": 0.0001568750012665987,
+      "qpe_operator_simulation_seconds": 0.17566608299966902,
+      "discovery_and_postselection_seconds": 0.028405292076058686,
+      "tomography_seconds": 0.9416161249391735,
+      "reconstruction_and_projection_seconds": 0.0065492920111864805
+     }
+    },
+    "resources": {
+     "discovery_shots": 1048576,
+     "tomography_shots": 1990656,
+     "tomography_settings": 243,
+     "target_basis_states": 32
+    }
+   },
+   "metrics": {
+    "projector_distance": 0.08676693868094376,
+    "principal_angles_radians": [
+     0.040145369705302636,
+     0.04642212099812046
+    ],
+    "classical_captured_variance": 0.6324320765155936,
+    "quantum_captured_variance": 0.6312504443376531,
+    "mean_pair_distance_absolute_error": 0.03723949440130296
+   }
+  },
+  {
+   "run_id": "78984642-dc12-41a7-a663-2f4a0287b05a",
+   "k": 2,
+   "seed": 101,
+   "classical_fit_seconds": 0.006354582961648703,
+   "classical_transform_seconds": 0.0003817920805886388,
+   "classical_pipeline_seconds": 0.013231250108219683,
+   "quantum_pipeline_seconds": 0.6767017500242218,
+   "quantum": {
+    "status": "completed",
+    "reason": null,
+    "diagnostics": {
+     "phase_bits": 12,
+     "seed": 101,
+     "retained": 2,
+     "padding": 2,
+     "min_peak_mass_fraction": 0.0140625,
+     "min_peak_separation_bins": 8,
+     "window_radius_bins": 2,
+     "heuristics": {
+      "max_physical_correction": 0.3,
+      "max_imaginary_norm": 0.2,
+      "min_reconstructed_gap": 0.01,
+      "min_retained_mass": 0.6
+     },
+     "qpe_operator_array_bytes": 67108864,
+     "peaks": [
+      907,
+      389
+     ],
+     "next_peak": 192,
+     "windows": [
+      [
+       905,
+       906,
+       907,
+       908,
+       909
+      ],
+      [
+       387,
+       388,
+       389,
+       390,
+       391
+      ]
+     ],
+     "postselection_probability": 0.058210555028657344,
+     "physical_projection_frobenius": 0.2175965428314606,
+     "imaginary_frobenius": 0.053939544287018526,
+     "reconstructed_eigenvalues": [
+      1.450928384923843e-05,
+      7.527928416145998e-05,
+      0.00021953069064444222,
+      0.0003946461537456847,
+      0.0004421408310777988,
+      0.0005891835684850151,
+      0.0007107721460493509,
+      0.0012421657716632827,
+      0.0022112486587349306,
+      0.002398689314511605,
+      0.0031037303669531405,
+      0.003542972895684669,
+      0.004217139558028568,
+      0.004859440465109683,
+      0.005297108059271686,
+      0.006054700896743304,
+      0.007077974054144826,
+      0.008084739673137768,
+      0.008575310139966385,
+      0.010813965476640786,
+      0.0115260584310698,
+      0.012826519951743231,
+      0.013923100484580798,
+      0.01523298797081129,
+      0.018847730500931782,
+      0.02039613211665329,
+      0.021375617027091412,
+      0.02389559183191586,
+      0.028342693114054122,
+      0.030523724647578222,
+      0.36214167006571146,
+      0.37104292656925514
+     ],
+     "retained_mass": 0.7331845966349666,
+     "padding_leakage": 0.00010128059032488509,
+     "elapsed_seconds": 0.6702068749582395,
+     "timing_seconds": {
+      "covariance_seconds": 0.0005128330085426569,
+      "qpe_operator_simulation_seconds": 0.44240112497936934,
+      "discovery_and_postselection_seconds": 0.04669233306776732,
+      "tomography_seconds": 0.17863258300349116,
+      "reconstruction_and_projection_seconds": 0.0011591250076889992
+     }
+    },
+    "resources": {
+     "discovery_shots": 1048576,
+     "tomography_shots": 1990656,
+     "tomography_settings": 243,
+     "target_basis_states": 32
+    }
+   },
+   "metrics": {
+    "projector_distance": 0.08857955529755905,
+    "principal_angles_radians": [
+     0.036187449778549576,
+     0.05115163753065385
+    ],
+    "classical_captured_variance": 0.6324320765155936,
+    "quantum_captured_variance": 0.6312524308553147,
+    "mean_pair_distance_absolute_error": 0.0280720633611952
+   }
+  },
+  {
+   "run_id": "1bdd3d4d-05cc-4e48-a645-90a3732c7ddf",
+   "k": 4,
+   "seed": 7,
+   "classical_fit_seconds": 0.0018642080249264836,
+   "classical_transform_seconds": 0.0005992500809952617,
+   "classical_pipeline_seconds": 0.008958333171904087,
+   "quantum_pipeline_seconds": 0.6132419160567224,
+   "quantum": {
+    "status": "failed",
+    "reason": "derived fixture: phase peaks unresolved (merged boundary)",
+    "diagnostics": {
+     "phase_bits": 12,
+     "seed": 7,
+     "retained": 4,
+     "padding": 2,
+     "min_peak_mass_fraction": 0.0140625,
+     "min_peak_separation_bins": 8,
+     "window_radius_bins": 2,
+     "heuristics": {
+      "max_physical_correction": 0.3,
+      "max_imaginary_norm": 0.2,
+      "min_reconstructed_gap": 0.01,
+      "min_retained_mass": 0.6
+     },
+     "qpe_operator_array_bytes": 67108864,
+     "peaks": [
+      907,
+      389,
+      192,
+      135
+     ],
+     "next_peak": 113,
+     "windows": [
+      [
+       905,
+       906,
+       907,
+       908,
+       909
+      ],
+      [
+       387,
+       388,
+       389,
+       390,
+       391
+      ],
+      [
+       190,
+       191,
+       192,
+       193,
+       194
+      ],
+      [
+       133,
+       134,
+       135,
+       136,
+       137
+      ]
+     ],
+     "postselection_probability": 0.11765279072942489,
+     "physical_projection_frobenius": 0.12193330058712377,
+     "imaginary_frobenius": 0.046696270430502805,
+     "reconstructed_eigenvalues": [
+      8.21386225345563e-05,
+      0.00020929443598616333,
+      0.0003566796869989148,
+      0.0003984480771995336,
+      0.0008567068954497885,
+      0.0010685130173205485,
+      0.0012917028911776866,
+      0.0013323081623590597,
+      0.0015203120967643789,
+      0.0021297325133571923,
+      0.0027298624782671334,
+      0.0030249275503967726,
+      0.0038080770140218713,
+      0.004632975852480866,
+      0.0054106895440600945,
+      0.005955609373440717,
+      0.007643262647623956,
+      0.008067517153111384,
+      0.008492271613245372,
+      0.009013803825038844,
+      0.0106761738159284,
+      0.012116335299438901,
+      0.013063312385321732,
+      0.013383294810418143,
+      0.014860773308136203,
+      0.016453551134791893,
+      0.018725299880572945,
+      0.019953970780773916,
+      0.19278486616967094,
+      0.2027797761548765,
+      0.20494145333873776,
+      0.21223635947049746
+     ],
+     "retained_mass": 0.8127424551337827,
+     "padding_leakage": 0.0011045161086386545,
+     "elapsed_seconds": 0.6067470409907401,
+     "timing_seconds": {
+      "covariance_seconds": 0.00019004102796316147,
+      "qpe_operator_simulation_seconds": 0.19509958394337445,
+      "discovery_and_postselection_seconds": 0.035951208090409636,
+      "tomography_seconds": 0.36927045800257474,
+      "reconstruction_and_projection_seconds": 0.006005083094350994
+     }
+    },
+    "resources": {
+     "discovery_shots": 1048576,
+     "tomography_shots": 1990656,
+     "tomography_settings": 243,
+     "target_basis_states": 32
+    }
+   },
+   "metrics": null
+  },
+  {
+   "run_id": "64152a53-c6f8-47fd-bba3-a31f05242ed0",
+   "k": 4,
+   "seed": 42,
+   "classical_fit_seconds": 0.0018642080249264836,
+   "classical_transform_seconds": 0.0005992500809952617,
+   "classical_pipeline_seconds": 0.008958333171904087,
+   "quantum_pipeline_seconds": 0.4271533751161769,
+   "quantum": {
+    "status": "completed",
+    "reason": null,
+    "diagnostics": {
+     "phase_bits": 12,
+     "seed": 42,
+     "retained": 4,
+     "padding": 2,
+     "min_peak_mass_fraction": 0.0140625,
+     "min_peak_separation_bins": 8,
+     "window_radius_bins": 2,
+     "heuristics": {
+      "max_physical_correction": 0.3,
+      "max_imaginary_norm": 0.2,
+      "min_reconstructed_gap": 0.01,
+      "min_retained_mass": 0.6
+     },
+     "qpe_operator_array_bytes": 67108864,
+     "peaks": [
+      907,
+      389,
+      192,
+      135
+     ],
+     "next_peak": 113,
+     "windows": [
+      [
+       905,
+       906,
+       907,
+       908,
+       909
+      ],
+      [
+       387,
+       388,
+       389,
+       390,
+       391
+      ],
+      [
+       190,
+       191,
+       192,
+       193,
+       194
+      ],
+      [
+       133,
+       134,
+       135,
+       136,
+       137
+      ]
+     ],
+     "postselection_probability": 0.11765279072942489,
+     "physical_projection_frobenius": 0.10818242488958814,
+     "imaginary_frobenius": 0.0444470315783716,
+     "reconstructed_eigenvalues": [
+      2.6558251506399066e-05,
+      0.00010535179232048873,
+      0.00017811061624540476,
+      0.0002818869433026641,
+      0.00031817469485222,
+      0.000797095011408412,
+      0.0011168379003608435,
+      0.0013229073381413059,
+      0.0019131007119727453,
+      0.002078412023223461,
+      0.0026791882046990055,
+      0.0035782073269859382,
+      0.004079691110407164,
+      0.004330850836132003,
+      0.004930886291039311,
+      0.005506878466737371,
+      0.0063323893250511595,
+      0.007436280455879239,
+      0.007568112568418446,
+      0.008535944339293276,
+      0.010297145714469297,
+      0.011180870230485293,
+      0.01259503911805923,
+      0.012823121040714964,
+      0.01410312859962523,
+      0.015391693009057846,
+      0.018647162341066222,
+      0.01995027508076171,
+      0.19668066304385204,
+      0.20076440703361612,
+      0.2082691497762835,
+      0.21618048080403116
+     ],
+     "retained_mass": 0.8218947006577828,
+     "padding_leakage": 0.0005842856103033866,
+     "elapsed_seconds": 0.42065850005019456,
+     "timing_seconds": {
+      "covariance_seconds": 0.0003120000474154949,
+      "qpe_operator_simulation_seconds": 0.21687808306887746,
+      "discovery_and_postselection_seconds": 0.024956332985311747,
+      "tomography_seconds": 0.17738391598686576,
+      "reconstruction_and_projection_seconds": 0.0006955420831218362
+     }
+    },
+    "resources": {
+     "discovery_shots": 1048576,
+     "tomography_shots": 1990656,
+     "tomography_settings": 243,
+     "target_basis_states": 32
+    }
+   },
+   "metrics": {
+    "projector_distance": 0.16753435587030466,
+    "principal_angles_radians": [
+     0.03553069944796487,
+     0.05098344100954231,
+     0.059679575049063245,
+     0.08143797910745865
+    ],
+    "classical_captured_variance": 0.7923850582446091,
+    "quantum_captured_variance": 0.7894644497945035,
+    "mean_pair_distance_absolute_error": 0.0451798008814469
+   }
+  },
+  {
+   "run_id": "dd3076c1-0c8b-4204-a417-50a0541f5ad8",
+   "k": 4,
+   "seed": 101,
+   "classical_fit_seconds": 0.0018642080249264836,
+   "classical_transform_seconds": 0.0005992500809952617,
+   "classical_pipeline_seconds": 0.008958333171904087,
+   "quantum_pipeline_seconds": 0.3672352080466226,
+   "quantum": {
+    "status": "completed",
+    "reason": null,
+    "diagnostics": {
+     "phase_bits": 12,
+     "seed": 101,
+     "retained": 4,
+     "padding": 2,
+     "min_peak_mass_fraction": 0.0140625,
+     "min_peak_separation_bins": 8,
+     "window_radius_bins": 2,
+     "heuristics": {
+      "max_physical_correction": 0.3,
+      "max_imaginary_norm": 0.2,
+      "min_reconstructed_gap": 0.01,
+      "min_retained_mass": 0.6
+     },
+     "qpe_operator_array_bytes": 67108864,
+     "peaks": [
+      907,
+      389,
+      192,
+      135
+     ],
+     "next_peak": 113,
+     "windows": [
+      [
+       905,
+       906,
+       907,
+       908,
+       909
+      ],
+      [
+       387,
+       388,
+       389,
+       390,
+       391
+      ],
+      [
+       190,
+       191,
+       192,
+       193,
+       194
+      ],
+      [
+       133,
+       134,
+       135,
+       136,
+       137
+      ]
+     ],
+     "postselection_probability": 0.11765279072942489,
+     "physical_projection_frobenius": 0.1161256811617238,
+     "imaginary_frobenius": 0.048969053614689444,
+     "reconstructed_eigenvalues": [
+      2.647567981000072e-05,
+      0.00010812104430909405,
+      0.000227048017801077,
+      0.0002780760707011465,
+      0.0004481849344924993,
+      0.0007235644357116142,
+      0.0008554343833682307,
+      0.0013053699057281416,
+      0.001855309910381086,
+      0.0022695224317259926,
+      0.0030168768950945527,
+      0.0031955324840242,
+      0.0036114364459553495,
+      0.004841751524949767,
+      0.005276927195503232,
+      0.005933113806550151,
+      0.006547076617762971,
+      0.007287704065584122,
+      0.0076489260576685725,
+      0.009158094467580641,
+      0.00922245571444208,
+      0.011755755060157207,
+      0.01257004055917879,
+      0.01296064600483751,
+      0.014991038923871831,
+      0.015956113508177727,
+      0.019243001684483577,
+      0.02031052832336998,
+      0.19677688226195458,
+      0.2035090967389573,
+      0.20812075919793246,
+      0.20996913564793357
+     ],
+     "retained_mass": 0.8183758738467779,
+     "padding_leakage": 0.0009696092614159481,
+     "elapsed_seconds": 0.36074033298064023,
+     "timing_seconds": {
+      "covariance_seconds": 0.0001766659552231431,
+      "qpe_operator_simulation_seconds": 0.15043516701553017,
+      "discovery_and_postselection_seconds": 0.02468050003517419,
+      "tomography_seconds": 0.1846591669600457,
+      "reconstruction_and_projection_seconds": 0.000665334053337574
+     }
+    },
+    "resources": {
+     "discovery_shots": 1048576,
+     "tomography_shots": 1990656,
+     "tomography_settings": 243,
+     "target_basis_states": 32
+    }
+   },
+   "metrics": {
+    "projector_distance": 0.16845572705986597,
+    "principal_angles_radians": [
+     0.04207781999380337,
+     0.055586763962536374,
+     0.06796535663008388,
+     0.06875845313033421
+    ],
+    "classical_captured_variance": 0.7923850582446091,
+    "quantum_captured_variance": 0.7897902020205552,
+    "mean_pair_distance_absolute_error": 0.03315054158970273
+   }
+  }
+ ],
+ "summary": {
+  "2": {
+   "attempted": 3,
+   "completed": 3,
+   "failed": 0,
+   "reasons": []
+  },
+  "4": {
+   "attempted": 3,
+   "completed": 2,
+   "failed": 1,
+   "reasons": [
+    "derived fixture: phase peaks unresolved (merged boundary)"
+   ]
+  }
+ }
+}
