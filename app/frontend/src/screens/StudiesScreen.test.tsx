@@ -92,12 +92,10 @@ describe("Saved studies (#65)", () => {
     expect((await screen.findAllByText(/No saved study\. Run/)).length).toBe(5);
   });
 
-  it("marks quantum PCA as a saved study, not a runnable step", async () => {
-    const user = userEvent.setup();
-    render(<App api={new FixtureApiClient({ delayMs: 0 })} pollIntervalMs={5} />);
-    await user.click(await screen.findByRole("button", { name: "Continue to features" }));
-    expect(screen.getByRole("radio", { name: /Quantum PCA/ })).toBeDisabled();
-    expect(screen.getByText("saved study only")).toBeInTheDocument();
-    expect(screen.getByText(/the API does not run quantum PCA/)).toBeInTheDocument();
+  it("keeps saved studies separate from submitting a quantum-assisted PCA run (#72)", async () => {
+    const user = await openStudies();
+    expect(region(/Full-feature PCA through clustering/)).toBeInTheDocument();     // browse saved results here…
+    await user.click(screen.getByRole("button", { name: /^Features/ }));
+    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeEnabled(); // …and submit new runs there
   });
 });

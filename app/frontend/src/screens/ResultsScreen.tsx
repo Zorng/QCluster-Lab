@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Download } from "lucide-react";
-import { EXPORT_FILES, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
+import { EXPORT_FILES, FIT_EXPORT, type RepresentationFit, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
 import { conditionOf } from "../api/fixtureClient";
 import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatCard, StatusBadge } from "../components/common";
 import { CircuitDiagram } from "../components/CircuitDiagram";
@@ -80,7 +80,10 @@ function summarySentence(run: RunEnvelope): string {
   const how = r.kind === "fixture" ? "as a synthetic fixture"
     : condition === null ? "classically"
     : condition === "ideal" ? "on an ideal quantum simulator" : `on a simulator with ${NOISE_LABELS[condition].toLowerCase()}`;
-  return `${label} split ${r.sample_ids.length} samples ${split} ${how}.`;
+  const fit = run.representation_fit;
+  const on = fit?.available && fit.components
+    ? `, using quantum-assisted PCA coordinates (k = ${fit.components}, fitted on ${fit.fit_population?.n_samples ?? "all"} samples)` : "";
+  return `${label} split ${r.sample_ids.length} samples ${split} ${how}${on}.`;
 }
 
 /** Say plainly when an optimizer used its whole budget; keep the backend's own wording too. */
@@ -134,6 +137,10 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         <h2 id="run-title" className="max-w-3xl text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">{summarySentence(run)}</h2>
         {r.failure_reason && <p role="alert" className="reason text-sm text-destructive">Failure: {r.failure_reason}</p>}
         <p className="text-sm">{executionLabel(run)}</p>
+        {run.representation_fit && (
+          <p className="text-sm">Representation: quantum-assisted PCA, simulated measurement on the full dataset; its cost is
+            charged once to fit <code className={mono}>{run.representation_fit.representation_id}</code>, not to this run.</p>
+        )}
         <p className={`text-sm ${muted}`}>
           Run <code className={mono}>{r.run_id}</code>
           {selection && <> · Dataset {r.dataset.id} · subset of {selection.n_samples} samples, seed {selection.seed} · labels used for selection: {String(selection.labels_used)}</>}
@@ -153,6 +160,7 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
           {qaoa && <TabsTrigger value="qaoa">QAOA</TabsTrigger>}
           {qaoa && <TabsTrigger value="circuit">Circuit</TabsTrigger>}
           {noise && <TabsTrigger value="noise">Noise</TabsTrigger>}
+          {run.representation_fit && <TabsTrigger value="representation">Representation</TabsTrigger>}
           <TabsTrigger value="resources">Resources</TabsTrigger>
           <TabsTrigger value="provenance">Provenance</TabsTrigger>
         </TabsList>
@@ -252,6 +260,12 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
           </TabsContent>
         )}
 
+        {run.representation_fit && (
+          <TabsContent value="representation" forceMount className={tabContent}>
+            <RepresentationView fit={run.representation_fit} />
+          </TabsContent>
+        )}
+
         <TabsContent value="resources" forceMount className={tabContent}>
           <Section title="Resources and time" id="resources-title">
             <div className="overflow-x-auto">
@@ -286,7 +300,7 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
               <summary className={`cursor-pointer ${muted} hover:text-foreground`}>Configuration snapshot (JSON)</summary>
               <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs">{JSON.stringify(r.configuration, null, 2)}</pre>
             </details>
-            <Exports api={api} runId={r.run_id} />
+            <Exports api={api} runId={r.run_id} files={[...EXPORT_FILES, ...(run.links[FIT_EXPORT] ? [FIT_EXPORT] : [])]} />
           </Section>
         </TabsContent>
       </Tabs>
@@ -294,7 +308,58 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
   );
 }
 
-function Exports({ api, runId }: { api: ApiClient; runId: string }) {
+/** The quantum-assisted PCA fit this run reused (#71): settings, population and its own cost. */
+function RepresentationView({ fit }: { fit: RepresentationFit }) {
+  if (!fit.available) {
+    return <Section title="Representation fit" id="fit-title"><p role="alert" className="reason text-sm text-destructive">
+      Fit {fit.representation_id}: {fit.reason}</p></Section>;
+  }
+  const res = fit.resources;
+  const rejected = res?.tomography_shots != null && res.tomography_accepted_shots != null ? res.tomography_shots - res.tomography_accepted_shots : null;
+  const t = fit.timing ?? {};
+  return (
+    <Section title="Representation fit" id="fit-title"
+      description="Quantum-assisted PCA, fitted once for this submission on the full dataset and reused by its runs. Simulated measurement, not hardware.">
+      <Facts items={[
+        ["Fit", <code className={mono}>{fit.representation_id}</code>],
+        ["Status", <StatusBadge state={fit.status === "completed" ? "completed" : "failed"} />],
+        ["Retained dimensions", fit.components],
+        ["Measurement seed", fit.quantum_seed ?? "—"],
+        ["Fitted on", `${fit.fit_population?.n_samples} samples × ${fit.fit_population?.n_features} features, ${fit.fit_population?.scaling} (labels not used)`],
+        ["Clustered here", "the selected subset only (see Overview)"],
+        ["Preset", <code className={mono}>{fit.preset}</code>],
+        ["Fit input", fit.fit_input_sha256 ? <code className={mono}>{fit.fit_input_sha256.slice(0, 12)}…</code> : "—"],
+      ]} />
+      <div className="mt-5 overflow-x-auto">
+        <table className="w-full text-sm">
+          <caption className="mb-1 text-left text-sm font-medium">Fit cost (charged here, not to any clustering run)</caption>
+          <tbody className="[&_tr]:border-t">
+            {([
+              ["Discovery shots", res?.discovery_shots],
+              ["Tomography settings", res?.tomography_settings],
+              ["Tomography shots (all)", res?.tomography_shots],
+              ["… accepted after postselection", res?.tomography_accepted_shots],
+              ["… rejected (still counted)", rejected],
+              ["Fit time", t.charged_fit_seconds == null ? null : `${t.charged_fit_seconds.toFixed(3)} s`],
+              ["Shared scaling time", t.shared_scaling_seconds == null ? null : `${t.shared_scaling_seconds.toFixed(4)} s`],
+            ] as [string, number | string | null | undefined][]).map(([label, value]) => (
+              <tr key={label}><th scope="row" className="px-3 py-1.5 text-left font-normal text-muted-foreground">{label}</th>
+                <td className="tabular px-3 py-1.5">{value == null ? "—" : typeof value === "number" ? value.toLocaleString("en-US") : value}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {fit.feature_order && (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Feature order ({fit.feature_order.length})</summary>
+          <p className="mt-2 font-mono text-xs">{fit.feature_order.join(", ")}</p>
+        </details>
+      )}
+    </Section>
+  );
+}
+
+function Exports({ api, runId, files }: { api: ApiClient; runId: string; files: ExportFile[] }) {
   const [message, setMessage] = useState<string | null>(null);
   const download = async (file: ExportFile) => {
     try {
@@ -314,7 +379,7 @@ function Exports({ api, runId }: { api: ApiClient; runId: string }) {
   };
   return (
     <div className="mt-5 flex flex-wrap items-center gap-2">
-      {EXPORT_FILES.map((file) => (
+      {files.map((file) => (
         <Button key={file} variant="outline" size="sm" className="press" onClick={() => void download(file)}>
           <Download className="size-4" aria-hidden="true" />{file}
         </Button>

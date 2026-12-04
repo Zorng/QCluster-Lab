@@ -102,6 +102,12 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
               <NumberField label="Samples" value={form.nSamples} onChange={(v) => set("nSamples", v)} error={errors.nSamples} min={2} />
               <NumberField label="Seed" value={form.subsetSeed} onChange={(v) => set("subsetSeed", v)} error={errors.subsetSeed} min={0} />
             </div>
+            {form.reduction === "quantum_pca" && (
+              <p className="rounded-md bg-secondary/60 px-3 py-2 text-sm text-secondary-foreground">
+                Quantum-assisted PCA: {form.pcaComponents} dimensions fitted on the <strong>full dataset</strong> (simulated);
+                the methods cluster <strong>these {Number.isFinite(form.nSamples) ? form.nSamples : "?"} samples</strong>.
+              </p>
+            )}
           </fieldset>
           <fieldset className="space-y-2">
             <legend className="mb-1 text-sm font-medium">Methods</legend>
