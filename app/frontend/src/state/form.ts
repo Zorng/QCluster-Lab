@@ -13,7 +13,8 @@ export interface FormState {
   features: string[];
   scaling: "zscore" | "range";
   /** quantum_pca (#71): measured PCA fitted by the server on every row and feature (bounded preset). */
-  reduction: "none" | "pca" | "quantum_pca";
+  /** compare_pca (#78): classical AND quantum-assisted PCA fitted on the same full population; every method runs on both. */
+  reduction: "none" | "pca" | "quantum_pca" | "compare_pca";
   /** Measurement seed for quantum-assisted PCA. */
   quantumSeed: number;
   pcaComponents: number;
@@ -71,8 +72,15 @@ export function selectedOptimizers(form: FormState): (Optimizer | null)[] {
 
 /** One run per K-Means/spectral selection, plus one per QAOA condition × optimizer. */
 export function runCount(form: FormState): number {
-  return Number(form.methods.kmeans) + Number(form.methods.spectral) + selectedConditions(form).length * selectedOptimizers(form).length;
+  const perRepresentation = Number(form.methods.kmeans) + Number(form.methods.spectral) + selectedConditions(form).length * selectedOptimizers(form).length;
+  return form.reduction === "compare_pca" ? 2 * perRepresentation : perRepresentation;
 }
+
+/** #78: the server runs every method on both representations, at most this many runs in one submission. */
+export const MAX_COMPARE_RUNS = 12;
+
+/** Quantum-assisted PCA alone, or as one branch of the comparison: both use the server's preset. */
+export const usesQuantumPreset = (form: FormState) => form.reduction === "quantum_pca" || form.reduction === "compare_pca";
 
 function executionLimit(capabilities: Capabilities | null, id: "gate_noise" | "readout_noise"): number {
   return capabilities?.options.find((o) => o.area === "execution" && o.id === id)?.limits?.n_samples?.max ?? 8;
@@ -201,7 +209,10 @@ export function validateForm(
   }
   if (!isInt(form.subsetSeed) || form.subsetSeed < 0) errors.subsetSeed = "Seed must be a whole number ≥ 0.";
 
-  if (form.reduction === "quantum_pca") {
+  if (form.reduction === "compare_pca" && runCount(form) > MAX_COMPARE_RUNS) {
+    errors.compareRuns = `A PCA comparison runs every method on both representations: at most ${MAX_COMPARE_RUNS} runs. You selected ${runCount(form)}.`;
+  }
+  if (usesQuantumPreset(form)) {
     // Checked against the server's bounded preset; the fit uses every row, so k ≤ samples − 1 does not apply.
     const option = capabilities?.options.find((o) => o.area === "preprocessing" && o.id === "quantum_pca");
     const preset = option?.preset;
@@ -315,8 +326,8 @@ export function serializeForm(form: FormState, allFeatures: string[]): SubmitReq
     dataset_id: form.datasetId,
     subset: { n_samples: form.nSamples, seed: form.subsetSeed },
     ...(allSelected ? {} : { features: allFeatures.filter((f) => form.features.includes(f)) }),
-    preprocessing: form.reduction === "quantum_pca"
-      ? { scaling: form.scaling, pca_components: form.pcaComponents, pca_method: "quantum",
+    preprocessing: usesQuantumPreset(form)
+      ? { scaling: form.scaling, pca_components: form.pcaComponents, pca_method: form.reduction === "compare_pca" ? "compare" : "quantum",
           quantum_pca: { preset: QUANTUM_PCA_PRESET, seed: form.quantumSeed } }
       : { scaling: form.scaling, pca_components: form.reduction === "pca" ? form.pcaComponents : null },
     methods,

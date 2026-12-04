@@ -99,6 +99,7 @@ async function assemble(api: ApiClient, comparison: Comparison): Promise<{ text:
       }
     }
     runs.push({ run_id: status.run_id, method: status.method, noise: status.noise ?? null, optimizer: status.optimizer ?? null,
+                representation: status.representation ?? null,
                 state: status.state, error: envelope ? status.error ?? null : status.error ?? "no saved record on the server",
                 submitted_at: status.submitted_at, started_at: status.started_at, finished_at: status.finished_at, envelope, exports });
   }
@@ -129,7 +130,7 @@ export function bundleClient(bundle: ResultBundle, inner: ApiClient): ApiClient 
   const byId = new Map(bundle.runs.map((run) => [run.run_id, run]));
   const status = (run: BundleRun): RunStatus => ({
     run_id: run.run_id, comparison_id: bundle.comparison_id, method: run.method, noise: run.noise, optimizer: run.optimizer,
-    state: run.state, stage: null, submitted_at: run.submitted_at, started_at: run.started_at, finished_at: run.finished_at,
+    representation: (run.representation ?? null) as RunStatus["representation"], state: run.state, stage: null, submitted_at: run.submitted_at, started_at: run.started_at, finished_at: run.finished_at,
     error: run.envelope ? run.error : run.error ?? "no record was saved",
   });
   const missing = (runId: string): never => {

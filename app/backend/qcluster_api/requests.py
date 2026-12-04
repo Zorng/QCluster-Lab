@@ -25,6 +25,7 @@ from quantum_clustering.spectral import SpectralConfig
 from .contract import OPTIMIZERS, QUANTUM_PCA_PRESET, REFERENCE_COLUMN, STUDY_ONLY
 
 MAX_SEED = 2**32 - 1
+MAX_COMPARE_RUNS = 12              # #78: methods x 2 representations, bounded so one submission stays small
 
 
 class ApiError(Exception):
@@ -62,8 +63,9 @@ class QuantumPca(_Strict):
 class Preprocessing(_Strict):
     scaling: Literal["zscore", "range"] | None = "zscore"
     pca_components: int | None = None
-    # "quantum" runs measured PCA through the bounded preset in `quantum_pca` (#71).
-    pca_method: Literal["classical", "quantum"] = "classical"
+    # "quantum" runs measured PCA through the bounded preset in `quantum_pca` (#71); "compare" fits classical AND
+    # measured PCA on the same full population and runs every method on both (#78).
+    pca_method: Literal["classical", "quantum", "compare"] = "classical"
     quantum_pca: QuantumPca | None = None
 
 
@@ -138,6 +140,7 @@ class MethodPlan:
     kwargs: dict[str, Any]
     noise_condition: str | None = None        # QAOA only: ideal / gate / readout / gate_and_readout
     run_id: str = ""
+    representation: str | None = None         # #78 paired runs: "classical" or "quantum" PCA branch
 
 
 @dataclass
@@ -152,6 +155,8 @@ class RunPlan:
     methods: list[MethodPlan] = field(default_factory=list)
     # Quantum-assisted PCA (#71): the preset's settings; None for classical preprocessing.
     quantum_pca: dict[str, Any] | None = None
+    # #78: run every method on classical AND quantum-assisted PCA fitted on the same full population.
+    compare: bool = False
     # Shared by the runs of one submission: the measured fit is made once, then reused (jobs.py).
     shared: dict[str, Any] = field(default_factory=dict)
 
@@ -256,9 +261,10 @@ def refuse_study_only(body: SubmitRequest) -> None:
 def _quantum_pca(body: SubmitRequest, dataset_features: list[str], preset: dict[str, Any] | None) -> dict[str, Any] | None:
     """Check a quantum-assisted PCA request against the one bounded preset, before any work starts."""
     p = body.preprocessing
-    if p.pca_method != "quantum":
+    if p.pca_method not in ("quantum", "compare"):
         if p.quantum_pca is not None:
-            raise ApiError(422, "invalid_field", "quantum_pca applies only with pca_method \"quantum\"", field="preprocessing.quantum_pca")
+            raise ApiError(422, "invalid_field", "quantum_pca applies only with pca_method \"quantum\" or \"compare\"",
+                           field="preprocessing.quantum_pca")
         return None
     if preset is None:
         raise ApiError(501, "capability_planned", "Quantum-assisted PCA is not configured on this server",
@@ -310,7 +316,8 @@ def plan_runs(body: SubmitRequest, *, dataset_features: list[str], n_rows: int,
         raise ApiError(422, "invalid_field", "ARI is scored in the shared evaluation space, where the package always "
                        "reports Silhouette too: keep Silhouette selected, or deselect both", field="evaluation.metrics")
     plan = RunPlan(body.dataset_id, n, body.subset.seed, features, body.preprocessing.scaling, k,
-                   list(dict.fromkeys(body.evaluation.metrics)), quantum_pca=quantum)
+                   list(dict.fromkeys(body.evaluation.metrics)), quantum_pca=quantum,
+                   compare=body.preprocessing.pca_method == "compare")
     for index, entry in enumerate(body.methods):
         where = f"methods[{index}]"
         if entry.method != "qaoa" and (entry.noise or entry.parameters is not None or entry.optimizer or entry.budget
@@ -330,4 +337,12 @@ def plan_runs(body: SubmitRequest, *, dataset_features: list[str], n_rows: int,
                                                         "config": SpectralConfig()}))
         else:
             plan.methods.append(_qaoa(entry, n, index, noise_models))
+    if plan.compare:
+        # Every method on both representations, classical first; the same settings objects (seeds,
+        # budgets, graph policy) for both branches, so only the representation differs.
+        single = plan.methods
+        plan.methods = [MethodPlan(m.method, dict(m.kwargs), m.noise_condition, representation=branch)
+                        for branch in ("classical", "quantum") for m in single]
+        _limit(len(plan.methods) > MAX_COMPARE_RUNS, f"A PCA comparison runs every method twice; at most {MAX_COMPARE_RUNS} runs",
+               "methods", MAX_COMPARE_RUNS // 2, len(single))
     return plan

@@ -74,6 +74,19 @@ Limitations:
   replayed records keep their own settings (shown on each results page).
 - Live ZNE remains a saved study only.
 
+### Classical versus quantum-assisted PCA (#78)
+
+When quantum-assisted PCA is supported, **Representation** also offers *Compare classical and
+quantum-assisted PCA*: the same dimension (2 or 4) and measurement seed. Both representations are
+fitted on the same 569 × 30 z-scored population, and every chosen method runs on each with the
+same samples, seeds, budgets and graph bandwidth; Review lists both branches and the run count (at
+most 12). Results show the **representation comparison** first, with each fit charged once: captured
+variance, fit time, discovery and tomography shots (rejected included), and a basis-invariant subspace
+agreement with principal angles. Then **clustering on each representation**, grouped by method:
+Silhouette, ARI, validity, cluster sizes and solver time. A failed measured fit appears as *no
+result*, never replaced by the classical one. Fixture mode replays real live comparisons at k = 2
+and 4 (`scripts/export_pca_comparison_fixtures.py`).
+
 ### Saved studies (#65)
 
 **Experiment history → Saved studies** shows what notebooks 05, 20, 21 and 22 saved: the full-feature PCA

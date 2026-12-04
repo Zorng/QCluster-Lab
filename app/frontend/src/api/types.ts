@@ -46,6 +46,20 @@ export interface RepresentationFit {
   timing?: Record<string, number>;
   fit_input_sha256?: string | null;
   created_at?: string | null;
+  /** Fraction of the scaled population's variance inside the fitted subspace (#78). */
+  captured_variance?: number | null;
+  /** One branch of a classical-versus-quantum comparison (#78). */
+  paired?: boolean;
+}
+
+/** #78: the two fits of a paired submission, compared once by the server (basis-invariant measures). */
+export interface RepresentationComparison {
+  available: boolean;
+  reason: string | null;
+  agreement: { components: number; subspace_agreement: number; principal_angles_radians: number[]; projector_distance: number } | null;
+  branches: { classical: RepresentationFit; quantum: RepresentationFit };
+  population: { n_samples: number | null; n_features: number; scaling: string | null; labels_used: boolean | null };
+  same_fit_input: boolean | null;
 }
 
 export interface Capabilities {
@@ -118,7 +132,7 @@ export interface SubmitRequest {
   preprocessing: {
     scaling: "zscore" | "range"; pca_components: number | null;
     /** #71: "quantum" fits measured PCA on all rows through the server's bounded preset. */
-    pca_method?: "classical" | "quantum";
+    pca_method?: "classical" | "quantum" | "compare";
     quantum_pca?: { preset: string; seed: number };
   };
   methods: MethodRequest[];
@@ -172,6 +186,8 @@ export interface ResultBundle {
   fits: Record<string, unknown>;
   /** Fixture mode: replayed example records, not computed for this submission. */
   demonstration?: boolean;
+  /** #78: the paired fits compared, when the submission was a PCA comparison. */
+  representation_comparison?: RepresentationComparison;
   /** Assembled by the browser from public endpoints (entries saved before #76), not a server bundle. */
   assembled_by_browser?: boolean;
 }
@@ -198,6 +214,8 @@ export interface RunStatus {
   noise?: NoiseCondition | null;
   /** QAOA only: the optimizer that trained the run; null for fixed angles and other methods. */
   optimizer?: string | null;
+  /** #78 paired runs: which PCA branch the run clustered; null otherwise. */
+  representation?: "classical" | "quantum" | null;
   state: JobState;
   stage: string | null;
   submitted_at: string | null;
@@ -345,6 +363,8 @@ export interface RunEnvelope {
   record: RunRecord;
   /** Present when the run clustered quantum-assisted PCA coordinates (#71). */
   representation_fit?: RepresentationFit;
+  /** #78: present on every run of a classical-versus-quantum PCA comparison. */
+  representation_comparison?: RepresentationComparison;
 }
 
 /** One row of `summary_rows` (plus its per-metric and per-counter columns). */

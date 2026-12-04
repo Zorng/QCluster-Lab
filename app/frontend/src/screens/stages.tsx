@@ -5,7 +5,7 @@ import { FieldError, NumberField, Section, inputClass } from "../components/comm
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { humanReason } from "../state/format";
-import type { FieldErrors, FormState } from "../state/form";
+import { MAX_COMPARE_RUNS, runCount, usesQuantumPreset, type FieldErrors, type FormState } from "../state/form";
 
 interface StageProps {
   validation: DatasetValidation;
@@ -113,7 +113,20 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
             </span>
           </label>
         )}
-        {form.reduction === "quantum_pca" && (
+        {qpcaSupported && (
+          <label className={radioRow}>
+            <input type="radio" name="reduction" className="mt-1 size-4 accent-primary" checked={form.reduction === "compare_pca"}
+              aria-describedby="compare-reason"
+              onChange={() => onChange({ ...form, reduction: "compare_pca",
+                pcaComponents: preset?.components.includes(form.pcaComponents) ? form.pcaComponents : preset?.components[0] ?? 2 })} />
+            <span className="text-sm">
+              <span className="flex flex-wrap items-center gap-2 font-medium">Compare classical and quantum-assisted PCA
+                <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">paired · simulated</span></span>
+              <span className="text-muted-foreground" id="compare-reason">Fits both on the same full dataset and runs every method on each, so only the representation differs.</span>
+            </span>
+          </label>
+        )}
+        {usesQuantumPreset(form) && (
           <div className="space-y-3 rounded-lg bg-muted/50 p-3 text-sm">
             <div className="flex flex-wrap gap-3">
               <label className="flex min-w-36 flex-col gap-1.5 font-medium">Retained dimensions
@@ -135,6 +148,15 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
               {preset && <li>Simulated measurement with a fixed budget: {preset.phase_bits} phase bits, {preset.discovery_shots.toLocaleString("en-US")} discovery shots,
                 {" "}{preset.tomography_shots_per_basis.toLocaleString("en-US")} shots × {preset.tomography_settings} tomography settings. Not hardware.</li>}
               <li>If the subspace cannot be resolved, the run fails with the reason; it never falls back to classical PCA.</li>
+              {form.reduction === "compare_pca" && (
+                <>
+                  <li><strong className="text-foreground">Paired:</strong> classical PCA (covariance eigenvectors) is fitted on the same rows,
+                    features, z-score transform and dimension. Every method runs on both, with the same samples, seeds, budgets and one
+                    shared graph bandwidth: {runCount(form)} runs (at most {MAX_COMPARE_RUNS}).</li>
+                  <li>Results compare the two subspaces (captured variance, basis-invariant agreement) and the clustering on each.
+                    Measured axes are not ordered components, and simulated time is not a hardware speed-up.</li>
+                </>
+              )}
             </ul>
           </div>
         )}
