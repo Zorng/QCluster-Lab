@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { METHOD_LABELS } from "../state/format";
 import { NOISE_LABELS, OPTIMIZER_LABELS, serializeForm, type FieldErrors, type FormState } from "../state/form";
 import {
-  STAGES, STAGE_LABELS, canOpen, errorsFor, expectedOutput, needsReview, stageStatus, summaryItems,
+  STAGES, STAGE_LABELS, canOpen, clusteringOutline, errorsFor, expectedOutput, methodLines, needsReview, stageStatus, summaryItems,
   type Stage, type StageStatus, type WizardState,
 } from "../state/experiment";
 import { RunBar } from "./ExperimentScreen";
@@ -57,13 +57,25 @@ export function Stepper({ form, errors, wizard, finished, onOpen }: {
   );
 }
 
+/** A stage's expected output; Clustering's is one bullet per method rather than one long line. */
+function Expected({ stage, form, validation }: { stage: Stage; form: FormState; validation: DatasetValidation | null }) {
+  if (stage !== "clustering") return <>{expectedOutput(stage, form, validation)}</>;
+  const { head, items } = clusteringOutline(form);
+  return (
+    <>
+      {head}
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">{items.map((item) => <li key={item}>{item}</li>)}</ul>
+    </>
+  );
+}
+
 /** One stage: what comes in, its settings, and what it is expected to produce. */
 export function StageFrame({ stage, form, validation, wizard, errors, children, onBack, onContinue, continueLabel, continueBlockers }: {
   stage: Stage; form: FormState; validation: DatasetValidation | null; wizard: WizardState; errors: FieldErrors;
   children: ReactNode; onBack?: () => void; onContinue?: () => void; continueLabel?: string; continueBlockers: string[];
 }) {
   const index = STAGES.indexOf(stage);
-  const input = index === 0 ? "The dataset file, checked against its documented checksum" : expectedOutput(STAGES[index - 1], form, validation);
+  const input = index === 0 ? "The dataset file, checked against its documented checksum" : <Expected stage={STAGES[index - 1]} form={form} validation={validation} />;
   const review = needsReview(stage, form, wizard);
   const stageErrors = errorsFor(stage, errors);
   return (
@@ -77,7 +89,7 @@ export function StageFrame({ stage, form, validation, wizard, errors, children, 
           <dt className="font-medium text-muted-foreground">Expected output</dt>
           <dd>
             <span className="mr-2 rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground">expected · not computed yet</span>
-            <span data-testid="expected-output">{expectedOutput(stage, form, validation)}</span>
+            <span data-testid="expected-output"><Expected stage={stage} form={form} validation={validation} /></span>
           </dd>
         </dl>
         {review && (
@@ -144,8 +156,14 @@ export function ExperimentSummary({ form, validation, errors, wizard, onOpen, on
               </dt>
               <dd>
                 {canOpen(stage, form, wizard)
-                  ? <button type="button" className="press text-left hover:underline" onClick={() => onOpen(stage)}>{value}</button>
-                  : <span className="text-muted-foreground">{value}</span>}
+                  ? <button type="button" className="press text-left hover:underline" onClick={() => onOpen(stage)}>
+                      {stage === "clustering" ? `${form.nSamples} samples (seed ${form.subsetSeed})` : value}</button>
+                  : <span className="text-muted-foreground">{stage === "clustering" ? `${form.nSamples} samples (seed ${form.subsetSeed})` : value}</span>}
+                {stage === "clustering" && (
+                  <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                    {(methodLines(form).length ? methodLines(form) : ["no method selected"]).map((line) => <li key={line}>{line}</li>)}
+                  </ul>
+                )}
               </dd>
             </div>
           );
@@ -181,7 +199,6 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
   if (flagged.length) blockers.review = `Review ${flagged.map((s) => STAGE_LABELS[s]).join(", ")}: an earlier stage changed after you confirmed ${flagged.length === 1 ? "it" : "them"}.`;
   const valid = Object.keys(blockers).length === 0;
   const runs = useMemo(() => plannedRuns(form, allFeatures), [form, allFeatures]);
-  const request = useMemo(() => JSON.stringify(serializeForm(form, allFeatures), null, 2), [form, allFeatures]);
   const items = summaryItems(form, validation);
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (valid && !submitting) onSubmit(); }} className="space-y-5">
@@ -194,8 +211,8 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
               <li key={stage} className="grid gap-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[10rem_1fr_auto] md:items-start">
                 <div className="flex items-center gap-2 font-medium"><StatusIcon status={status} index={i} />{STAGE_LABELS[stage]}</div>
                 <div className="min-w-0 text-sm">
-                  <p>{value}</p>
-                  <p className="text-muted-foreground"><span className="sr-only">Expected output: </span>→ {expectedOutput(stage, form, validation)}</p>
+                  {stage !== "clustering" && <p>{value}</p>}
+                  <div className="text-muted-foreground"><span className="sr-only">Expected output: </span>{stage !== "clustering" && "→ "}<Expected stage={stage} form={form} validation={validation} /></div>
                   {status === "needs_review" && <p className="text-warning">Needs review: an earlier stage changed after it was confirmed.</p>}
                   {errorsFor(stage, errors).map((m) => <p key={m} className="reason text-destructive">{m}</p>)}
                 </div>
@@ -216,10 +233,6 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
             </li>
           ))}
         </ol>
-        <details className="mt-4 text-sm">
-          <summary className="cursor-pointer font-medium">Request sent to the server</summary>
-          <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{request}</pre>
-        </details>
       </Section>
       <RunBar form={form} errors={blockers} capabilities={capabilities} submitting={submitting} submitError={submitError} onChange={onChange} />
     </form>

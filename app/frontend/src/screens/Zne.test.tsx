@@ -85,7 +85,7 @@ describe("ZNE diagnostics (#83)", () => {
     await user.click(screen.getByRole("button", { name: /Noise study/ }));
     await user.click(screen.getByRole("button", { name: /Use angles from the latest optimized QAOA run/ }));
     await continueTo(user, "review");
-    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
+    await user.click(screen.getByRole("button", { name: "Run 1 experiment" }));
     await screen.findByText(/Saved in this browser/, {}, { timeout: 4000 });
     const store = await ExperimentStore.open("fixture");
     const sourceBundle = (await store.list()).length && await store.bundle((await store.list())[0].comparison_id);

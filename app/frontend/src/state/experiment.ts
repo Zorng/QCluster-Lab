@@ -111,7 +111,8 @@ export function expectedOutput(stage: Stage, form: FormState, validation: Datase
   }
 }
 
-export function methodSummary(form: FormState): string {
+/** One line per method, for bullet lists (a long joined line is hard to scan). */
+export function methodLines(form: FormState): string[] {
   const parts: string[] = [];
   if (form.methods.kmeans) parts.push(METHOD_LABELS.kmeans);
   if (form.methods.spectral) parts.push(METHOD_LABELS.spectral);
@@ -122,8 +123,18 @@ export function methodSummary(form: FormState): string {
     const noise = conditions.length === 1 && conditions[0] === "ideal" ? "" : `; ${conditions.map((c) => NOISE_LABELS[c]).join(", ")}`;
     parts.push(`QAOA (${angles}${noise})`);
   }
-  const methods = parts.join(", ") || "no method selected";
-  return form.reduction === "compare_pca" && parts.length ? `${methods}, each on classical and quantum-assisted PCA` : methods;
+  return form.reduction === "compare_pca" ? parts.map((p) => `${p}, on classical and quantum-assisted PCA`) : parts;
+}
+
+export function methodSummary(form: FormState): string {
+  return methodLines(form).join(", ") || "no method selected";
+}
+
+/** The Clustering stage's expected output as a heading plus one bullet per method. */
+export function clusteringOutline(form: FormState): { head: string; items: string[] } {
+  const count = runCount(form);
+  return { head: `${count} run${count === 1 ? "" : "s"} on the same ${fmt(form.nSamples)}-sample subset (seed ${fmt(form.subsetSeed)}):`,
+           items: methodLines(form).length ? methodLines(form) : ["no method selected"] };
 }
 
 /** The compact summary shown beside every stage. */

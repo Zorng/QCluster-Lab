@@ -97,7 +97,7 @@ export type PresetId = "classical" | "small_qaoa" | "noise_study";
 export const PRESETS: Record<PresetId, { label: string; description: string }> = {
   classical: { label: "Classical baselines", description: "K-Means + spectral · 40 samples · seed 42" },
   small_qaoa: { label: "Small QAOA", description: "QAOA p = 1 + K-Means + spectral · 12 samples" },
-  noise_study: { label: "Noise study", description: "QAOA at frozen angles: ideal, gate, readout, both · 8 samples" },
+  noise_study: { label: "Noise study", description: "QAOA at frozen angles under gate noise · 8 samples" },
 };
 
 /** A new form: the "classical" preset on top of the user's run defaults (Settings page). */
@@ -158,7 +158,7 @@ function presetForm(form: FormState, preset: PresetId): FormState {
       methods: { kmeans: false, spectral: false, qaoa: true },
       graph: { ...form.graph, kind: "full_rbf", sigmaMode: "median" },
       qaoa: { ...form.qaoa, p: 1, angles: "frozen", frozenAngles: form.qaoa.frozenAngles.slice(0, 2),
-        conditions: { ideal: true, gate: true, readout: true, gate_and_readout: true } },
+        conditions: { ideal: false, gate: true, readout: false, gate_and_readout: false } },
     };
   }
   return {
@@ -263,7 +263,7 @@ export function validateForm(
     if (!Number.isFinite(q.initialAngle)) errors.qaoaInitial = "Starting angle must be a number.";
     const conditions = selectedConditions(form);
     const noisy = conditions.filter((c) => c !== "ideal");
-    if (conditions.length === 0) errors.qaoaConditions = "Select at least one QAOA condition.";
+    if (conditions.length !== 1) errors.qaoaConditions = "Choose one QAOA condition.";
     if (q.angles === "optimize" && q.optimizers.length === 0) errors.qaoaOptimizers = "Select at least one optimizer.";
     // Gate noise can only run at frozen angles; readout noise is also applied during training (#55).
     if (noisy.some(usesGate) && q.angles !== "frozen") {
