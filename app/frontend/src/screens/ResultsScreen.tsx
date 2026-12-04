@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { EXPORT_FILES, FIT_EXPORT, type RepresentationFit, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
 import { conditionOf } from "../api/fixtureClient";
 import { PairedComparison } from "./PairedComparison";
-import { ZnePanel } from "./Zne";
+import { DiagnosticsContext, ZnePanel, zneSourceBlocker } from "./Zne";
 import { MetricChart, SeriesLegend, type Bar } from "../components/MetricCharts";
 import { clusterLabel, clusterNames } from "../state/clusters";
 import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatCard, StatusBadge } from "../components/common";
@@ -60,7 +60,7 @@ export function ResultsScreen({ api, runIds, onBack, backLabel = "Back to runs",
         // #78: a classical-versus-quantum PCA submission compares representations first (also when only one run saved a record).
         const paired = runs.data.length > 1 || runIds.length > 1 ? runs.data.find((r) => r.representation_comparison)?.representation_comparison : undefined;
         if (paired) return <PairedComparison runs={runs.data} comparison={paired} onOpen={onOpen} />;
-        if (runs.data.length === 1) return <RunDetail api={api} run={runs.data[0]} onOpen={onOpen} />;
+        if (runs.data.length === 1) return <RunDetail key={runs.data[0].run_id} api={api} run={runs.data[0]} onOpen={onOpen} />;
         return runs.data.length > 1 ? <ComparisonTable runs={runs.data} onOpen={onOpen} /> : null;
       })()}
     </>
@@ -130,6 +130,9 @@ const muted = "text-muted-foreground";
 const tabContent = "mt-3 space-y-5 data-[state=inactive]:hidden";
 
 function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onOpen: (ids: string[]) => void }) {
+  const [tab, setTab] = useState("overview");
+  const diagnostics = useContext(DiagnosticsContext);
+  const zneBlocker = run.method === "qaoa" ? zneSourceBlocker(run, diagnostics?.limits) : null;
   const r = run.record;
   const { partition, solver, qaoa } = r.outputs;
   const fs = qaoa?.final_sampling;
@@ -151,7 +154,10 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
           {r.validity.reason && r.validity.reason !== r.failure_reason && (
             <span className={`reason ${muted}`}>— {humanReason(r.validity.reason)}</span>)}
         </div>
-        <h2 id="run-title" className="max-w-3xl text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">{summarySentence(run)}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 id="run-title" className="max-w-3xl text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">{summarySentence(run)}</h2>
+          {run.method === "qaoa" && !zneBlocker && <Button variant="outline" onClick={() => setTab("zne")}>Apply ZNE</Button>}
+        </div>
         {r.failure_reason && <p role="alert" className="reason text-sm text-destructive">Failure: {r.failure_reason}</p>}
         <p className="text-sm">{executionLabel(run)}</p>
         {run.representation_fit && (
@@ -171,14 +177,14 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         <StatCard label="Time" hint="preprocessing → partition"><span className="tabular">{formatSeconds(r.timing.end_to_end_seconds)}</span></StatCard>
       </div>
 
-      <Tabs defaultValue="overview">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           {qaoa && <TabsTrigger value="qaoa">QAOA</TabsTrigger>}
           {qaoa && <TabsTrigger value="circuit">Circuit</TabsTrigger>}
           {noise && <TabsTrigger value="noise">Noise</TabsTrigger>}
           {run.representation_fit && <TabsTrigger value="representation">Representation</TabsTrigger>}
-          {qaoa && <TabsTrigger value="zne">ZNE</TabsTrigger>}
+          {run.method === "qaoa" && <TabsTrigger value="zne">ZNE</TabsTrigger>}
           <TabsTrigger value="resources">Resources</TabsTrigger>
           <TabsTrigger value="provenance">Provenance</TabsTrigger>
         </TabsList>
@@ -285,9 +291,9 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
           </TabsContent>
         )}
 
-        {qaoa && (
+        {run.method === "qaoa" && (
           <TabsContent value="zne" className={tabContent}>
-            <ZnePanel api={api} run={run} />
+            <ZnePanel mode={api.mode} run={run} />
           </TabsContent>
         )}
 

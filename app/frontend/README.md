@@ -72,7 +72,6 @@ Limitations:
 - Fixture mode can replay only what was saved from a real run: K-Means, spectral and QAOA (COBYLA,
   ideal) at *k* = 2 and 4 on an 8-sample subset. Other settings are refused with a reason, and the
   replayed records keep their own settings (shown on each results page).
-- Live ZNE remains a saved study only.
 
 ### Classical versus quantum-assisted PCA (#78)
 
@@ -87,19 +86,29 @@ Silhouette, ARI, validity, cluster sizes and solver time. A failed measured fit 
 result*, never replaced by the classical one. Fixture mode replays real live comparisons at k = 2
 and 4 (`scripts/export_pca_comparison_fixtures.py`).
 
-### Live ZNE diagnostics (#83)
+### Live ZNE diagnostics (#83, #84)
 
-A completed QAOA run with at most 8 samples has a **ZNE** tab: *Run ZNE diagnostic* (1–30 repeats)
-asks the server to rebuild the run's circuit from its record (graph, objective, depth and final
-angles; nothing refitted or re-optimized), simulate gate noise at scales 1, 3 and 5, and compare the
-unmitigated and extrapolated estimates of the expected cost at **equal shots per repeat**. The result
-shows bias, RMSE, MAE and variance against the exact ideal cost (used only to score), every scale's
-expectation, gates and noise channels, simulator executions apart from sampled shots, discarded
-samples, and whether the rebuilt circuit reproduced the run's own exact cost. It never changes the
-run's clustering. Ineligible runs say why (too many qubits, not completed, invalid repeats). The
-diagnostic is saved in the browser like any experiment; when the server no longer has the source run,
-the app sends the copy saved in this browser instead. Fixture mode replays diagnostics the real API
-computed from the fixture runs (`scripts/export_zne_fixtures.py`).
+Open a completed QAOA result and select **Apply ZNE**. Review the source run and frozen
+angles, then select **Run ZNE diagnostic**. The API checks the saved graph, objective and angles before
+queuing a job. The current preset allows up to 8 qubits, 600 gates at the largest scale, and 1–30
+repeats. It uses synthetic gate depolarization with readout noise off. Each repeat gives the
+unmitigated baseline 3,072 shots and the ZNE estimate 1,024 shots at each of scales 1, 3 and 5.
+
+The result shows each sampled scale and the extrapolated estimate. Bias, sample variance and error
+use paired repeats and the exact ideal simulator expectation as the evaluation reference. Variance
+requires at least two pairs. The view reports failed scales, discarded shots, and simulator attempts
+and gate counts separately. The source assignment, Silhouette and ARI remain unchanged.
+
+**Experiment history → Experiments** retains live diagnostics. **Export ZNE bundle** saves the verified
+browser-owned bundle, including the original record and full-precision seeds. The app can resubmit a
+browser-saved source if the server removed its copy. Fixture mode only replays existing diagnostic
+records at the saved repeat count. Notebook 21 outputs remain under **Saved studies**.
+
+For live acceptance, run `npm run test:live -- -t "live ZNE controls"` with `QCLUSTER_API_URL` and
+`QCLUSTER_RESULTS_DIR` pointed to a test backend. The test runs 4 and 8 qubits in order, compares the
+UI and export against the backend's numerical record, and verifies the source file is unchanged.
+For cleanup verification, start that backend with `QCLUSTER_CLEANUP=1` and
+`QCLUSTER_CLEANUP_INTERVAL_SECONDS=1`, then set `QCLUSTER_CLEANUP_API_URL` to the same test API URL.
 
 ### Saved studies (#65)
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Atom, FlaskConical, History, Menu, Pencil, Plus, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
 import { createApiClient } from "./api";
-import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation } from "./api/types";
+import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation, type ZneLimits, type ZneRequest } from "./api/types";
 import { ModeIndicator, SimulationIndicator } from "./components/Indicators";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { DatasetScreen } from "./screens/DatasetScreen";
 import { ExperimentScreen } from "./screens/ExperimentScreen";
 import { HistoryScreen, type HistoryView } from "./screens/HistoryScreen";
 import { ExperimentSummary, ReviewStage, StageFrame, Stepper } from "./screens/Pipeline";
-import { StoredResults } from "./screens/StoredResults";
+import { StoredResults, type StoredResultsOptions } from "./screens/StoredResults";
 import { DiagnosticsContext, type DiagnosticsApi } from "./screens/Zne";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { FeatureSelection, RepresentationStage, ScalingStage } from "./screens/stages";
@@ -77,6 +77,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     return () => media?.removeEventListener?.("change", apply);
   }, [settings.display]);
   const keyRef = useRef<string | null>(null);
+  const diagnosticKeys = useRef(new Map<string, string>());
   const inFlight = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
   const shownScreen = useRef<string | null>(null);
@@ -245,36 +246,65 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
 
   // #83: ZNE diagnostics, saved in the browser like any experiment.
   const zneOption = capabilities?.options.find((o) => o.area === "execution" && o.id === "zne");
-  const zneLimits = zneOption?.status === "supported" && zneOption.limits ? zneOption.limits as unknown as {
-    n_samples: { max: number }; repeats: { max: number; default: number }; total_shots_per_repeat: number } : null;
+  const zneLimits = zneOption?.limits as unknown as ZneLimits | undefined;
+  const submitDiagnostic = async (request: ZneRequest) => {
+    const identity = `${request.source_run_id}:${request.repeats}:${request.source_bundle?.sha256 ?? "server"}`;
+    const key = diagnosticKeys.current.get(identity) ?? newKey();
+    diagnosticKeys.current.set(identity, key);
+    try {
+      const response = await api.submitZne(request, key);
+      diagnosticKeys.current.delete(identity);
+      return response;
+    } catch (error) {
+      // A transport failure may lose the response after the backend queued the job. Retrying keeps the same key.
+      if (error instanceof ApiError && error.status < 500) diagnosticKeys.current.delete(identity);
+      throw error;
+    }
+  };
   const diagnostics: DiagnosticsApi = {
-    limits: zneLimits && { maxQubits: zneLimits.n_samples.max, maxRepeats: zneLimits.repeats.max,
-                           defaultRepeats: zneLimits.repeats.default, shotsPerRepeat: zneLimits.total_shots_per_repeat },
+    limits: zneOption?.status === "supported" && zneLimits?.n_samples && zneLimits.repeats && zneLimits.scales?.length
+      ? zneLimits : null,
+    gateNoiseDescription: capabilities?.options.find((o) => o.area === "execution" && o.id === "gate_noise")?.reason,
     start: async (sourceRunId, repeats) => {
       let response;
       try {
-        response = await api.submitZne({ source_run_id: sourceRunId, repeats }, newKey());
+        response = await submitDiagnostic({ source_run_id: sourceRunId, repeats });
       } catch (error) {
         // The server no longer has the source run: send the copy saved in this browser, if there is one.
-        const missing = error instanceof ApiError && (error.status === 410 || error.body.code === "run_not_found");
+        const missing = error instanceof ApiError && ["source_removed", "run_not_found"].includes(error.body.code);
         const local = missing && store ? await store.bundleWithRun(sourceRunId) : null;
-        if (!local) throw error;
-        response = await api.submitZne({ source_run_id: sourceRunId, repeats, source_bundle: local }, newKey());
+        if (!local) {
+          if (missing) throw new Error("The server no longer holds this source run and this browser has no saved copy.");
+          throw error;
+        }
+        response = await submitDiagnostic({ source_run_id: sourceRunId, repeats, source_bundle: local });
       }
+      if (!response.diagnostic_id) throw new Error("The server did not return a diagnostic ID.");
       if (store) {
-        await store.put(newEntry({ comparison_id: response.comparison_id, mode: api.mode, submitted_at: new Date().toISOString(),
-          summary: [["Diagnostic", `ZNE of run ${sourceRunId.slice(4, 12)}`], ["Repeats", String(repeats)]],
-          run_count: response.runs.length, job_token: response.job_token ?? null })).catch((e) => setStorageError(describeError(e)));
-        await refreshExperiments();
+        try {
+          await store.put(newEntry({ comparison_id: response.comparison_id, mode: api.mode, submitted_at: new Date().toISOString(),
+            summary: [["Diagnostic", `ZNE of run ${sourceRunId.slice(4, 12)}`], ["Repeats", String(repeats)]],
+            run_count: response.runs.length, diagnostic_id: response.diagnostic_id, job_token: response.job_token ?? null }));
+          await refreshExperiments();
+        } catch (error) {
+          setStorageError(describeError(error));
+        }
       }
-      return { diagnostic_id: response.diagnostic_id!, comparison_id: response.comparison_id };
+      return { diagnostic_id: response.diagnostic_id, comparison_id: response.comparison_id };
+    },
+    renderResult: ({ comparison_id, diagnostic_id }) => renderExperiment(comparison_id, { diagnosticId: diagnostic_id }),
+    openSource: async (sourceRunId, comparisonId) => {
+      const local = await store?.bundleWithRun(sourceRunId).catch(() => null);
+      const savedComparisonId = local ? (JSON.parse(local.text) as { comparison_id: string }).comparison_id : undefined;
+      setHistoryView({ kind: "runs", runIds: [sourceRunId], sourceOf: comparisonId, savedComparisonId });
+      go("history");
     },
   };
 
   const openExperiment = useCallback((entry: StoredExperiment) => { setHistoryView({ kind: "experiment", comparisonId: entry.comparison_id }); go("history"); }, []);
-  const renderExperiment = (id: string, extra: { changedSince?: boolean; onEdit?: () => void } = {}) => (
+  const renderExperiment = (id: string, extra: StoredResultsOptions = {}) => (
     <StoredResults api={api} store={store} entry={experiments.find((e) => e.comparison_id === id)} comparisonId={id}
-      storageError={storageError} pollIntervalMs={pollIntervalMs} onRetry={() => retrySync(id)} {...extra} />
+      storageError={storageError} pollIntervalMs={pollIntervalMs} onRetry={() => retrySync(id)} onExport={() => historyActions.onExport(id)} {...extra} />
   );
   const download = (name: string, text: string) => {
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -321,8 +351,8 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
               <li key={entry.comparison_id}>
                 <button type="button" onClick={() => openExperiment(entry)}
                   className="press w-full rounded-md px-3 py-1.5 text-left hover:bg-muted">
-                  <span className="block text-sm font-medium">{entry.run_count} run{entry.run_count === 1 ? "" : "s"} · {new Date(entry.submitted_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{entry.summary.find(([label]) => label === "Clustering")?.[1]}</span>
+                  <span className="block text-sm font-medium">{entry.diagnostic_id ? "ZNE diagnostic" : `${entry.run_count} run${entry.run_count === 1 ? "" : "s"}`} · {new Date(entry.submitted_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{entry.summary.find(([label]) => label === (entry.diagnostic_id ? "Diagnostic" : "Clustering"))?.[1]}</span>
                 </button>
               </li>
             ))}
@@ -452,7 +482,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
           )}
           {view === "history" && (
             <HistoryScreen api={api} experiments={experiments} storageError={storageError} view={historyView} onView={setHistoryView}
-              pollIntervalMs={pollIntervalMs} onNewExperiment={() => go("pipeline")} renderExperiment={(id) => renderExperiment(id)}
+              pollIntervalMs={pollIntervalMs} onNewExperiment={() => go("pipeline")} renderExperiment={renderExperiment}
               actions={historyActions} />
           )}
           {view === "settings" && <SettingsScreen settings={settings} onChange={changeSettings} />}

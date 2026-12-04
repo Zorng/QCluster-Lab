@@ -17,6 +17,7 @@ export interface StoredExperiment {
   submitted_at: string;
   summary: [string, string][];
   run_count: number;
+  diagnostic_id?: string;
   /** pending: not saved yet (running, or saving failed: see last_error). saved: the bundle is stored.
    *  unavailable: the server no longer has results to save (see unavailable_reason). */
   status: "pending" | "saved" | "unavailable";

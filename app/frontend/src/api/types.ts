@@ -16,6 +16,14 @@ export interface Capability {
   preset?: QuantumPcaPreset;
 }
 
+export interface ZneLimits {
+  n_samples: { min: number; max: number };
+  max_gates_per_circuit: number;
+  repeats: { min: number; max: number; default: number };
+  total_shots_per_repeat: number;
+  scales: number[];
+}
+
 export interface QuantumPcaPreset {
   preset: string;
   dataset: string;
@@ -339,7 +347,9 @@ export interface SampledPartition {
 }
 
 export interface QaoaOutput {
-  circuit: { p: number; parameter_names?: string[]; resources: { qubits: number; rzz_per_layer: number } };
+  circuit: { p: number; parameter_names?: string[]; resources: {
+    qubits: number; rzz_per_layer: number; single_qubit_gates?: number; two_qubit_gates?: number;
+  } };
   final_sampling?: {
     policy: string;
     shots: number;
