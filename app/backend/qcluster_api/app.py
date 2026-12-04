@@ -75,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     worker = Worker(store, datasets, project_root=settings.project_root, results_dir=results_dir)
     noise_models = contract.noise_settings(settings.project_root)
     studies = Studies(Path(settings.studies_dir))
+    quantum_preset = contract.quantum_pca_preset(settings.project_root)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -110,6 +111,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def load_record(run_id: str) -> dict[str, Any] | None:
         path = record_path(run_id)
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+    def load_fit(source: str) -> dict[str, Any] | None:
+        path = results_dir / "fits" / f"{source}.json"          # source matched pca-<32 hex>: no traversal
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
     def status_of(job: dict[str, Any]) -> dict[str, Any]:
@@ -168,7 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(422, "dataset_invalid", f"Dataset {body.dataset_id} cannot be loaded: {exc}",
                            field="dataset_id") from exc
         plan = plan_runs(body, dataset_features=list(features.feature_names), n_rows=len(features.sample_ids),
-                         noise_models=noise_models)
+                         noise_models=noise_models, quantum_pca_preset=quantum_preset)
         response = store.reserve(idempotency_key, body_hash, plan)
         worker.submit(plan)
         return JSONResponse(response, status_code=202)
@@ -204,7 +209,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             detail = {"queued": "is queued", "running": "is still running", "lost": "was lost: the server stopped "
                       "and no record was saved"}.get(job["state"], f"ended without a record ({job['error']})")
             raise ApiError(404, "run_incomplete", f"Run {run_id} {detail}.")
-        return contract.envelope(record, job["comparison_id"] if job else None)
+        source = contract.fit_source(record)
+        fit = None if source is None else contract.fit_summary(load_fit(source), source)
+        return contract.envelope(record, job["comparison_id"] if job else None, fit)
 
     @app.get("/api/v1/runs")
     def list_runs(response: Response, limit: int = Query(50, ge=1, le=500), cursor: str | None = None) -> list[dict[str, Any]]:
@@ -223,12 +230,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/runs/{run_id}/exports/{file}")
     def export(run_id: str, file: str) -> Response:
-        if file not in contract.EXPORT_FILES:
-            raise ApiError(404, "export_not_found", f"Exports are {', '.join(contract.EXPORT_FILES)}.")
+        if file not in (*contract.EXPORT_FILES, contract.FIT_EXPORT):
+            raise ApiError(404, "export_not_found", f"Exports are {', '.join(contract.EXPORT_FILES)} (and {contract.FIT_EXPORT} "
+                           "for quantum-assisted PCA runs).")
         record = load_record(run_id)
         if record is None:
             raise ApiError(404, "run_incomplete" if store.job(run_id) else "run_not_found",
                            f"Run {run_id} has no saved record.")
+        if file == contract.FIT_EXPORT:
+            source = contract.fit_source(record)
+            fit = None if source is None else load_fit(source)
+            if fit is None:
+                raise ApiError(404, "export_not_found", f"Run {run_id} has no representation fit record.")
+            return Response(json.dumps(fit, indent=1), media_type="application/json",
+                            headers={"Content-Disposition": f'attachment; filename="{run_id}-{file}"'})
         if file == "record.json":
             text = json.dumps(contract.public_record(record), indent=2)
         else:

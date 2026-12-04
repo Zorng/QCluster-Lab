@@ -26,6 +26,9 @@ from uuid import uuid4
 
 from quantum_clustering.data import EvaluationLabels, FeatureData, load_wdbc, select_subset
 from quantum_clustering.evaluation import prepare_evaluation_space
+from quantum_clustering.full_pca_clustering import fit_full_representation
+from quantum_clustering.full_pca_experiment import prepare_full_pca
+from quantum_clustering.run_records import feature_identity
 from quantum_clustering.kmeans import run_kmeans_experiment
 from quantum_clustering.qaoa import run_qaoa_experiment
 from quantum_clustering.spectral import run_spectral_experiment
@@ -174,6 +177,34 @@ class Worker:
             finally:
                 self.queue.task_done()
 
+    def _representation(self, plan: RunPlan, run_id: str, selected: FeatureData) -> tuple[dict, FeatureData]:
+        """The submission's measured PCA fit (#71): made once on all rows, reused after an input check."""
+        scaled, _, scaling_seconds = prepare_full_pca(selected, plan.quantum_pca["scaling"])
+        identity = feature_identity(scaled)
+        shared = plan.shared
+        if "fit" not in shared:
+            self.store.update(run_id, stage="representation_fit")
+            settings = {k: plan.quantum_pca[k] for k in ("phase_bits", "discovery_shots", "tomography_shots_per_basis")}
+            fit, projection = fit_full_representation(scaled, plan.pca_components, settings, plan.quantum_pca["seed"])
+            record = {**fit, "kind": "api_representation_fit", "schema_version": 1, "preset": plan.quantum_pca["preset"],
+                      "comparison_run_ids": [m.run_id for m in plan.methods],
+                      "fit_population": {"n_samples": len(scaled.sample_ids), "feature_names": list(scaled.feature_names),
+                                         "scaling": plan.quantum_pca["scaling"], "labels_used": False},
+                      "fit_input": identity, "settings": {**settings, "seed": plan.quantum_pca["seed"]},
+                      "timing": {**fit["timing"], "shared_scaling_seconds": scaling_seconds},
+                      "created_at": now()}
+            folder = self.results_dir / "fits"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{fit['representation_id']}.json").write_text(json.dumps(record, indent=1, allow_nan=False), encoding="utf-8")
+            shared.update(fit=record, projection=projection)
+        fit, projection = shared["fit"], shared["projection"]
+        if fit["status"] != "completed" or projection is None:
+            raise RuntimeError(f"quantum-assisted PCA {fit['status']}: {fit['reason']} (fit {fit['representation_id']}; "
+                               "no classical fallback)")
+        if fit["fit_input"]["input_sha256"] != identity["input_sha256"]:
+            raise RuntimeError(f"fit {fit['representation_id']} was made on different scaled input; refusing to reuse it")
+        return fit, projection
+
     def run(self, plan: RunPlan, index: int) -> None:
         method = plan.methods[index]
         run_id = method.run_id
@@ -182,6 +213,11 @@ class Worker:
             features, labels, checksum = self.datasets.load(plan.dataset_id)
             columns = [features.feature_names.index(name) for name in plan.features]
             selected = FeatureData(features.sample_ids, tuple(plan.features), features.X[:, columns])
+            fit = None
+            if plan.quantum_pca:
+                with plan.shared.setdefault("lock", threading.Lock()):
+                    fit, projection = self._representation(plan, run_id, selected)
+                self.store.update(run_id, stage="subset")
             subset = select_subset(selected, plan.n_samples, plan.subset_seed)     # label-free
             self.store.update(run_id, stage="evaluation_space")
             # The shared scoring space is fitted on all rows of the selected features, without labels.
@@ -192,8 +228,22 @@ class Worker:
             if len(plan.features) != len(features.feature_names):
                 dataset["features"] = list(plan.features)
             self.store.update(run_id, stage=method.method)
+            inputs, scaling, components, metadata = subset, plan.scaling, plan.pca_components, None
+            if fit is not None:
+                # Cluster the subset's rows of the full-population scores; nothing is refitted (#71).
+                rows = {sample_id: i for i, sample_id in enumerate(projection.sample_ids)}
+                inputs = FeatureData(subset.sample_ids, projection.feature_names,
+                                     projection.X[[rows[i] for i in subset.sample_ids]])
+                scaling, components = None, None
+                metadata = {"pca_source_id": fit["representation_id"], "pca_branch": fit["branch"],
+                            "quantum_pca_seed": fit["quantum_seed"], "preset": fit["preset"],
+                            "fit_population": {"n_samples": fit["fit_population"]["n_samples"], "labels_used": False},
+                            "feature_order": fit["fit_population"]["feature_names"],
+                            "fit_input_sha256": fit["fit_input"]["input_sha256"], "representation_reused": index > 0,
+                            "fit_cost_accounted_in": f"fits/{fit['representation_id']}.json"}
             record = WRAPPERS[method.method](
-                subset, dataset=dataset, scaling=plan.scaling, pca_components=plan.pca_components,
+                inputs, dataset=dataset, scaling=scaling, pca_components=components,
+                representation_metadata=metadata,
                 evaluation_space=space, evaluation_labels=labels if "ari" in plan.metrics else None,
                 project_root=self.project_root, output_dir=self.results_dir, run_id=run_id, **method.kwargs)
             self.store.update(run_id, state=record["status"], stage=None, finished_at=now())

@@ -58,7 +58,7 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Features | Choose any of the 30 numeric features | supported (thin backend helper needed) | Column selection on `FeatureData`; no dedicated function yet |
 | Preprocessing | `zscore` or `range` scaling | supported | `fit_scaler` (#2) |
 | Preprocessing | Classical PCA, *k* components | supported | `fit_pca` (#3) |
-| Preprocessing | Quantum (measured) PCA | **study only** | Saved notebook studies: full-feature *k* = 2 and 4 (Notebook 20, #64) and its clustering comparison (Notebook 22, #61); the earlier two-feature demonstration is Notebook 05. Viewable under Saved studies; the API does not run it (`501 capability_study_only`) |
+| Preprocessing | Quantum-assisted (measured) PCA, full-feature WDBC preset | supported (#71), bounded preset only | Fits the measured subspace on all 569 samples × 30 features (z-score), *k* = 2 or 4, with the server's declared budget; the selected subset is then clustered. Reuses #61 (`fit_full_representation`). Saved studies (Notebooks 05, 20, 22) remain viewable |
 | Method | Direct K-Means | supported | `run_kmeans_experiment` (#21) |
 | Method | Spectral clustering on a similarity graph | supported | `run_spectral_experiment` (#13, #14) |
 | Method | QAOA on the graph objective (ideal simulation) | supported | `run_qaoa_experiment` (#16, #37); at most 20 samples |
@@ -240,10 +240,43 @@ Base path `/api/v1`, JSON over HTTP. Field names follow the Python records
 | `GET /runs` | Summary rows of saved runs (`summary_rows`), newest first |
 | `GET /runs/{run_id}/exports/{file}` | Download `record.json`, `record.csv`, `summary.csv` or `input_features.csv` |
 
+### Quantum-assisted PCA runs (#71)
+
+A request selects the bounded preset in `preprocessing`; everything else in the request is as before:
+
+```json
+"preprocessing": {"scaling": "zscore", "pca_components": 2, "pca_method": "quantum",
+                  "quantum_pca": {"preset": "wdbc_full_feature_v1", "seed": 7}}
+```
+
+| Rule | Value | Otherwise |
+|---|---|---|
+| Dataset, features | `wdbc`, all 30 features in source order (`features` omitted or complete) | `422 invalid_field` |
+| Scaling | `zscore`, fitted on all 569 rows | `422 invalid_field` |
+| Retained dimension | `pca_components` ∈ {2, 4} | `422 limit_exceeded` |
+| Measurement budget | fixed by the server (`configs/full_feature_pca.json`: 12 phase bits, 1,048,576 discovery shots, 8,192 shots × 243 tomography settings); not client-settable | unknown fields `422` |
+| `quantum_pca.seed` | integer 0 … 2³²−1 (the measurement seed) | `422 invalid_field` |
+| Clustered subset | `subset.n_samples` / `seed` as for any run, with each method's own limits (QAOA ≤ 20, noise ≤ 8) | as today |
+
+The **fitting population** (all 569 rows, every feature) and the **clustered samples** (the
+label-free subset) are different and both recorded. One measured fit is made **per submission**
+and reused by its runs after checking the scaled input matches; it is saved as a fit record
+(`results/api/fits/<representation_id>.json`) that carries its full cost: discovery and tomography
+shots including rejected ones, settings, and fit time. Each run record names it in
+`configuration.representation.input_metadata` (`pca_source_id`, `fit_population`, `feature_order`,
+`fit_input_sha256`, `quantum_pca_seed`, `fit_cost_accounted_in`) and is charged nothing for PCA.
+
+Job stages: `representation_fit` (scaling and measured PCA, first run of the submission only),
+`subset`, `evaluation_space`, then the method. If reconstruction fails (for example unresolved phase
+peaks), every run of the submission ends `failed` with `error` naming the reason and the failed
+fit record is kept; there is **no classical fallback**. A completed run's envelope adds
+`representation_fit` (the fit's ID, status, dimension, seed, fitting population, feature order,
+measurement resources and timing) and a `representation_fit.json` link. Live ZNE remains study-only.
+
 Status values: `supported` (the API runs it), `study_only` (implemented as a notebook study whose
 saved results are readable, never run by the API), `saved_results` (a study kind under
 `area: "study"`), `planned`, `rejected`. A request naming a study-only operation
-(`preprocessing.pca_method: "quantum"`, a method entry's `mitigation: "zne"`) is refused with
+(a method entry's `mitigation: "zne"`) is refused with
 `501 capability_study_only` and the reason, before any data is read.
 
 ### `GET /capabilities` (excerpt)

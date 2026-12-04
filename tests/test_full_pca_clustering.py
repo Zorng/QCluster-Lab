@@ -9,7 +9,7 @@ from sklearn.metrics import adjusted_rand_score
 
 from quantum_clustering.data import FeatureData
 from quantum_clustering.evaluation import EvaluationSpace
-from quantum_clustering.full_pca_clustering import CONFIG, _cluster_fit, _fit_representation
+from quantum_clustering.full_pca_clustering import CONFIG, _cluster_fit, _fit_representation, fit_full_representation
 from quantum_clustering.full_pca_experiment import prepare_full_pca
 from quantum_clustering.graphs import GraphConfig
 from quantum_clustering.interfaces import OptimizationBudget
@@ -68,6 +68,17 @@ class FullPcaClusteringTests(unittest.TestCase):
         self.assertEqual(len(rows), 6)
         self.assertTrue(all(row["status"] == "skipped" and row["run_id"] is None and row["reason"] == fit["reason"]
                             for row in rows))
+
+    def test_public_fit_entry_point_is_the_study_fit_without_fallback(self):
+        scaled, _, _ = prepare_full_pca(POINTS, "zscore")
+        classical, projection = fit_full_representation(scaled, 2)
+        self.assertEqual((classical["branch"], classical["status"]), ("classical", "completed"))
+        self.assertEqual(projection.sample_ids, scaled.sample_ids)                 # full population, same order
+        measured = {"status": "failed", "reason": "unresolved reconstructed subspace boundary", "scores": None,
+                    "diagnostics": {"timing_seconds": {}}, "resources": {"discovery_shots": 64}}
+        with patch("quantum_clustering.full_pca_clustering.fit_full_quantum_pca", return_value=measured):
+            quantum, projection = fit_full_representation(scaled, 2, PROTOCOL["quantum_pca"], 7)
+        self.assertEqual((quantum["branch"], quantum["status"], projection), ("quantum", "unresolved", None))
 
     def test_quantum_fit_rejects_score_rows_in_the_wrong_order(self):
         scaled, _, _ = prepare_full_pca(POINTS, "zscore")
