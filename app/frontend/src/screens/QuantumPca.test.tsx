@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { FixtureApiClient } from "../api/fixtureClient";
 import capabilitiesJson from "../fixtures/capabilities.json";
-import type { Capabilities, Comparison } from "../api/types";
+import { ApiError, type Capabilities, type Comparison } from "../api/types";
 import { defaultForm, serializeForm, validateForm } from "../state/form";
 import { RunsScreen } from "./RunsScreen";
 
@@ -88,6 +88,21 @@ describe("quantum-assisted PCA (#72)", () => {
     expect(screen.getByRole("button", { name: /representation_fit\.json/ })).toBeInTheDocument();
   });
 
+  it("keeps a server validation error visible and leaves the form for correction", async () => {
+    const { api, user } = setup();
+    vi.spyOn(api, "submitRuns").mockRejectedValue(new ApiError(422, {
+      code: "limit_exceeded", message: "Quantum-assisted PCA keeps 2 or 4 components. You selected 3.",
+      field: "preprocessing.pca_components",
+    }));
+    await chooseQuantumPca(user);
+    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await user.click(screen.getByRole("button", { name: "Run 2 experiments" }));
+    const alert = await screen.findByText(/Submission failed:/);
+    expect(alert).toHaveTextContent("Quantum-assisted PCA keeps 2 or 4 components. You selected 3. (preprocessing.pca_components) [422 limit_exceeded]");
+    expect(screen.getByRole("heading", { name: "Experiment" })).toBeInTheDocument();   // still on the form, nothing queued
+    expect(screen.getByRole("button", { name: "Run 2 experiments" })).toBeEnabled();
+  });
+
   it("shows the real representation_fit stage while pending, and a failed reconstruction without a classical substitute", async () => {
     const api = new FixtureApiClient({ delayMs: 0 });
     const base = { comparison_id: "cmp-q", method: "kmeans", submitted_at: null, started_at: null, finished_at: null };
@@ -95,11 +110,13 @@ describe("quantum-assisted PCA (#72)", () => {
                                          { ...base, run_id: "run-b", state: "queued", stage: null }];
     const failed: Comparison["runs"] = pending.map((r) => ({ ...r, state: "failed", stage: null,
       error: "RuntimeError: quantum-assisted PCA unresolved: insufficient resolved phase peaks including boundary (fit pca-1; no classical fallback)" }));
+    // Pending until the test has seen the stage, then failed: no race with the 5 ms polling.
+    let phase: "pending" | "failed" = "pending";
     const getComparison = vi.spyOn(api, "getComparison")
-      .mockResolvedValueOnce({ comparison_id: "cmp-q", runs: pending })
-      .mockResolvedValue({ comparison_id: "cmp-q", runs: failed });
+      .mockImplementation(async () => ({ comparison_id: "cmp-q", runs: phase === "pending" ? pending : failed }));
     render(<RunsScreen api={api} comparisonId="cmp-q" pollIntervalMs={5} onOpen={() => {}} />);
     expect(await screen.findByText("representation fit")).toBeInTheDocument();
+    phase = "failed";
     const errors = await screen.findAllByText(/quantum-assisted PCA unresolved.*no classical fallback/);
     expect(errors).toHaveLength(2);
     for (const button of screen.getAllByRole("button", { name: /^View/ }).slice(0, 2)) expect(button).toBeDisabled();

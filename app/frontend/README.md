@@ -58,6 +58,21 @@ classical PCA. Fixture mode replays a real live run at k = 2 and 4
 running, `npm test` (live variables set) also submits one through the UI and compares the exported fit
 record with the one saved on the server.
 
+Limitations:
+
+- One bounded preset: WDBC only, all 30 features, z-score, *k* = 2 or 4, and the server's fixed
+  measurement budget. Other datasets, feature subsets, dimensions or budgets are refused before
+  submission (and again by the server).
+- The measurement is an ideal **simulation** on this machine, not quantum hardware; fit times are
+  simulator times. One fit per submission; a new submission makes a new fit (no reuse across
+  submissions).
+- A reconstruction can be unresolved (for example at *k* = 4 on some data); the runs then fail with
+  that reason rather than falling back to classical PCA.
+- Fixture mode can replay only what was saved from a real run: K-Means, spectral and QAOA (COBYLA,
+  ideal) at *k* = 2 and 4 on an 8-sample subset. Other settings are refused with a reason, and the
+  replayed records keep their own settings (shown on each results page).
+- Live ZNE remains a saved study only.
+
 ### Saved studies (#65)
 
 **Saved studies** in the sidebar shows what notebooks 05, 20, 21 and 22 saved: the full-feature PCA
