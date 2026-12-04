@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, Loader, Server, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleHelp, CircleX, Loader, TriangleAlert } from "lucide-react";
 import type { Counters, JobState, MetricValue as Metric } from "../api/types";
 import { cn } from "@/lib/utils";
 import { formatNumber, humanReason } from "../state/format";
@@ -10,25 +10,6 @@ export const CLUSTER_STYLE = [
   { color: "var(--cluster-0)", shape: "circle" },
   { color: "var(--cluster-1)", shape: "square" },
 ] as const;
-
-export function FixtureBanner({ mode }: { mode: "fixture" | "live" }) {
-  if (mode === "live") {
-    return (
-      <div role="note" className="flex items-start gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-2.5 text-sm">
-        <Server className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-        <p><strong>Live: runs execute on the backend.</strong> Each run goes through the Python package on the
-          server's simulator (ideal or with the declared noise; no hardware) and is saved there as a run record.</p>
-      </div>
-    );
-  }
-  return (
-    <div role="note" className="flex items-start gap-2 rounded-lg border border-highlight/30 bg-accent px-4 py-2.5 text-sm text-accent-foreground">
-      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <p><strong>Fixture mode: nothing is executed.</strong> Submissions are checked and serialized, then saved example
-        records from the real pipeline are replayed (WDBC subsets, ideal and noisy simulation).</p>
-    </div>
-  );
-}
 
 const STATE: Record<JobState | "invalid", { icon: typeof CircleCheck; text: string; tone: string }> = {
   queued: { icon: CircleDashed, text: "queued", tone: "text-muted-foreground" },

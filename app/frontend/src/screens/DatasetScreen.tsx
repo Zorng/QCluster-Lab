@@ -12,7 +12,8 @@ interface Props {
   validation: Loadable<DatasetValidation>;
   onSelect: (datasetId: string) => void;
   onRetry: () => void;
-  onContinue: () => void;
+  /** Its own Continue button; the guided pipeline navigates instead. */
+  onContinue?: () => void;
 }
 
 const optionClass = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60";
@@ -62,11 +63,13 @@ export function DatasetScreen({ datasets, capabilities, selected, validation, on
           )}
           {validation.status === "ready" && <ValidationResult v={validation.data} />}
         </div>
-        <div className="mt-5 flex justify-end">
-          <Button className="press" onClick={onContinue} disabled={validation.status !== "ready" || !validation.data.valid}>
-            Continue to features
-          </Button>
-        </div>
+        {onContinue && (
+          <div className="mt-5 flex justify-end">
+            <Button className="press" onClick={onContinue} disabled={validation.status !== "ready" || !validation.data.valid}>
+              Continue to features
+            </Button>
+          </div>
+        )}
       </Section>
     </>
   );

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import { FixtureApiClient } from "./api/fixtureClient";
+import { continueTo, openHistory, toStage } from "./test/pipeline";
 
 function setup() {
   const api = new FixtureApiClient({ delayMs: 0 });
@@ -10,16 +11,19 @@ function setup() {
   return { api, user };
 }
 
-async function toExperiment(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Continue to features" }));
-  await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
-}
+const toExperiment = (user: ReturnType<typeof userEvent.setup>) => toStage(user, "clustering");
+const continueBlocked = () => document.getElementById("continue-blocked");
 
 describe("App in fixture mode", () => {
-  it("labels fixture mode and simulation", async () => {
-    setup();
-    expect(screen.getByRole("note")).toHaveTextContent("Fixture mode: nothing is executed.");
-    expect(await screen.findByText("Simulation only")).toBeInTheDocument();
+  it("labels fixture mode and simulation with compact indicators that expand", async () => {
+    const { user } = setup();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();                   // no large banner
+    await user.click(screen.getByRole("button", { name: "Fixture" }));
+    expect(screen.getByRole("note")).toHaveTextContent("Nothing is executed.");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Simulation" }));
+    expect(screen.getByRole("note")).toHaveTextContent("No quantum hardware.");
   });
 
   it("shows validation, offers CSV upload only as planned, and blocks a failing dataset", async () => {
@@ -30,18 +34,22 @@ describe("App in fixture mode", () => {
     await user.click(screen.getByRole("radio", { name: /missing value/ }));
     expect(await screen.findByText(/Validation failed/)).toBeInTheDocument();
     expect(screen.getByText(/Row 17/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue to features" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue to preprocessing" })).toBeDisabled();
+    expect(continueBlocked()).toHaveTextContent("the dataset failed validation.");
   });
 
   it("never offers the diagnosis as a feature, and offers quantum-assisted PCA as the server supports it (#71)", async () => {
     const { user } = setup();
-    await user.click(await screen.findByRole("button", { name: "Continue to features" }));
-    expect(screen.getByRole("heading", { name: "Features (30 of 30 selected)" })).toBeInTheDocument();
+    await screen.findByText(/Validation passed/);
+    expect(screen.getByRole("heading", { name: "Features (30 of 30 selected)" })).toBeInTheDocument();   // part of Data
     expect(screen.queryByRole("checkbox", { name: /diagnosis/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Clear" }));
-    expect(screen.getByText("Select at least one feature.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue to experiment" })).toBeDisabled();
+    expect(screen.getAllByText("Select at least one feature.").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Continue to preprocessing" })).toBeDisabled();
+    expect(continueBlocked()).toHaveTextContent("Select at least one feature.");
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    await continueTo(user, "representation");
+    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeEnabled();
   });
 
   it("names the noise limit beside Run and offers the Noise study preset", async () => {
@@ -50,10 +58,11 @@ describe("App in fixture mode", () => {
     await user.click(screen.getByRole("button", { name: /Small QAOA/ }));          // 12 samples
     await user.click(screen.getByRole("checkbox", { name: /Gate noise/ }));
     await user.click(screen.getByRole("radio", { name: "Frozen angles" }));
-    expect(document.getElementById("run-blocked")).toHaveTextContent("Gate noise supports up to 8 samples (density-matrix simulation). You selected 12.");
+    // Flagged in Clustering, before Review & run: Continue says why, and the shortcut is offered here.
+    expect(continueBlocked()).toHaveTextContent("Gate noise supports up to 8 samples (density-matrix simulation). You selected 12.");
     await user.click(screen.getByRole("button", { name: /Use the Noise study preset/ }));
     expect((screen.getByRole("spinbutton", { name: "Samples" }) as HTMLInputElement).value).toBe("8");
-    expect(document.getElementById("run-blocked")).toBeNull();
+    expect(continueBlocked()).toBeNull();
   });
 
   it("keeps full-precision frozen angles", async () => {
@@ -65,6 +74,7 @@ describe("App in fixture mode", () => {
     await user.clear(gamma);
     await user.type(gamma, "0.6175685558025638");
     expect(gamma).toBeValid();                                                     // no step rounding / browser error
+    await continueTo(user, "review");
     await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
     expect(submit.mock.calls[0][0].methods[0].parameters![0]).toBe(0.6175685558025638);
   });
@@ -74,14 +84,17 @@ describe("App in fixture mode", () => {
     const submit = vi.spyOn(api, "submitRuns");
     await toExperiment(user);
     await user.click(screen.getByRole("checkbox", { name: /QAOA/ }));
-    const run = screen.getByRole("button", { name: "Run 3 experiments" });
-    expect(run).toBeDisabled();
-    // The exact reason sits beside the disabled button (and under the field).
-    const reasons = document.getElementById(run.getAttribute("aria-describedby")!)!;
-    expect(reasons).toHaveTextContent("Run is disabled:QAOA supports up to 20 samples (one qubit per sample). You selected 40.");
+    // The limit shows as soon as QAOA is chosen, beside the method itself.
+    expect(screen.getByText(/Up to 20 samples; noise conditions up to 8\. Your subset has 40\./)).toBeInTheDocument();
+    const next = screen.getByRole("button", { name: "Continue to review" });
+    expect(next).toBeDisabled();
+    expect(document.getElementById(next.getAttribute("aria-describedby")!)!)
+      .toHaveTextContent("Continue is disabled: QAOA supports up to 20 samples (one qubit per sample). You selected 40.");
     await user.clear(screen.getByRole("spinbutton", { name: "Samples" }));
     await user.type(screen.getByRole("spinbutton", { name: "Samples" }), "12");
-    expect(run).toBeEnabled();
+    expect(next).toBeEnabled();
+    await continueTo(user, "review");
+    expect(screen.getByRole("button", { name: "Run 3 experiments" })).toBeEnabled();
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -90,20 +103,26 @@ describe("App in fixture mode", () => {
     const submit = vi.spyOn(api, "submitRuns");
     await toExperiment(user);
     await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    await continueTo(user, "review");
+    // The review lists every stage and every run before anything is sent.
+    expect(screen.getByRole("heading", { name: "Runs to queue (3)" })).toBeInTheDocument();
+    expect(screen.getByText("QAOA · COBYLA optimizer · Ideal")).toBeInTheDocument();
     const run = screen.getByRole("button", { name: "Run 3 experiments" });
     await user.dblClick(run);
 
-    expect(await screen.findByRole("heading", { name: /Comparison cmp-fixture-/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Runs in this experiment" })).toBeInTheDocument();
     expect(submit).toHaveBeenCalledTimes(1);
     const body = submit.mock.calls[0][0];
     expect(body.subset).toEqual({ n_samples: 12, seed: 42 });
     expect(body.methods.map((m) => m.method)).toEqual(["kmeans", "spectral", "qaoa"]);
     expect(submit.mock.calls[0][1]).toMatch(/.+/);
 
-    await user.click(await screen.findByRole("button", { name: "Compare these 3 runs" }, { timeout: 2000 }));
-    const comparison = await screen.findByRole("heading", { name: "Comparison" });
-    expect(comparison).toBeInTheDocument();
+    // Grouped: the comparison appears first once every run has finished, K-Means → spectral → QAOA.
+    const comparison = await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 });
+    expect(comparison.compareDocumentPosition(screen.getByRole("heading", { name: "Runs in this experiment" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/never averaged or combined/)).toBeInTheDocument();
+    const heads = [...comparison.closest("section")!.querySelectorAll("thead th")].slice(1).map((th) => th.textContent ?? "");
+    expect(heads.map((h) => h.split(/[A-Z][a-z]+$|run-|[0-9a-f]{8}/)[0].slice(0, 6))).toEqual(["K-Mean", "Spectr", "QAOACO"]);
 
     const qaoaLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("QAOA"))!;
     await user.click(qaoaLink);
@@ -112,6 +131,12 @@ describe("App in fixture mode", () => {
     expect(screen.getByText(/estimates the expectation; not the answer’s cost/)).toBeInTheDocument();
     expect(screen.getByText(/Not the clustering representation/)).toBeInTheDocument();
     expect(screen.getByText(/labels used for selection: false/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to the comparison" }));
+    expect(await screen.findByRole("heading", { name: "Comparison" })).toBeInTheDocument();
+    // The experiment is in the history, grouped.
+    await openHistory(user, "Experiments");
+    await user.click(within(screen.getByRole("list", { name: "Experiments" })).getByRole("button", { name: /3 runs/ }));
+    expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 })).toBeInTheDocument();
   });
 
   it("runs the paired noise study at frozen angles and shows each condition's shift from ideal (#49)", async () => {
@@ -122,6 +147,7 @@ describe("App in fixture mode", () => {
     // Noise needs frozen angles: copy them from the latest optimized ideal QAOA run.
     await user.click(screen.getByRole("button", { name: /Use angles from the latest optimized QAOA run/ }));
     expect(await screen.findByText(/Copied 2 angles from/)).toBeInTheDocument();
+    await continueTo(user, "review");
     await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
 
     const body = submit.mock.calls[0][0];
@@ -129,8 +155,7 @@ describe("App in fixture mode", () => {
     expect(body.methods.map((m) => m.noise)).toEqual([null, { gate: true, readout: false }, { gate: false, readout: true }, { gate: true, readout: true }]);
     expect(new Set(body.methods.map((m) => m.parameter_source_run_id)).size).toBe(1);
 
-    await user.click(await screen.findByRole("button", { name: "Compare these 4 runs" }, { timeout: 2000 }));
-    expect(await screen.findByText("Shift from ideal at the same angles")).toBeInTheDocument();
+    expect(await screen.findByText("Shift from ideal at the same angles", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText(/only the noise differs/)).toBeInTheDocument();
 
     const gateLink = screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.includes("Gate noise"))!;
@@ -143,7 +168,7 @@ describe("App in fixture mode", () => {
 
   it("draws the simulated circuit of a QAOA run, and settings change how numbers are shown", async () => {
     const { user } = setup();
-    await user.click(await screen.findByRole("button", { name: /^Runs$/ }));
+    await openHistory(user, "All saved runs");
     const saved = await screen.findByRole("region", { name: "Saved runs" });
     await waitFor(() => expect(within(saved).getAllByRole("row").length).toBeGreaterThan(5));
     const qaoaRow = within(saved).getAllByRole("row").find((r) => r.textContent?.startsWith("QAOA"))!;
@@ -158,7 +183,7 @@ describe("App in fixture mode", () => {
     await user.click(screen.getByRole("radio", { name: "0.12" }));
     await user.click(screen.getByRole("radio", { name: "Dark" }));
     expect(document.documentElement).toHaveClass("dark");
-    await user.click(screen.getByRole("button", { name: /^Runs$/ }));
+    await user.click(screen.getByRole("button", { name: "Experiment history" }));          // back to the list, same tab
     const again = await screen.findByRole("region", { name: "Saved runs" });
     await waitFor(() => expect(within(again).getAllByRole("row").length).toBeGreaterThan(5));
     expect(within(again).getAllByRole("row").find((r) => r.textContent?.startsWith("QAOA"))!.textContent).toMatch(/\d\.\d{2}(?!\d)/);
@@ -168,7 +193,7 @@ describe("App in fixture mode", () => {
 
   it("lists saved runs including failed and invalid ones, with unavailable metrics explained", async () => {
     const { user } = setup();
-    await user.click(await screen.findByRole("button", { name: /^Runs$/ }));
+    await openHistory(user, "All saved runs");
     const saved = await screen.findByRole("region", { name: "Saved runs" });
     await waitFor(() => expect(within(saved).getAllByRole("row").length).toBeGreaterThan(8));
     expect(within(saved).getByText("failed", { exact: true }).closest("tr")).toHaveTextContent("failed");
@@ -180,5 +205,45 @@ describe("App in fixture mode", () => {
     expect(screen.getByText(/No clusters: the run returned no partition/)).toBeInTheDocument();
     expect(screen.getAllByText(/not configured/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Synthetic fixture run/)).toBeInTheDocument();
+  });
+
+  it("flags downstream stages for review when an upstream choice changes, without touching results", async () => {
+    const { user } = setup();
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    await continueTo(user, "review");
+    await user.click(screen.getByRole("button", { name: "Run 3 experiments" }));
+    await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 });
+
+    // Go back to Preprocessing from the stepper and change the scaling.
+    await user.click(screen.getByRole("button", { name: /Preprocessing \(complete\)/ }));
+    await user.click(screen.getByRole("radio", { name: /range/ }));
+    expect(screen.getByRole("button", { name: /^Representation \(needs review\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Clustering \(needs review\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Preprocessing \(current step\)/ })).toBeInTheDocument();
+
+    // Review blocks Run until the flagged stages are confirmed again.
+    await user.click(screen.getByRole("button", { name: /Review & run \(/ }));
+    expect(screen.getByRole("button", { name: "Run 3 experiments" })).toBeDisabled();
+    expect(document.getElementById("run-blocked")).toHaveTextContent("Review Representation, Clustering");
+
+    // The completed results are unchanged and say so.
+    await user.click(screen.getByRole("button", { name: /Results \(/ }));
+    expect(await screen.findByText(/You have changed settings since; the results are unchanged/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 })).toBeInTheDocument();
+
+    // Confirm them again: Run is available, the summary shows the new scaling.
+    await user.click(screen.getByRole("button", { name: /Representation \(needs review\)/ }));
+    await continueTo(user, "review");
+    expect(screen.getByRole("button", { name: "Run 3 experiments" })).toBeEnabled();
+    expect(screen.getByRole("region", { name: "Experiment summary" })).toHaveTextContent("Preprocessingrange");
+  });
+
+  it("shows each stage's input and expected output, labelled as not computed", async () => {
+    const { user } = setup();
+    await toStage(user, "representation");
+    await user.click(screen.getByRole("radio", { name: /Classical PCA/ }));
+    expect(screen.getByText("expected · not computed yet")).toBeInTheDocument();
+    expect(screen.getByTestId("expected-output")).toHaveTextContent("40 samples × 30 features → 2 retained components");
   });
 });

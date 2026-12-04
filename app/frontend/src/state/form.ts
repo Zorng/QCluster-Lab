@@ -174,11 +174,6 @@ export type FieldErrors = Partial<Record<string, string>>;
 
 const isInt = (v: number) => Number.isInteger(v);
 
-/** True when the features step can be left: features chosen and PCA settings valid. */
-export function featuresStepValid(errors: FieldErrors): boolean {
-  return !errors.features && !errors.pcaComponents && !errors.reduction && !errors.quantumSeed;
-}
-
 /**
  * Client-side checks mirroring the contract's limits, read from /capabilities and the dataset
  * validation where they exist. The API checks again and must not trust these.

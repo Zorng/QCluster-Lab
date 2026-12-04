@@ -3,6 +3,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
+import { openHistory } from "./test/pipeline";
 import { FixtureApiClient } from "./api/fixtureClient";
 import { formatSeconds } from "./state/format";
 
@@ -29,7 +30,7 @@ describe("break-ui worst cases", () => {
 
   it("pages 1,000 saved runs 50 at a time", async () => {
     const user = app("huge");
-    await user.click(await screen.findByRole("button", { name: /^Runs$/ }));
+    await openHistory(user, "All saved runs");
     expect(await screen.findByText("Showing 50 of 1,000 runs, newest first.")).toBeInTheDocument();
     const saved = screen.getByRole("region", { name: "Saved runs" });
     expect(within(saved).getAllByRole("row")).toHaveLength(51);
@@ -40,14 +41,14 @@ describe("break-ui worst cases", () => {
   it("offers a way forward when there are no runs", async () => {
     const user = app("empty");
     await screen.findByText(/Validation passed/);
-    await user.click(screen.getByRole("button", { name: /^Runs$/ }));
+    await openHistory(user, "All saved runs");
     await user.click(await screen.findByRole("button", { name: "Set up an experiment" }));
-    expect(screen.getByRole("heading", { name: "Preset" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Data" })).toBeInTheDocument();             // the pipeline's first stage
   });
 
   it("labels execution from the record, shows a long failure once, and formats big counts", async () => {
     const user = app("worst");
-    await user.click(await screen.findByRole("button", { name: /^Runs$/ }));
+    await openHistory(user, "All saved runs");
     const saved = await screen.findByRole("region", { name: "Saved runs" });
     await waitFor(() => expect(within(saved).getAllByRole("row").length).toBeGreaterThan(5));
 
@@ -61,11 +62,11 @@ describe("break-ui worst cases", () => {
     await open("futuremethod");
     expect(await screen.findByText("Classical computation · no quantum resources")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Back to runs" }));
+    await user.click(screen.getByRole("button", { name: "Back to all runs" }));
     await open("longerror000");
     expect(await screen.findAllByText(/MemoryError/)).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: "Back to runs" }));
+    await user.click(screen.getByRole("button", { name: "Back to all runs" }));
     await open("deepqaoa0p10");
     expect(await screen.findByText(/1 of 1,000,000 shots/)).toBeInTheDocument();
     expect(screen.getByText(/1 h 30 min 32 s from preprocessing to partition/)).toBeInTheDocument();
