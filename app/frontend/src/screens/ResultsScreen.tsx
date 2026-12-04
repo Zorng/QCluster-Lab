@@ -21,11 +21,12 @@ const COST_NOTES: Record<string, string> = {
 interface Props {
   api: ApiClient;
   runIds: string[];
-  onBack: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   onOpen: (runIds: string[]) => void;
 }
 
-export function ResultsScreen({ api, runIds, onBack, onOpen }: Props) {
+export function ResultsScreen({ api, runIds, onBack, backLabel = "Back to runs", onOpen }: Props) {
   const [runs, setRuns] = useState<Loadable<RunEnvelope[]>>({ status: "loading" });
   useEffect(() => {
     let cancelled = false;
@@ -39,9 +40,11 @@ export function ResultsScreen({ api, runIds, onBack, onOpen }: Props) {
 
   return (
     <>
-      <Button variant="ghost" size="sm" className="press -ml-2 text-muted-foreground" onClick={onBack}>
-        <ArrowLeft className="size-4" aria-hidden="true" />Back to runs
-      </Button>
+      {onBack && (
+        <Button variant="ghost" size="sm" className="press -ml-2 text-muted-foreground" onClick={onBack}>
+          <ArrowLeft className="size-4" aria-hidden="true" />{backLabel}
+        </Button>
+      )}
       {runs.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading results…</p>}
       {runs.status === "error" && <p role="alert" className="reason text-sm text-destructive">Could not load the results: {runs.message}</p>}
       {runs.status === "ready" && runs.data.length === 1 && <RunDetail api={api} run={runs.data[0]} onOpen={onOpen} />}
@@ -449,7 +452,12 @@ function noiseRows(runs: RunEnvelope[]): Row[] {
   ];
 }
 
-function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
+const METHOD_ORDER = ["kmeans", "spectral", "qaoa"];
+const rank = (method: string) => (METHOD_ORDER.indexOf(method) + 4) % 4;   // unknown methods last
+
+function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
+  // K-Means, then spectral clustering, then QAOA (stable within a method).
+  const runs = [...given].sort((a, b) => rank(a.method) - rank(b.method));
   const extra = noiseRows(runs);
   const paired = extra.length > 0 && isPaired(runs);
   // When runs differ in noise, what noise changes comes first; the clustering rows follow.

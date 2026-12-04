@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { FixtureApiClient } from "../api/fixtureClient";
 import type { Scenario } from "../api/fixtureClient";
+import { openHistory, toStage } from "../test/pipeline";
 
 // Fixture mode serves the backend reader's output over trimmed REAL exports (#65).
 async function openStudies(scenario: Scenario = "demo") {
   const user = userEvent.setup();
   render(<App api={new FixtureApiClient({ delayMs: 0, scenario })} pollIntervalMs={5} />);
-  await user.click(await screen.findByRole("button", { name: "Saved studies" }));
+  await openHistory(user, "Saved studies");
   await screen.findByRole("heading", { name: "Saved studies" });
   return user;
 }
@@ -95,7 +96,8 @@ describe("Saved studies (#65)", () => {
   it("keeps saved studies separate from submitting a quantum-assisted PCA run (#72)", async () => {
     const user = await openStudies();
     expect(region(/Full-feature PCA through clustering/)).toBeInTheDocument();     // browse saved results here…
-    await user.click(screen.getByRole("button", { name: /^Features/ }));
-    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeEnabled(); // …and submit new runs there
+    await user.click(screen.getByRole("button", { name: "New experiment" }));
+    await toStage(user, "representation");
+    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeEnabled(); // …and submit new runs in the pipeline
   });
 });

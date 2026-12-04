@@ -8,6 +8,7 @@ import capabilitiesJson from "../fixtures/capabilities.json";
 import { ApiError, type Capabilities, type Comparison } from "../api/types";
 import { defaultForm, serializeForm, validateForm } from "../state/form";
 import { RunsScreen } from "./RunsScreen";
+import { continueTo, toStage } from "../test/pipeline";
 
 const capabilities = capabilitiesJson as Capabilities;
 const features = Array.from({ length: 30 }, (_, i) => `f${i}`);
@@ -18,11 +19,8 @@ function setup(api = new FixtureApiClient({ delayMs: 0 })) {
   return { api, user };
 }
 
-/** Continue only once validation has passed: the button is disabled until then (no race on a cold start). */
-async function toFeatures(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/Validation passed/, {}, { timeout: 5000 });
-  await user.click(screen.getByRole("button", { name: "Continue to features" }));
-}
+/** The Representation stage, where the reduction is chosen (waits for validation: no cold-start race). */
+const toFeatures = (user: ReturnType<typeof userEvent.setup>) => toStage(user, "representation");
 
 async function chooseQuantumPca(user: ReturnType<typeof userEvent.setup>) {
   await toFeatures(user);
@@ -39,6 +37,8 @@ describe("quantum-assisted PCA (#72)", () => {
     expect(screen.getByText(/1,048,576 discovery shots/)).toBeInTheDocument();
     expect(screen.getByText(/never falls back to classical PCA/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Retained dimensions" })).toHaveValue("2");
+    // Expected output, before anything runs: fitted on every row, the clustered subset's rows used.
+    expect(screen.getByTestId("expected-output")).toHaveTextContent("569 samples × 30 features → 2 measured components (simulated)");
   });
 
   it("is shown as unavailable when the server does not support it", async () => {
@@ -71,12 +71,12 @@ describe("quantum-assisted PCA (#72)", () => {
     const { api, user } = setup();
     const submit = vi.spyOn(api, "submitRuns");
     await chooseQuantumPca(user);
-    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await continueTo(user, "clustering");
     expect(screen.getByText(/2 dimensions fitted on the/)).toBeInTheDocument();
+    await continueTo(user, "review");
     await user.dblClick(screen.getByRole("button", { name: "Run 2 experiments" }));
     expect(submit).toHaveBeenCalledTimes(1);                                    // no accidental duplicate
-    await user.click(await screen.findByRole("button", { name: "Compare these 2 runs" }, { timeout: 3000 }));
-    await screen.findByRole("heading", { name: "Comparison" });
+    await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 });
     await user.click(screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("K-Means"))!);
     expect(await screen.findByRole("heading", { name: /, using quantum-assisted PCA coordinates \(k = 2, fitted on 569 samples\)/ })).toBeInTheDocument();
     const fit = screen.getByRole("region", { name: "Representation fit" });
@@ -95,11 +95,11 @@ describe("quantum-assisted PCA (#72)", () => {
       field: "preprocessing.pca_components",
     }));
     await chooseQuantumPca(user);
-    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await continueTo(user, "review");
     await user.click(screen.getByRole("button", { name: "Run 2 experiments" }));
     const alert = await screen.findByText(/Submission failed:/);
     expect(alert).toHaveTextContent("Quantum-assisted PCA keeps 2 or 4 components. You selected 3. (preprocessing.pca_components) [422 limit_exceeded]");
-    expect(screen.getByRole("heading", { name: "Experiment" })).toBeInTheDocument();   // still on the form, nothing queued
+    expect(screen.getByRole("heading", { name: "Review & run" })).toBeInTheDocument();  // still on the review, nothing queued
     expect(screen.getByRole("button", { name: "Run 2 experiments" })).toBeEnabled();
   });
 

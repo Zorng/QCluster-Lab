@@ -21,9 +21,14 @@ interface Props {
   onOpen: (runIds: string[]) => void;
   /** Where the empty state sends the user. */
   onNewExperiment?: () => void;
+  /** Called once every run has finished, with the runs that saved a record (the experiment's results). */
+  onFinished?: (runIds: string[]) => void;
+  /** The list of every saved run below the experiment (default on). */
+  showSaved?: boolean;
+  title?: string;
 }
 
-export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExperiment }: Props) {
+export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExperiment, onFinished, showSaved = true, title }: Props) {
   const [statuses, setStatuses] = useState<RunStatus[] | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Loadable<RunSummaryRow[]>>({ status: "loading" });
@@ -51,7 +56,13 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
 
   usePolling(poll, pollIntervalMs, comparisonId !== null && !allFinished);
 
+  const finishedKey = allFinished ? comparable.map((s) => s.run_id).join(",") : null;
   useEffect(() => {
+    if (finishedKey !== null) onFinished?.(finishedKey ? finishedKey.split(",") : []);
+  }, [finishedKey, onFinished]);
+
+  useEffect(() => {
+    if (!showSaved) return;
     let cancelled = false;
     setSaved({ status: "loading" });
     api.listRuns().then(
@@ -59,13 +70,14 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
       (error) => !cancelled && setSaved({ status: "error", message: describeError(error) }),
     );
     return () => { cancelled = true; };
-  }, [api, allFinished, reload]);
+  }, [api, allFinished, reload, showSaved]);
 
   return (
     <>
       {comparisonId && (
-        <Section title={`Comparison ${comparisonId}`} id="current-title"
-          description={statuses ? `${statuses.filter((x) => FINISHED.has(x.state)).length} of ${statuses.length} runs finished` : undefined}>
+        <Section title={title ?? `Comparison ${comparisonId}`} id="current-title"
+          description={<>{statuses ? `${statuses.filter((x) => FINISHED.has(x.state)).length} of ${statuses.length} runs finished` : "Checking…"}
+            {title && <> · <code className="font-mono text-xs" title="Comparison ID">{comparisonId}</code></>}</>}>
           {api.mode === "fixture" && (
             <p className={`${muted} mb-3`}>
               Fixture mode: these are saved example records, not runs of your settings. Each results page
@@ -106,7 +118,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
                 </tbody>
               </table>
             )}
-            {allFinished && statuses!.length > 0 && comparable.length > 1 && (
+            {!onFinished && allFinished && statuses!.length > 0 && comparable.length > 1 && (
               <div className="mt-4 flex justify-end">
                 <Button className="press" onClick={() => onOpen(comparable.map((s) => s.run_id))}>Compare these {comparable.length} runs</Button>
               </div>
@@ -118,7 +130,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
         </Section>
       )}
 
-      <Section title="Saved runs" id="saved-title">
+      {showSaved && <Section title="Saved runs" id="saved-title">
         {saved.status === "loading" && <p role="status" className={muted}>Loading saved runs…</p>}
         {saved.status === "error" && (
           <div role="alert" className="space-y-3">
@@ -180,7 +192,7 @@ export function RunsScreen({ api, comparisonId, pollIntervalMs, onOpen, onNewExp
             )}
           </>
         )}
-      </Section>
+      </Section>}
     </>
   );
 }

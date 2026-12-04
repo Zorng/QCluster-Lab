@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
+import { continueTo, toStage } from "./test/pipeline";
 import { HttpApiClient } from "./api/httpClient";
 import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest } from "./api/types";
 
@@ -29,15 +30,16 @@ describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)"
     const user = userEvent.setup();
     render(<App api={api} pollIntervalMs={250} />);
 
-    expect(await screen.findByText(/Live: runs execute on the backend/)).toBeInTheDocument();
-    // Wait for the real validation: the Continue button is disabled until it has passed.
+    await user.click(screen.getByRole("button", { name: "Live" }));
+    expect(screen.getByRole("note")).toHaveTextContent("Runs execute on the backend.");
+    // Wait for the real validation: Continue is disabled until it has passed.
     await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
-    await user.click(screen.getByRole("button", { name: "Continue to features" }));
-    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await toStage(user, "clustering");
     await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    await continueTo(user, "review");
     await user.click(screen.getByRole("button", { name: "Run 3 experiments" }));
-    await user.click(await screen.findByRole("button", { name: "Compare these 3 runs" }, { timeout: 120000 }));
-    await screen.findByRole("heading", { name: "Comparison" });
+    // Grouped results: the comparison appears by itself once every run has finished.
+    await screen.findByRole("heading", { name: "Comparison" }, { timeout: 120000 });
 
     // What the UI sent, what came back, and what the backend saved.
     expect(submit).toHaveBeenCalledTimes(1);
@@ -73,7 +75,7 @@ describe.skipIf(!url || !resultsDir)("live UI against the FastAPI backend (#26)"
     }
 
     // What the comparison table shows is what the records say.
-    const table = screen.getByRole("table");
+    const table = within(screen.getByRole("region", { name: "Comparison" })).getByRole("table");   // the runs list sits below it
     const silhouetteRow = within(table).getByRole("rowheader", { name: "Silhouette" }).closest("tr")!;
     for (const run of response.runs as { run_id: string }[]) {
       const value = (await api.getRun(run.run_id)).record.metrics.silhouette.value;
@@ -87,7 +89,8 @@ describe.skipIf(!url || !studiesDir)("live saved studies against the FastAPI bac
     const api = new HttpApiClient(url!);
     const user = userEvent.setup();
     render(<App api={api} pollIntervalMs={250} />);
-    await user.click(await screen.findByRole("button", { name: "Saved studies" }, { timeout: 15000 }));
+    await user.click(await screen.findByRole("button", { name: "Experiment history" }, { timeout: 15000 }));
+    await user.click(await screen.findByRole("tab", { name: "Saved studies" }));
     const kinds = await api.listStudies();
     const studies = kinds.flatMap((k) => k.studies.map((s) => ({ ...s, title: k.title })));
     expect(studies.length).toBeGreaterThan(0);
@@ -125,12 +128,11 @@ describe.skipIf(!url || !resultsDir)("live quantum-assisted PCA through the UI (
     const user = userEvent.setup();
     render(<App api={api} pollIntervalMs={250} />);
     await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
-    await user.click(screen.getByRole("button", { name: "Continue to features" }));
+    await toStage(user, "representation");
     await user.click(screen.getByRole("radio", { name: /Quantum-assisted PCA/ }));
-    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await continueTo(user, "review");
     await user.click(screen.getByRole("button", { name: "Run 2 experiments" }));                // K-Means + spectral
-    await user.click(await screen.findByRole("button", { name: "Compare these 2 runs" }, { timeout: 120000 }));
-    await screen.findByRole("heading", { name: "Comparison" });
+    await screen.findByRole("heading", { name: "Comparison" }, { timeout: 120000 });
     expect(submit.mock.calls[0][0].preprocessing).toMatchObject({ pca_method: "quantum", pca_components: 2 });
 
     const response = await submit.mock.results[0].value;

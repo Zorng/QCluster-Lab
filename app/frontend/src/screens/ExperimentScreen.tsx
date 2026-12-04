@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { METHOD_LABELS, describeError } from "../state/format";
 import {
-  NOISE_LABELS, OPTIMIZER_LABELS, PRESETS, applyPreset, noiseSupported, runCount, type Optimizer, type FieldErrors, type FormState, type PresetId,
+  NOISE_LABELS, OPTIMIZER_LABELS, PRESETS, applyPreset, noiseSupported, qaoaMaxSamples, runCount, type Optimizer, type FieldErrors, type FormState, type PresetId,
 } from "../state/form";
 
 interface Props {
@@ -18,6 +18,8 @@ interface Props {
   submitError: string | null;
   onChange: (next: FormState) => void;
   onSubmit: () => void;
+  /** In the guided pipeline the Run bar lives in "Review & run"; the Clustering stage hides it. */
+  showRunBar?: boolean;
 }
 
 type Group = "graph" | "kmeans" | "qaoa";
@@ -30,8 +32,7 @@ const NOISE_HELP: Record<NoiseCondition, string> = {
 };
 const checkRow = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
 
-export function ExperimentScreen({ api, capabilities, form, errors, submitting, submitError, onChange, onSubmit }: Props) {
-  const count = runCount(form);
+export function ExperimentScreen({ api, capabilities, form, errors, submitting, submitError, onChange, onSubmit, showRunBar = true }: Props) {
   const valid = Object.keys(errors).length === 0;
   const methodOption = (id: MethodId) => capabilities?.options.find((o) => o.area === "method" && o.id === id);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => onChange({ ...form, [key]: value });
@@ -41,9 +42,6 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
   const usesGraph = form.methods.spectral || form.methods.qaoa;
   const q = form.qaoa;
   const [lookup, setLookup] = useState<{ text: string; warn?: string } | null>(null);
-  // Why Run is disabled: the exact messages, deduplicated, in the order the form shows them.
-  const blockers = [...new Set(Object.values(errors).filter(Boolean) as string[])];
-  const noiseLimitBlocks = /noise supports up to/i.test(errors.nSamples ?? "");
 
   /** Copy the angles of the most recent optimized, ideal QAOA run (for frozen-angle noise runs). */
   const useLatestAngles = async () => {
@@ -78,7 +76,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (valid && !submitting) onSubmit(); }} className="space-y-5">
+    <form onSubmit={(e) => { e.preventDefault(); if (showRunBar && valid && !submitting) onSubmit(); }} className="space-y-5">
       <Section title="Preset" id="preset-title" description="Start from a prepared setup, then adjust anything below.">
         <div className="grid gap-3 md:grid-cols-3">
           {(Object.keys(PRESETS) as PresetId[]).map((id) => {
@@ -122,7 +120,15 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
                     onChange={(e) => set("methods", { ...form.methods, [id]: e.target.checked })} />
                   <span className="text-sm">
                     <span className="font-medium">{METHOD_LABELS[id]}</span>
-                    {id === "qaoa" && <span className="text-muted-foreground"> (simulation, one qubit per sample)</span>}
+                    {id === "qaoa" && (
+                      <>
+                        <span className="text-muted-foreground"> (simulation, one qubit per sample)</span>
+                        <span className={cn("block text-xs", checked && form.nSamples > qaoaMaxSamples(capabilities) ? "text-destructive" : "text-muted-foreground")}>
+                          Up to {qaoaMaxSamples(capabilities)} samples; noise conditions up to 8.
+                          {checked && form.nSamples > qaoaMaxSamples(capabilities) ? ` Your subset has ${form.nSamples}.` : ""}
+                        </span>
+                      </>
+                    )}
                     {!supported && <span className="text-muted-foreground"> — {option?.reason ?? "not available"}</span>}
                   </span>
                 </label>
@@ -282,27 +288,54 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
         </div>
       </details>
 
-      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur">
-        {submitError && <p role="alert" className="reason mr-auto text-sm text-destructive">Submission failed: {submitError}</p>}
-        {!valid && (
-          <div id="run-blocked" className="mr-auto min-w-0 space-y-1 text-sm">
-            <p className="font-medium text-destructive">Run is disabled:</p>
-            <ul className="reason list-disc space-y-0.5 pl-5 text-destructive">
-              {blockers.slice(0, 3).map((message) => <li key={message}>{message}</li>)}
-              {blockers.length > 3 && <li className="list-none text-muted-foreground">and {blockers.length - 3} more, shown next to their settings</li>}
-            </ul>
-            {noiseLimitBlocks && (
-              <Button type="button" variant="outline" size="sm" className="press mt-1"
-                onClick={() => onChange(applyPreset(form, "noise_study", capabilities))}>
-                <Gauge className="size-4" aria-hidden="true" />Use the Noise study preset (8 samples)
-              </Button>
-            )}
-          </div>
-        )}
-        <Button type="submit" className="press" disabled={!valid || submitting} aria-describedby={!valid ? "run-blocked" : undefined}>
-          {submitting ? "Submitting…" : `Run ${count} experiment${count === 1 ? "" : "s"}`}
-        </Button>
-      </div>
+      {!showRunBar && /noise supports up to/i.test(errors.nSamples ?? "") && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+          <p className="reason flex-1 text-destructive">{errors.nSamples}</p>
+          <Button type="button" variant="outline" size="sm" className="press"
+            onClick={() => onChange(applyPreset(form, "noise_study", capabilities))}>
+            <Gauge className="size-4" aria-hidden="true" />Use the Noise study preset (8 samples)
+          </Button>
+        </div>
+      )}
+      {showRunBar && (
+        <RunBar form={form} errors={errors} capabilities={capabilities} submitting={submitting} submitError={submitError}
+          onChange={onChange} sticky />
+      )}
     </form>
+  );
+}
+
+/** Why Run is disabled (exact messages), the noise-limit shortcut, and the Run button. */
+export function RunBar({ form, errors, capabilities, submitting, submitError, onChange, sticky = false }: {
+  form: FormState; errors: FieldErrors; capabilities: Capabilities | null; submitting: boolean; submitError: string | null;
+  onChange: (next: FormState) => void; sticky?: boolean;
+}) {
+  const count = runCount(form);
+  const valid = Object.keys(errors).length === 0;
+  const blockers = [...new Set(Object.values(errors).filter(Boolean) as string[])];
+  const noiseLimitBlocks = /noise supports up to/i.test(errors.nSamples ?? "");
+  return (
+    <div className={cn("flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur",
+      sticky && "sticky bottom-3 z-20")}>
+      {submitError && <p role="alert" className="reason mr-auto text-sm text-destructive">Submission failed: {submitError}</p>}
+      {!valid && (
+        <div id="run-blocked" className="mr-auto min-w-0 space-y-1 text-sm">
+          <p className="font-medium text-destructive">Run is disabled:</p>
+          <ul className="reason list-disc space-y-0.5 pl-5 text-destructive">
+            {blockers.slice(0, 3).map((message) => <li key={message}>{message}</li>)}
+            {blockers.length > 3 && <li className="list-none text-muted-foreground">and {blockers.length - 3} more, shown next to their settings</li>}
+          </ul>
+          {noiseLimitBlocks && (
+            <Button type="button" variant="outline" size="sm" className="press mt-1"
+              onClick={() => onChange(applyPreset(form, "noise_study", capabilities))}>
+              <Gauge className="size-4" aria-hidden="true" />Use the Noise study preset (8 samples)
+            </Button>
+          )}
+        </div>
+      )}
+      <Button type="submit" className="press" disabled={!valid || submitting} aria-describedby={!valid ? "run-blocked" : undefined}>
+        {submitting ? "Submitting…" : `Run ${count} experiment${count === 1 ? "" : "s"}`}
+      </Button>
+    </div>
   );
 }

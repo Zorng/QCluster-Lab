@@ -1,34 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Atom, Database, FlaskConical, Library, ListChecks, Menu, Settings as SettingsIcon, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Atom, FlaskConical, History, Menu, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
 import { createApiClient } from "./api";
-import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation, type RunSummaryRow, type StudyKind } from "./api/types";
-import { FixtureBanner, StatusBadge } from "./components/common";
-import { Badge } from "@/components/ui/badge";
+import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation } from "./api/types";
+import { ModeIndicator, SimulationIndicator } from "./components/Indicators";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { METHOD_LABELS, humanReason } from "./state/format";
 import { DataToggle } from "./components/DataToggle";
 import { DatasetScreen } from "./screens/DatasetScreen";
 import { ExperimentScreen } from "./screens/ExperimentScreen";
-import { FeaturesScreen } from "./screens/FeaturesScreen";
-import { ResultsScreen } from "./screens/ResultsScreen";
-import { RunsScreen } from "./screens/RunsScreen";
+import { HistoryScreen, type HistoryView } from "./screens/HistoryScreen";
+import { ExperimentResults, ExperimentSummary, ReviewStage, StageFrame, Stepper } from "./screens/Pipeline";
 import { SettingsScreen } from "./screens/SettingsScreen";
-import { StudiesScreen, StudyDetailScreen } from "./screens/StudiesScreen";
+import { FeatureSelection, RepresentationStage, ScalingStage } from "./screens/stages";
 import { SettingsContext, loadSettings, saveSettings, type Settings } from "./state/settings";
 import { describeError } from "./state/format";
-import { defaultForm, featuresStepValid, serializeForm, validateForm, type FormState } from "./state/form";
+import { defaultForm, serializeForm, validateForm, type FormState } from "./state/form";
+import {
+  STAGES, STAGE_LABELS, configFingerprint, errorsFor, freshWizard, summaryItems, upstreamFingerprint,
+  type Stage, type WizardState,
+} from "./state/experiment";
+import { loadExperiments, rememberExperiment, type ExperimentEntry } from "./state/history";
 import type { Loadable } from "./state/loadable";
 
-type Step = "dataset" | "features" | "experiment" | "runs" | "results" | "settings" | "studies" | "study";
-const STEPS: { id: Exclude<Step, "results" | "settings" | "studies" | "study">; label: string; icon: LucideIcon }[] = [
-  { id: "dataset", label: "Dataset", icon: Database },
-  { id: "features", label: "Features", icon: SlidersHorizontal },
-  { id: "experiment", label: "Experiment", icon: FlaskConical },
-  { id: "runs", label: "Runs", icon: ListChecks },
+type View = "pipeline" | "history" | "settings";
+const NAV: { id: View; label: string; icon: LucideIcon }[] = [
+  { id: "pipeline", label: "New experiment", icon: FlaskConical },
+  { id: "history", label: "Experiment history", icon: History },
+  { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
-const TITLES: Record<Step, string> = { dataset: "Dataset", features: "Features", experiment: "Experiment", runs: "Runs", results: "Results", settings: "Settings",
-  studies: "Saved studies", study: "Saved study" };
 
 function newKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `key-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -36,7 +36,11 @@ function newKey(): string {
 
 export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; pollIntervalMs?: number }) {
   const api = useMemo(() => injected ?? createApiClient(), [injected]);
-  const [step, setStep] = useState<Step>("dataset");
+  const [view, setView] = useState<View>("pipeline");
+  const [wizard, setWizard] = useState<WizardState>(freshWizard);
+  const [historyView, setHistoryView] = useState<HistoryView>({ kind: "list", tab: "experiments" });
+  // Live experiments are remembered in this browser; fixture replays only for the session.
+  const [experiments, setExperiments] = useState<ExperimentEntry[]>(() => (api.mode === "live" ? loadExperiments().filter((e) => e.mode === "live") : []));
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [datasets, setDatasets] = useState<Loadable<DatasetSummary[]>>({ status: "loading" });
   const [datasetId, setDatasetId] = useState("wdbc");
@@ -46,10 +50,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [comparisonId, setComparisonId] = useState<string | null>(null);
-  const [resultIds, setResultIds] = useState<string[]>([]);
-  const [recent, setRecent] = useState<RunSummaryRow[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [openStudy, setOpenStudy] = useState<{ kind: StudyKind; id: string } | null>(null);
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const runDefaults = useRef(settings.runDefaults);
   runDefaults.current = settings.runDefaults;
@@ -74,19 +75,20 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   const mainRef = useRef<HTMLElement>(null);
   const shownScreen = useRef<string | null>(null);
 
-  // After a step change, move focus to the new screen's first heading (screen readers and keyboards
+  // After a screen or stage change, move focus to its first heading (screen readers and keyboards
   // otherwise stay on the button that was pressed). Not on first load, so the page isn't scrolled.
   // Keyed on the screen actually shown, so StrictMode's double effect run cannot count as a change.
+  const screenKey = view === "pipeline" ? `pipeline:${wizard.current}`
+    : view === "history" ? `history:${JSON.stringify(historyView)}` : view;
   useEffect(() => {
-    const screen = `${step}:${resultIds.join(",")}:${openStudy?.id ?? ""}`;
     const first = shownScreen.current === null;
-    if (shownScreen.current === screen) return;
-    shownScreen.current = screen;
+    if (shownScreen.current === screenKey) return;
+    shownScreen.current = screenKey;
     if (first) return;
     const heading = mainRef.current?.querySelector<HTMLElement>("h2");
     heading?.setAttribute("tabindex", "-1");
     heading?.focus();
-  }, [step, resultIds, openStudy]);
+  }, [screenKey]);
 
   useEffect(() => {
     api.getCapabilities().then(setCapabilities, () => setCapabilities(null));
@@ -95,13 +97,6 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
       (error) => setDatasets({ status: "error", message: describeError(error) }),
     );
   }, [api]);
-
-  // Recent runs for the sidebar: refreshed when the user reaches Runs or Results.
-  useEffect(() => {
-    let cancelled = false;
-    api.listRuns().then((rows) => !cancelled && setRecent(rows.slice(0, 8)), () => undefined);
-    return () => { cancelled = true; };
-  }, [api, step === "runs" || step === "results"]);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,6 +107,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
         if (cancelled) return;
         setValidation({ status: "ready", data });
         keyRef.current = null;   // a replaced form is a new request
+        setWizard((w) => ({ ...w, confirmed: {} }));   // a new dataset is configured from the start
         if (data.valid) setForm(defaultForm(data.features.map((f) => f.name), datasetId, runDefaults.current));
       },
       (error) => !cancelled && setValidation({ status: "error", message: describeError(error) }),
@@ -119,9 +115,9 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     return () => { cancelled = true; };
   }, [api, datasetId, attempt]);
 
-  const allFeatures = useMemo(
-    () => (validation.status === "ready" ? validation.data.features.map((f) => f.name) : []), [validation]);
-  const referenceColumn = validation.status === "ready" ? validation.data.reference?.name : undefined;
+  const validated = validation.status === "ready" ? validation.data : null;
+  const allFeatures = useMemo(() => validated?.features.map((f) => f.name) ?? [], [validated]);
+  const referenceColumn = validated?.reference?.name;
   const errors = useMemo(
     () => (form ? validateForm(form, allFeatures, capabilities, referenceColumn) : {}),
     [form, allFeatures, capabilities, referenceColumn]);
@@ -129,6 +125,32 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     keyRef.current = null;          // a changed request needs a new idempotency key
     setSubmitError(null);
     setForm(next);
+  };
+
+  const go = (target: View) => { setView(target); setMenuOpen(false); };
+  /** The sidebar's Experiment history returns to the list, on the tab last used. */
+  const goNav = (target: View) => {
+    if (target === "history") {
+      setHistoryView((v) => (v.kind === "list" ? v
+        : { kind: "list", tab: v.kind === "runs" ? "runs" : v.kind === "study" ? "studies" : "experiments" }));
+    }
+    go(target);
+  };
+  const openStage = (stage: Stage) => { setWizard((w) => ({ ...w, current: stage })); go("pipeline"); };
+  /** Continue: confirm this stage against everything upstream of it, then open the next. */
+  const confirmAndNext = (stage: Stage) => {
+    if (!form) return;
+    const next = STAGES[STAGES.indexOf(stage) + 1];
+    setWizard((w) => ({ ...w, current: next, confirmed: { ...w.confirmed, [stage]: upstreamFingerprint(stage, form) } }));
+  };
+  const back = (stage: Stage) => setWizard((w) => ({ ...w, current: STAGES[Math.max(0, STAGES.indexOf(stage) - 1)] }));
+
+  const startOver = () => {
+    if (validated?.valid) setForm(defaultForm(allFeatures, datasetId, runDefaults.current));
+    keyRef.current = null;
+    setSubmitError(null);
+    setComparisonId(null);
+    setWizard(freshWizard());
   };
 
   const submit = async () => {
@@ -140,8 +162,14 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     try {
       const response = await api.submitRuns(serializeForm(form, allFeatures), keyRef.current);
       keyRef.current = null;
+      const entry: ExperimentEntry = {
+        comparison_id: response.comparison_id, submitted_at: new Date().toISOString(), mode: api.mode,
+        summary: summaryItems(form, validated).map(([, label, value]) => [label, value]), run_count: response.runs.length,
+      };
+      setExperiments((list) => (api.mode === "live" ? rememberExperiment(entry) : [entry, ...list]));
       setComparisonId(response.comparison_id);
-      setStep("runs");
+      setWizard((w) => ({ ...w, current: "results", submitted: configFingerprint(form),
+        confirmed: { ...w.confirmed, review: upstreamFingerprint("review", form) } }));
     } catch (error) {
       if (error instanceof ApiError) keyRef.current = null;
       setSubmitError(describeError(error));
@@ -151,57 +179,31 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     }
   };
 
-  const available = (target: Step) =>
-    target === "dataset" || target === "runs" ||
-    (form !== null && (target === "features" || (target === "experiment" && featuresStepValid(errors))));
-
-  const go = (target: Step) => { setStep(target); setMenuOpen(false); };
-  const openRuns = (ids: string[]) => { setResultIds(ids); go("results"); };
+  const openExperiment = useCallback((entry: ExperimentEntry) => { setHistoryView({ kind: "experiment", entry }); go("history"); }, []);
   const devToggle = api.mode === "fixture" && import.meta.env.DEV;
+  const stage = wizard.current;
 
   const sidebar = (
     <>
-      <nav aria-label="Workflow" className="space-y-0.5 p-2">
-        <ol className="space-y-0.5">
-          {STEPS.map((s, i) => {
-            const current = step === s.id || (s.id === "runs" && step === "results");
-            return (
-              <li key={s.id}>
-                <button type="button" aria-current={current ? "step" : undefined} disabled={!available(s.id)} onClick={() => go(s.id)}
-                  className={cn("press flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45",
-                    current ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground")}>
-                  <s.icon className="size-4" aria-hidden="true" />
-                  <span>{s.label}</span>
-                  <span className="ml-auto text-xs tabular text-muted-foreground" aria-hidden="true">{i + 1}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        <button type="button" aria-current={step === "studies" || step === "study" ? "page" : undefined} onClick={() => go("studies")}
-          className={cn("press mt-2 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm",
-            step === "studies" || step === "study" ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
-          <Library className="size-4" aria-hidden="true" /><span>Saved studies</span>
-        </button>
-        <button type="button" aria-current={step === "settings" ? "page" : undefined} onClick={() => go("settings")}
-          className={cn("press mt-2 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm",
-            step === "settings" ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
-          <SettingsIcon className="size-4" aria-hidden="true" /><span>Settings</span>
-        </button>
+      <nav aria-label="Main" className="space-y-0.5 p-2">
+        {NAV.map((item) => (
+          <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => goNav(item.id)}
+            className={cn("press flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm",
+              view === item.id ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+            <item.icon className="size-4" aria-hidden="true" /><span>{item.label}</span>
+          </button>
+        ))}
       </nav>
-      {recent.length > 0 && (
+      {experiments.length > 0 && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <div className="px-3 pb-1.5 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent runs</div>
-          <ul className="space-y-0.5" aria-label="Recent runs">
-            {recent.map((row) => (
-              <li key={row.run_id}>
-                <button type="button" onClick={() => openRuns([row.run_id])} aria-current={step === "results" && resultIds.length === 1 && resultIds[0] === row.run_id ? "page" : undefined}
-                  className="press w-full rounded-md px-3 py-1.5 text-left hover:bg-muted aria-[current=page]:bg-secondary">
-                  <span className="block text-sm font-medium">{METHOD_LABELS[row.method] ?? humanReason(row.method)}</span>
-                  <span className="mt-0.5 flex items-center justify-between gap-2">
-                    <span className="truncate font-mono text-xs text-muted-foreground" title={row.run_id}>{row.run_id.slice(4, 14)}</span>
-                    <span className="shrink-0 scale-90"><StatusBadge state={row.status} valid={row.valid} /></span>
-                  </span>
+          <div className="px-3 pb-1.5 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent experiments</div>
+          <ul className="space-y-0.5" aria-label="Recent experiments">
+            {experiments.slice(0, 6).map((entry) => (
+              <li key={entry.comparison_id}>
+                <button type="button" onClick={() => openExperiment(entry)}
+                  className="press w-full rounded-md px-3 py-1.5 text-left hover:bg-muted">
+                  <span className="block text-sm font-medium">{entry.run_count} run{entry.run_count === 1 ? "" : "s"} · {new Date(entry.submitted_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{entry.summary.find(([label]) => label === "Clustering")?.[1]}</span>
                 </button>
               </li>
             ))}
@@ -218,11 +220,17 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     </div>
   );
 
+  const title = view === "pipeline" ? `New experiment · ${STAGE_LABELS[stage]}` : view === "history" ? "Experiment history" : "Settings";
+  const dataBlockers = [
+    ...(validation.status !== "ready" ? ["the dataset has not been validated yet."] : validation.data.valid ? [] : ["the dataset failed validation."]),
+    ...errorsFor("data", errors),
+  ];
+
   return (
     <SettingsContext.Provider value={settings}>
     <div className="flex min-h-dvh">
       <a href="#main" className="absolute -top-12 left-2 z-50 rounded-md bg-card px-3 py-2 shadow focus:top-2">Skip to main content</a>
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-card md:flex" aria-label="Sidebar">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-card md:flex" aria-label="Sidebar">
         {brand}
         {sidebar}
       </aside>
@@ -237,48 +245,90 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
             </SheetTrigger>
             <SheetContent side="left" className="flex w-72 flex-col gap-0 p-0">
               <SheetTitle className="sr-only">Menu</SheetTitle>
-              <SheetDescription className="sr-only">Workflow steps and recent runs</SheetDescription>
+              <SheetDescription className="sr-only">Main navigation and recent experiments</SheetDescription>
               {brand}
               {sidebar}
             </SheetContent>
           </Sheet>
-          <h1 className="min-w-0 truncate text-sm text-muted-foreground">
-            <span className="md:hidden">QCluster Lab · </span><span className="font-medium text-foreground">{TITLES[step]}</span>
-          </h1>
+          <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            {api.mode === "fixture"
-              ? <Badge variant="outline" className="hidden border-highlight/40 bg-accent text-accent-foreground sm:inline-flex">Fixture mode</Badge>
-              : <Badge variant="outline" className="hidden border-success/40 bg-success/10 text-success sm:inline-flex">Live API</Badge>}
-            {capabilities?.execution.hardware === false && <Badge variant="secondary">Simulation only</Badge>}
+            <ModeIndicator mode={api.mode} />
+            {capabilities?.execution.hardware === false && <SimulationIndicator />}
           </div>
         </header>
 
-        <main id="main" ref={mainRef} className={cn("mx-auto w-full max-w-6xl flex-1 space-y-5 p-4 md:p-6", devToggle && "pb-20")}>
-          <FixtureBanner mode={api.mode} />
-          {step === "dataset" && (
-            <DatasetScreen datasets={datasets} capabilities={capabilities} selected={datasetId} validation={validation}
-              onSelect={setDatasetId} onRetry={() => setAttempt((n) => n + 1)} onContinue={() => go("features")} />
+        <main id="main" ref={mainRef} className={cn("mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6", devToggle && "pb-20")}>
+          {view === "pipeline" && (
+            <>
+              <Stepper form={form} errors={errors} wizard={wizard} finished={wizard.submitted !== null} onOpen={openStage} />
+              <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_17rem]">
+                <div className="min-w-0 space-y-5">
+                  {stage === "data" && (
+                    form && validated ? (
+                      <StageFrame stage="data" form={form} validation={validated} wizard={wizard} errors={errors}
+                        continueBlockers={dataBlockers} onContinue={() => confirmAndNext("data")} continueLabel="Continue to preprocessing">
+                        <DatasetScreen datasets={datasets} capabilities={capabilities} selected={datasetId} validation={validation}
+                          onSelect={setDatasetId} onRetry={() => setAttempt((n) => n + 1)} />
+                        <FeatureSelection validation={validated} capabilities={capabilities} form={form} errors={errors} onChange={changeForm} />
+                      </StageFrame>
+                    ) : (
+                      <>
+                        <DatasetScreen datasets={datasets} capabilities={capabilities} selected={datasetId} validation={validation}
+                          onSelect={setDatasetId} onRetry={() => setAttempt((n) => n + 1)} />
+                        <div className="flex flex-wrap items-center justify-end gap-3">
+                          <p id="continue-blocked" className="reason text-sm text-muted-foreground">Continue is disabled: {dataBlockers[0]}</p>
+                          <Button className="press" disabled aria-describedby="continue-blocked">Continue to preprocessing</Button>
+                        </div>
+                      </>
+                    )
+                  )}
+                  {stage === "preprocessing" && form && validated && (
+                    <StageFrame stage="preprocessing" form={form} validation={validated} wizard={wizard} errors={errors}
+                      continueBlockers={errorsFor("preprocessing", errors)} onBack={() => back("preprocessing")}
+                      onContinue={() => confirmAndNext("preprocessing")} continueLabel="Continue to representation">
+                      <ScalingStage validation={validated} capabilities={capabilities} form={form} errors={errors} onChange={changeForm} />
+                    </StageFrame>
+                  )}
+                  {stage === "representation" && form && validated && (
+                    <StageFrame stage="representation" form={form} validation={validated} wizard={wizard} errors={errors}
+                      continueBlockers={errorsFor("representation", errors)} onBack={() => back("representation")}
+                      onContinue={() => confirmAndNext("representation")} continueLabel="Continue to clustering">
+                      <RepresentationStage validation={validated} capabilities={capabilities} form={form} errors={errors} onChange={changeForm} />
+                    </StageFrame>
+                  )}
+                  {stage === "clustering" && form && validated && (
+                    <StageFrame stage="clustering" form={form} validation={validated} wizard={wizard} errors={errors}
+                      continueBlockers={errorsFor("clustering", errors)} onBack={() => back("clustering")}
+                      onContinue={() => confirmAndNext("clustering")} continueLabel="Continue to review">
+                      <ExperimentScreen api={api} capabilities={capabilities} form={form} errors={errors} submitting={submitting}
+                        submitError={submitError} onChange={changeForm} onSubmit={() => undefined} showRunBar={false} />
+                    </StageFrame>
+                  )}
+                  {stage === "review" && form && validated && (
+                    <StageFrame stage="review" form={form} validation={validated} wizard={wizard} errors={{}} continueBlockers={[]}
+                      onBack={() => back("review")}>
+                      <ReviewStage form={form} validation={validated} errors={errors} wizard={wizard} allFeatures={allFeatures}
+                        capabilities={capabilities} submitting={submitting} submitError={submitError} onChange={changeForm}
+                        onSubmit={() => void submit()} onOpen={openStage} />
+                    </StageFrame>
+                  )}
+                  {stage === "results" && comparisonId && (
+                    <ExperimentResults api={api} comparisonId={comparisonId} pollIntervalMs={pollIntervalMs}
+                      changedSince={!!form && wizard.submitted !== configFingerprint(form)} onEdit={() => openStage("review")} />
+                  )}
+                </div>
+                {form && (
+                  <ExperimentSummary form={form} validation={validated} errors={errors} wizard={wizard} onOpen={openStage}
+                    onStartOver={startOver} className="order-first xl:sticky xl:top-20 xl:order-none" />
+                )}
+              </div>
+            </>
           )}
-          {step === "features" && form && validation.status === "ready" && (
-            <FeaturesScreen validation={validation.data} capabilities={capabilities} form={form} errors={errors}
-              onChange={changeForm} onContinue={() => go("experiment")} />
+          {view === "history" && (
+            <HistoryScreen api={api} experiments={experiments} view={historyView} onView={setHistoryView}
+              pollIntervalMs={pollIntervalMs} onNewExperiment={() => go("pipeline")} />
           )}
-          {step === "experiment" && form && (
-            <ExperimentScreen api={api} capabilities={capabilities} form={form} errors={errors} submitting={submitting}
-              submitError={submitError} onChange={changeForm} onSubmit={() => void submit()} />
-          )}
-          {step === "runs" && (
-            <RunsScreen api={api} comparisonId={comparisonId} pollIntervalMs={pollIntervalMs} onOpen={openRuns}
-              onNewExperiment={form ? () => go("experiment") : undefined} />
-          )}
-          {step === "results" && (
-            <ResultsScreen api={api} runIds={resultIds} onBack={() => go("runs")} onOpen={(ids) => setResultIds(ids)} />
-          )}
-          {step === "settings" && <SettingsScreen settings={settings} onChange={changeSettings} />}
-          {step === "studies" && <StudiesScreen api={api} onOpen={(kind, id) => { setOpenStudy({ kind, id }); go("study"); }} />}
-          {step === "study" && openStudy && (
-            <StudyDetailScreen api={api} kind={openStudy.kind} studyId={openStudy.id} onBack={() => go("studies")} />
-          )}
+          {view === "settings" && <SettingsScreen settings={settings} onChange={changeSettings} />}
         </main>
       </div>
       {devToggle && <DataToggle />}
