@@ -107,33 +107,46 @@ function ValidationResult({ v }: { v: DatasetValidation }) {
     );
   }
   const c = v.checks!;
-  const facts: [string, React.ReactNode][] = [
-    ["Rows", v.n_rows],
-    ["Numeric features", v.features.length],
-    ["Unique IDs", c.unique_ids ? "yes" : "no"],
-    ["Missing values", `${c.missing_values} (policy: rejected, no imputation)`],
-    ["Checksum", <><code className="font-mono text-xs">{v.source.sha256?.slice(0, 8)}…</code> {v.source.checksum_matches_documented ? "matches data/README.md" : "does not match the documented checksum"}</>],
+  const DIAGNOSIS: Record<string, string> = { B: "Benign", M: "Malignant" };
+  const verified = v.source.checksum_matches_documented;
+  const facts: [string, React.ReactNode, React.ReactNode?][] = [
+    ["Samples", v.n_rows?.toLocaleString("en-US")],
+    ["Measurements per sample", v.features.length],
+    ["Sample IDs", c.unique_ids ? "All unique" : "Duplicates found"],
+    ["Missing values", c.missing_values === 0 ? "None" : c.missing_values.toLocaleString("en-US"), "Rows with gaps are rejected, never filled in"],
+    ["File check",
+      <span className={verified ? "text-success" : "text-destructive"}>{verified ? "Verified" : "Differs from the documented file"}</span>,
+      <span title={v.source.sha256 ?? undefined}>{verified ? "Identical to the copy described in data/README.md" : "Results may not match the documented study"}</span>],
   ];
   return (
     <div className="space-y-4">
       <p className="flex items-center gap-2 text-sm font-semibold text-success"><CircleCheck className="size-4" aria-hidden="true" />Validation passed.</p>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {facts.map(([k, val]) => (
+        {facts.map(([k, val, hint]) => (
           <div key={k} className="rounded-lg bg-muted/60 px-3 py-2">
             <dt className="text-xs text-muted-foreground">{k}</dt>
             <dd className="tabular text-sm font-medium">{val}</dd>
+            {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
           </div>
         ))}
         {v.reference && (
-          <div className="rounded-lg border border-highlight/30 bg-accent px-3 py-2 sm:col-span-2 lg:col-span-1">
-            <dt className="text-xs text-accent-foreground">Reference column</dt>
-            <dd className="text-sm text-accent-foreground">
-              “{v.reference.name}” ({Object.entries(v.reference.counts).map(([k, n]) => `${k} ${n}`).join(" / ")}):
-              evaluation only, never a feature
+          <div className="rounded-lg border border-highlight/30 bg-accent px-3 py-2">
+            <dt className="text-xs text-accent-foreground">Diagnosis (answer key)</dt>
+            <dd className="tabular text-sm font-medium text-accent-foreground">
+              {Object.entries(v.reference.counts).map(([k, n]) => `${DIAGNOSIS[k] ?? k} ${n}`).join(" · ")}
             </dd>
+            <dd className="text-xs text-accent-foreground">Only used to score results afterwards; the methods never see it.</dd>
           </div>
         )}
       </dl>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer hover:text-foreground">Technical details</summary>
+        <dl className="mt-2 grid gap-1 sm:grid-cols-[auto_1fr] sm:gap-x-3">
+          <dt>SHA-256</dt><dd className="break-all font-mono">{v.source.sha256 ?? "unknown"}</dd>
+          {v.reference && <><dt>Reference column</dt><dd className="font-mono">{v.reference.name}</dd></>}
+          <dt>Missing-value policy</dt><dd>rejected, no imputation</dd>
+        </dl>
+      </details>
     </div>
   );
 }

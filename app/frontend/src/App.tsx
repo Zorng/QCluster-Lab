@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Atom, FlaskConical, History, Menu, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
+import { Atom, FlaskConical, History, Menu, Pencil, Plus, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
 import { createApiClient } from "./api";
 import { ApiError, type ApiClient, type Capabilities, type DatasetSummary, type DatasetValidation } from "./api/types";
 import { ModeIndicator, SimulationIndicator } from "./components/Indicators";
@@ -401,6 +401,14 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
                         capabilities={capabilities} submitting={submitting} submitError={submitError} onChange={changeForm}
                         onSubmit={() => void submit()} onOpen={openStage} />
                     </StageFrame>
+                  )}
+                  {stage === "results" && comparisonId && (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <Button variant="outline" className="press" onClick={() => openStage("review")}>
+                        <Pencil className="size-4" aria-hidden="true" />Change settings and run again
+                      </Button>
+                      <Button className="press" onClick={startOver}><Plus className="size-4" aria-hidden="true" />Start a new experiment</Button>
+                    </div>
                   )}
                   {stage === "results" && comparisonId && renderExperiment(comparisonId, {
                     changedSince: !!form && wizard.submitted !== configFingerprint(form), onEdit: () => openStage("review") })}

@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import type { RepresentationComparison, RepresentationFit, RunEnvelope } from "../api/types";
 import { CounterValue, MetricValue, Section, StatusBadge } from "../components/common";
 import { conditionOf } from "../api/fixtureClient";
+import { RunCharts } from "./ResultsScreen";
+import { clusterLabel, clusterNames } from "../state/clusters";
 import { METHOD_LABELS, formatSeconds, shortId } from "../state/format";
 import { NOISE_LABELS, OPTIMIZER_LABELS } from "../state/form";
 
@@ -67,7 +69,7 @@ export function PairedComparison({ runs, comparison, onOpen }: {
   return (
     <>
       <Section title="Representation comparison" id="representation-comparison-title"
-        description={`Both fitted once on the same ${population.n_samples ?? "?"} samples × ${population.n_features} features (${population.scaling === "zscore" ? "z-score" : population.scaling}, labels not used), at ${a?.components ?? fits.classical.components ?? "?"} dimensions.`}>
+        description={`Both fitted once on the same ${population.n_samples ?? "?"} × ${population.n_features} z-scored samples, ${a?.components ?? fits.classical.components ?? "?"} dimensions.`}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="border-b"><th scope="col" className={th}>Measure</th>
@@ -90,16 +92,15 @@ export function PairedComparison({ runs, comparison, onOpen }: {
               <div><dt className="text-xs text-muted-foreground">Projector distance ‖P_c − P_q‖</dt><dd className="tabular font-medium">{a.projector_distance.toFixed(3)}</dd></div>
             </dl>
           ) : <p role="status" className="reason text-muted-foreground">No agreement measured: {comparison.reason}.</p>}
-          <p className="mt-2 text-muted-foreground">
-            These measures compare the two subspaces, so they do not change if axes are flipped, reordered or rotated:
-            measured axes are not ordered classical components and are never compared one by one. The measured fit is a
-            simulation; its time is simulator time, not a hardware speed-up.
-          </p>
+          <p className="mt-2 text-muted-foreground">Compares the two subspaces, not individual axes, so axis order and sign do not matter. Measured time is simulator time.</p>
         </div>
       </Section>
 
+      <RunCharts runs={[...runs].sort((x, y) => variantOf(x).localeCompare(variantOf(y)) || (branchOf(x) === "classical" ? -1 : 1))}
+        series={(run) => (branchOf(run) === "quantum" ? 1 : 0)} legend={["Classical PCA", "Quantum-assisted PCA"]} />
+
       <Section title="Clustering on each representation" id="paired-runs-title"
-        description="Same samples, seeds, graph bandwidth and budgets on both; only the representation differs. Silhouette is scored in the same scaled original-feature space for every run; ARI uses the diagnoses only after clustering. Never averaged or combined into one score.">
+        description="Same samples, seeds and settings on both: only the representation differs.">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="border-b">
@@ -119,7 +120,8 @@ export function PairedComparison({ runs, comparison, onOpen }: {
                         <td className={td}><StatusBadge state={run.state} valid={run.record.validity.valid} /></td>
                         <td className={td}><MetricValue metric={run.record.metrics.silhouette} /></td>
                         <td className={td}><MetricValue metric={run.record.metrics.ari} /></td>
-                        <td className={td}>{run.record.outputs.partition?.cluster_sizes ? Object.values(run.record.outputs.partition.cluster_sizes).join(" / ") : "—"}</td>
+                        <td className={td}>{run.record.outputs.partition?.cluster_sizes
+                          ? Object.entries(run.record.outputs.partition.cluster_sizes).map(([label, n]) => `${clusterLabel(clusterNames(run.record), label)} ${n}`).join(" · ") : "—"}</td>
                         <td className={td}>{formatSeconds((run.record.timing as { measured_pipeline_seconds?: number | null }).measured_pipeline_seconds ?? run.record.timing.end_to_end_seconds)}</td>
                         <td className="px-3 py-2 text-right">
                           <button type="button" className="press font-mono text-xs text-primary underline underline-offset-2" onClick={() => onOpen([run.run_id])}>
@@ -134,11 +136,7 @@ export function PairedComparison({ runs, comparison, onOpen }: {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Solver time runs from the representation's coordinates to the partition; each fit's cost is charged once, above,
-          never inside a run. Method-specific costs (K-Means SSE, QAOA cut + balance) are in each run's details and are not
-          comparable scores.
-        </p>
+        <p className="mt-3 text-sm text-muted-foreground">Fit costs are counted once, above. Method-specific costs are in each run's details.</p>
       </Section>
     </>
   );

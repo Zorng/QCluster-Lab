@@ -3,6 +3,8 @@ import { ArrowLeft, Download } from "lucide-react";
 import { EXPORT_FILES, FIT_EXPORT, type RepresentationFit, type ApiClient, type ExportFile, type NoiseCondition, type RunEnvelope, type RunRecord } from "../api/types";
 import { conditionOf } from "../api/fixtureClient";
 import { PairedComparison } from "./PairedComparison";
+import { MetricChart, SeriesLegend, type Bar } from "../components/MetricCharts";
+import { clusterLabel, clusterNames } from "../state/clusters";
 import { ClusterSizes, CounterValue, CountersRow, MetricValue, Section, StatCard, StatusBadge } from "../components/common";
 import { CircuitDiagram } from "../components/CircuitDiagram";
 import { ProjectionPlot } from "../components/ProjectionPlot";
@@ -177,7 +179,8 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         <TabsContent value="overview" forceMount className={tabContent}>
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto]">
             <Section title="Clusters" id="clusters-title" description="Group sizes of the returned partition">
-              <ClusterSizes sizes={partition?.cluster_sizes} />
+              <ClusterSizes sizes={partition?.cluster_sizes} names={clusterNames(r)} />
+              <p className={`mt-2 text-xs ${muted}`}>Named after clustering by each group's majority diagnosis; the methods never see diagnoses.</p>
               {partition?.singleton_count != null && <p className={`mt-3 text-sm ${muted}`}>Singletons: {partition.singleton_count}</p>}
               <div className="mt-5 border-t pt-4">
                 <Facts single items={[
@@ -188,7 +191,7 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
             </Section>
             <Section title="Display projection" id="projection-title">
               <ProjectionPlot projection={run.display_projection} sampleIds={r.sample_ids}
-                labels={solver?.labels ?? null} references={referenceMap} />
+                labels={solver?.labels ?? null} references={referenceMap} names={clusterNames(r)} />
             </Section>
           </div>
         </TabsContent>
@@ -220,7 +223,7 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         {qaoa && (
           <TabsContent value="circuit" forceMount className={tabContent}>
             <Section title="Simulated circuit" id="circuit-title"
-              description="Rebuilt from this run's record (graph weights, penalty and angles) with the same gate order as the Python package.">
+              description="Rebuilt from this run's record.">
               <CircuitDiagram record={r} />
             </Section>
           </TabsContent>
@@ -229,7 +232,7 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         {noise && (
           <TabsContent value="noise" forceMount className={tabContent}>
             <Section title="Noise model" id="noise-title"
-              description="Simulated noise from the server's declared settings (#49). Angles are frozen, so differences come from noise alone.">
+              description="Simulated noise at frozen angles: differences come from noise alone.">
               <div className="space-y-5 text-sm">
                 {parameters?.source_run_id && (
                   <p>Angles copied from{" "}
@@ -328,7 +331,7 @@ function RepresentationView({ fit }: { fit: RepresentationFit }) {
   const t = fit.timing ?? {};
   return (
     <Section title="Representation fit" id="fit-title"
-      description="Quantum-assisted PCA, fitted once for this submission on the full dataset and reused by its runs. Simulated measurement, not hardware.">
+      description="Fitted once on the full dataset and reused by every run. Simulated, not hardware.">
       <Facts items={[
         ["Fit", <code className={mono}>{fit.representation_id}</code>],
         ["Status", <StatusBadge state={fit.status === "completed" ? "completed" : "failed"} />],
@@ -404,7 +407,8 @@ const COMPARISON_ROWS: Row[] = [
   { label: "Status", render: (run) => <StatusBadge state={run.state} valid={run.record.validity.valid} /> },
   { label: "Cluster sizes", render: (run) => {
     const sizes = run.record.outputs.partition?.cluster_sizes;
-    return sizes ? Object.values(sizes).join(" / ") : "—";
+    const names = clusterNames(run.record);
+    return sizes ? Object.entries(sizes).map(([label, n]) => `${clusterLabel(names, label)} ${n}`).join(" · ") : "—";
   } },
   { label: "Silhouette", render: (run) => <MetricValue metric={run.record.metrics.silhouette} /> },
   { label: "ARI", render: (run) => <MetricValue metric={run.record.metrics.ari} /> },
@@ -461,6 +465,37 @@ function noiseRows(runs: RunEnvelope[]): Row[] {
 const METHOD_ORDER = ["kmeans", "spectral", "qaoa"];
 const rank = (method: string) => (METHOD_ORDER.indexOf(method) + 4) % 4;   // unknown methods last
 
+/** The run's method, with what tells same-method runs apart (optimizer, noise). */
+function runLabel(run: RunEnvelope): { label: string; sublabel?: string } {
+  const optimizer = run.method === "qaoa" ? run.record.configuration.optimizer?.method : undefined;
+  const condition = noiseOf(run);
+  const branch = run.representation_comparison ? run.representation_fit?.branch : undefined;
+  const extra = [branch && (branch === "quantum" ? "quantum-assisted PCA" : "classical PCA"),
+    optimizer && (OPTIMIZER_LABELS[optimizer] ?? optimizer), condition && condition !== "ideal" ? NOISE_LABELS[condition] : null].filter(Boolean);
+  return { label: METHOD_LABELS[run.method] ?? run.method, sublabel: extra.length ? extra.join(" · ") : undefined };
+}
+
+export function RunCharts({ runs, series, legend }: { runs: RunEnvelope[]; series?: (run: RunEnvelope) => number; legend?: string[] }) {
+  const bar = (run: RunEnvelope, value: number | null | undefined, reason?: string | null): Bar => ({
+    key: run.run_id, ...runLabel(run), value: value ?? null, reason: reason ?? (value == null ? "not reported" : null), series: series?.(run) });
+  const seconds = (run: RunEnvelope) => (run.record.timing as { measured_pipeline_seconds?: number | null }).measured_pipeline_seconds ?? run.record.timing.end_to_end_seconds;
+  return (
+    <Section title="At a glance" id="charts-title" description="Each chart has its own scale. Exact values are in the table below; hover or focus a bar for its value.">
+      {legend && <div className="mb-3"><SeriesLegend names={legend} /></div>}
+      <div className="grid gap-3 md:grid-cols-2">
+        <MetricChart title="Silhouette" note="Separation in the shared scaled feature space (−1 to 1, higher is better)" kind="score"
+          bars={runs.map((r) => bar(r, r.record.metrics.silhouette?.value, r.record.metrics.silhouette?.reason))} />
+        <MetricChart title="ARI" note="Agreement with the diagnoses, scored after clustering (1 = perfect, 0 = chance)" kind="score"
+          bars={runs.map((r) => bar(r, r.record.metrics.ari?.value, r.record.metrics.ari?.reason))} />
+        <MetricChart title="Time" note="Preprocessing to partition (simulator time for QAOA)" kind="seconds"
+          bars={runs.map((r) => bar(r, seconds(r)))} />
+        <MetricChart title="Shots" note="Quantum measurements; classical methods use none" kind="count"
+          bars={runs.map((r) => bar(r, r.record.resources.total.shots ?? (r.method === "qaoa" ? null : 0)))} />
+      </div>
+    </Section>
+  );
+}
+
 function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
   // K-Means, then spectral clustering, then QAOA (stable within a method).
   const runs = [...given].sort((a, b) => rank(a.method) - rank(b.method));
@@ -471,12 +506,14 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
     ? [COMPARISON_ROWS[0], ...extra.filter((r) => r.emphasis), ...COMPARISON_ROWS.slice(1), ...extra.filter((r) => !r.emphasis)]
     : COMPARISON_ROWS;
   return (
+    <>
+    <RunCharts runs={runs} />
     <Section title="Comparison" id="comparison-title"
       description={paired
-        ? "Paired runs on the same subset, seed and frozen angles: only the noise differs. Never averaged or combined into one score."
+        ? "Same subset, seed and frozen angles: only the noise differs."
         : extra.length
-          ? "Runs on the same subset and seed, but each trained its own angles: differences mix the noise with what each optimizer found. Never averaged or combined into one score."
-          : "One column per run on the same subset. Runs are never averaged or combined into one score."}>
+          ? "Each run trained its own angles, so differences mix noise with training."
+          : "One column per run, same subset. Never averaged."}>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -518,5 +555,6 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
         </p>
       )}
     </Section>
+    </>
   );
 }

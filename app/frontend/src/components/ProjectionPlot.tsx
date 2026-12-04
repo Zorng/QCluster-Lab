@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DisplayProjection } from "../api/types";
 import { CLUSTER_STYLE } from "./common";
+import { clusterLabel, type ClusterName } from "../state/clusters";
 
 const SIZE = 320;
 const PAD = 24;
@@ -11,10 +12,12 @@ interface Props {
   labels: number[] | null;
   /** Reference diagnoses aligned by ID; shown only on request, as evaluation data. */
   references: Record<string, string> | null;
+  /** "Mostly benign" etc. by cluster label (state/clusters.ts); "Cluster 0" without it. */
+  names?: Map<number, ClusterName>;
 }
 
 /** Scatter of the labelled display projection, with hover/focus tooltips and a table view. */
-export function ProjectionPlot({ projection, sampleIds, labels, references }: Props) {
+export function ProjectionPlot({ projection, sampleIds, labels, references, names = new Map() }: Props) {
   const [showReference, setShowReference] = useState(false);
   const [active, setActive] = useState<number | null>(null);
 
@@ -39,7 +42,7 @@ export function ProjectionPlot({ projection, sampleIds, labels, references }: Pr
   }
   const reference = (id: string) => (showReference && references ? references[id] : null);
   const describe = (p: (typeof points)[number]) =>
-    `Sample ${p.id}, cluster ${p.label ?? "none"}${reference(p.id) ? `, reference ${reference(p.id)}` : ""}`;
+    `Sample ${p.id}, ${clusterLabel(names, p.label)}${reference(p.id) ? `, reference ${reference(p.id)}` : ""}`;
   const hovered = active === null ? null : points[active];
 
   return (
@@ -69,7 +72,7 @@ export function ProjectionPlot({ projection, sampleIds, labels, references }: Pr
         {hovered && (
           <div role="tooltip" className="pointer-events-none absolute z-10 flex flex-col rounded-md border bg-popover px-2 py-1 text-xs shadow-md"
             style={{ left: `${(hovered.cx / SIZE) * 100}%`, top: `${(hovered.cy / SIZE) * 100}%`, transform: "translate(14px, -50%)" }}>
-            <strong>Cluster {hovered.label ?? "none"}</strong>
+            <strong>{clusterLabel(names, hovered.label)}</strong>
             <span className="font-mono text-muted-foreground">Sample {hovered.id}</span>
             {reference(hovered.id) && <span className="text-muted-foreground">Reference {reference(hovered.id)}</span>}
           </div>
@@ -79,14 +82,14 @@ export function ProjectionPlot({ projection, sampleIds, labels, references }: Pr
         {CLUSTER_STYLE.map((s, i) => (
           <li key={s.shape} className="inline-flex items-center gap-1.5">
             <span className={s.shape === "square" ? "size-2.5 rounded-[2px]" : "size-2.5 rounded-full"} style={{ background: s.color }} aria-hidden="true" />
-            Cluster {i} ({s.shape})
+            {clusterLabel(names, i)} ({s.shape})
           </li>
         ))}
       </ul>
       {references && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-primary" checked={showReference} onChange={(e) => setShowReference(e.target.checked)} />
-          Show reference diagnoses (evaluation only; never used for clustering)
+          Show each sample's diagnosis (the answer key; never used for clustering)
         </label>
       )}
       <details className="text-sm">
@@ -96,7 +99,7 @@ export function ProjectionPlot({ projection, sampleIds, labels, references }: Pr
             <thead className="bg-muted text-left"><tr><th scope="col" className="px-3 py-1.5">Sample</th><th scope="col" className="px-3 py-1.5">x</th><th scope="col" className="px-3 py-1.5">y</th><th scope="col" className="px-3 py-1.5">Cluster</th></tr></thead>
             <tbody>
               {points.map((p) => (
-                <tr key={p.id} className="border-t"><td className="px-3 py-1 font-mono">{p.id}</td><td className="tabular px-3 py-1">{p.x.toFixed(3)}</td><td className="tabular px-3 py-1">{p.y.toFixed(3)}</td><td className="px-3 py-1">{p.label ?? "none"}</td></tr>
+                <tr key={p.id} className="border-t"><td className="px-3 py-1 font-mono">{p.id}</td><td className="tabular px-3 py-1">{p.x.toFixed(3)}</td><td className="tabular px-3 py-1">{p.y.toFixed(3)}</td><td className="px-3 py-1">{clusterLabel(names, p.label)}</td></tr>
               ))}
             </tbody>
           </table>

@@ -29,7 +29,8 @@ describe("App in fixture mode", () => {
   it("shows validation, offers CSV upload only as planned, and blocks a failing dataset", async () => {
     const { user } = setup();
     expect(await screen.findByText(/Validation passed/)).toBeInTheDocument();
-    expect(screen.getByText(/evaluation only, never a feature/)).toBeInTheDocument();
+    expect(screen.getByText(/Only used to score results afterwards/)).toBeInTheDocument();
+    expect(screen.getByText("Verified")).toBeInTheDocument();                       // the file check, in words
     expect(screen.getByRole("radio", { name: /Upload CSV/ })).toBeDisabled();
     await user.click(screen.getByRole("radio", { name: /missing value/ }));
     expect(await screen.findByText(/Validation failed/)).toBeInTheDocument();
@@ -120,7 +121,7 @@ describe("App in fixture mode", () => {
     // Grouped: the comparison appears first once every run has finished, K-Means → spectral → QAOA.
     const comparison = await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 });
     expect(comparison.compareDocumentPosition(screen.getByRole("heading", { name: "Runs in this experiment" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/never averaged or combined/)).toBeInTheDocument();
+    expect(screen.getByText(/Never averaged/)).toBeInTheDocument();
     const heads = [...comparison.closest("section")!.querySelectorAll("thead th")].slice(1).map((th) => th.textContent ?? "");
     expect(heads.map((h) => h.split(/[A-Z][a-z]+$|run-|[0-9a-f]{8}/)[0].slice(0, 6))).toEqual(["K-Mean", "Spectr", "QAOACO"]);
 
@@ -229,7 +230,7 @@ describe("App in fixture mode", () => {
 
     // The completed results are unchanged and say so.
     await user.click(screen.getByRole("button", { name: /Results \(/ }));
-    expect(await screen.findByText(/You have changed settings since; the results are unchanged/)).toBeInTheDocument();
+    expect(await screen.findByText(/You have changed settings since this run; the results are unchanged/)).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 })).toBeInTheDocument();
 
     // Confirm them again: Run is available, the summary shows the new scaling.
@@ -278,5 +279,25 @@ describe("App in fixture mode", () => {
     await again.click(exportButton);
     await waitFor(() => expect(click).toHaveBeenCalled());                       // exported from the saved copy
     expect(offline.exportFile).not.toHaveBeenCalled();
+  });
+
+  it("after a run: charts compare the measures, clusters are named, and a new experiment is one click away", async () => {
+    const { user } = setup();
+    await toExperiment(user);
+    await user.click(screen.getByRole("button", { name: /Small QAOA/ }));
+    await continueTo(user, "review");
+    await user.click(screen.getByRole("button", { name: "Run 3 experiments" }));
+    const charts = await screen.findByRole("region", { name: "At a glance" }, { timeout: 3000 });
+    for (const title of ["Silhouette", "ARI", "Time", "Shots"]) expect(within(charts).getByText(title)).toBeInTheDocument();
+    expect(within(charts).getAllByRole("img", { name: /^Silhouette, (K-Means|Spectral|QAOA)/ })).toHaveLength(3);
+    expect(within(charts).getByRole("img", { name: /^Shots, K-Means: 0$/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Comparison" })).toHaveTextContent(/Mostly (benign|malignant) \d+/);
+
+    await user.click(screen.getByRole("button", { name: "Change settings and run again" }));
+    expect(screen.getByRole("heading", { name: "Review & run" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Results \(/ }));
+    await user.click(await screen.findByRole("button", { name: "Start a new experiment" }, { timeout: 3000 }));
+    expect(screen.getByRole("heading", { name: "Data" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Experiment summary" })).toHaveTextContent("40 samples");   // defaults again
   });
 });

@@ -82,7 +82,7 @@ export function StageFrame({ stage, form, validation, wizard, errors, children, 
         {review && (
           <p role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-            <span>An earlier stage changed after you confirmed this one. Check these settings, then continue to confirm them again.</span>
+            <span>An earlier step changed. Check these settings and continue.</span>
           </p>
         )}
         {stageErrors.length > 0 && (
@@ -241,7 +241,7 @@ export function ExperimentResults({ api, comparisonId, pollIntervalMs, changedSi
       {changedSince && (
         <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
           <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="flex-1">These results were computed with the settings you submitted. You have changed settings since; the results are unchanged. Run again from Review &amp; run to compute new ones.</span>
+          <span className="flex-1">You have changed settings since this run; the results are unchanged.</span>
           {onEdit && <Button variant="outline" size="sm" className="press" onClick={onEdit}>Go to Review &amp; run</Button>}
         </p>
       )}

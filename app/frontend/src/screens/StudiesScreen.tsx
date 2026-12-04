@@ -72,7 +72,7 @@ export function StudiesScreen({ api, onOpen }: { api: ApiClient; onOpen: (kind: 
   return (
     <>
       <Section title="Saved studies" id="studies-title"
-        description="Results that notebooks saved under results/. Read-only: the app shows and exports them, but does not run these studies.">
+        description="Saved by the notebooks. Read-only.">
         <p className={muted}>
           {api.mode === "live"
             ? <>The server reads them from its results folder (<code className={mono}>QCLUSTER_STUDIES_DIR</code>, default <code className={mono}>results/</code>). Run a notebook, or copy a saved study folder into the folder shown for its kind.</>

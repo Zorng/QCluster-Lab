@@ -34,6 +34,6 @@ describe("noise comparison (#26: never a shift between different angles)", () =>
     });
     expect(row.getByText("not comparable: different angles")).toBeInTheDocument();
     expect(screen.queryByText(/only the noise differs/)).not.toBeInTheDocument();
-    expect(screen.getByText(/each trained its own angles/)).toBeInTheDocument();
+    expect(screen.getByText(/Each run trained its own angles/)).toBeInTheDocument();
   });
 });
