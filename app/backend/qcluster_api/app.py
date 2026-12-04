@@ -11,8 +11,10 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,7 @@ from quantum_clustering.run_records import summary_rows, validate_run_record
 
 from . import contract
 from .jobs import Datasets, DatasetSource, JobStore, Worker
+from .retention import Credentials, Janitor, Retention, build_bundle, digest, serialize
 from .requests import ApiError, SubmitRequest, plan_runs, refuse_study_only
 from .studies import KINDS as STUDY_KINDS, Studies
 
@@ -49,11 +52,20 @@ class Settings:
     datasets: list[DatasetSource] | None = None
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get(
         "QCLUSTER_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","))
+    # Temporary application storage (#77): kept until the browser confirms receipt, or for this long.
+    retention_hours: float = field(default_factory=lambda: float(os.environ.get("QCLUSTER_RETENTION_HOURS", "168")))
+    tombstone_days: float = field(default_factory=lambda: float(os.environ.get("QCLUSTER_TOMBSTONE_DAYS", "30")))
+    # Deletion is off until the browser save-and-receipt flow is validated where the server runs.
+    cleanup_enabled: bool = field(default_factory=lambda: os.environ.get("QCLUSTER_CLEANUP", "").lower() in ("1", "true", "on"))
+    cleanup_interval_seconds: float = field(default_factory=lambda: float(os.environ.get("QCLUSTER_CLEANUP_INTERVAL_SECONDS", "300")))
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    start_janitor: bool = True
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
         if self.results_dir is None:
-            self.results_dir = Path(os.environ.get("QCLUSTER_RESULTS_DIR", self.project_root / "results" / "api"))
+            # A dedicated temporary area (#77); results/api from earlier versions is left as it was.
+            self.results_dir = Path(os.environ.get("QCLUSTER_RESULTS_DIR", self.project_root / "results" / "app_runs"))
         if self.studies_dir is None:     # where the notebooks save their studies (read-only for the API)
             self.studies_dir = Path(os.environ.get("QCLUSTER_STUDIES_DIR", self.project_root / "results"))
         if self.datasets is None:
@@ -76,17 +88,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     noise_models = contract.noise_settings(settings.project_root)
     studies = Studies(Path(settings.studies_dir))
     quantum_preset = contract.quantum_pca_preset(settings.project_root)
+    credentials = Credentials(results_dir / "_api" / "job_secret")
+    retention = Retention(store, results_dir, retention=timedelta(hours=settings.retention_hours),
+                          tombstone=timedelta(days=settings.tombstone_days), enabled=settings.cleanup_enabled,
+                          clock=settings.clock)
+    janitor = Janitor(retention, settings.cleanup_interval_seconds)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if settings.start_janitor:
+            janitor.start()
         yield
+        janitor.stop()
         worker.stop()                                  # queued jobs left now are reported lost next start
 
     app = FastAPI(title="QCluster Lab API", version="1", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   lifespan=lifespan)
     app.state.store, app.state.worker, app.state.settings = store, worker, settings
+    app.state.retention, app.state.credentials = retention, credentials
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["GET", "POST"],
-                       allow_headers=["Content-Type", "Idempotency-Key"])
+                       allow_headers=["Content-Type", "Idempotency-Key", "X-Job-Token"],
+                       expose_headers=["X-Bundle-SHA256", "X-Next-Cursor"])
 
     # ---- errors: always the contract's one shape ------------------------------------------------
     @app.exception_handler(ApiError)
@@ -120,6 +142,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def status_of(job: dict[str, Any]) -> dict[str, Any]:
         return {k: job.get(k) for k in ("run_id", "comparison_id", "method", "noise", "optimizer", "state", "stage",
                                         "submitted_at", "started_at", "finished_at", "error")}
+
+    def gone(comparison_id: str, tomb: dict[str, Any], what: str) -> ApiError:
+        why = ("the browser confirmed it saved them" if tomb["reason"] == "received"
+               else "the retention period ended before a browser confirmed saving them")
+        return ApiError(410, "results_removed", f"The server removed {what}: {why} ({tomb['removed_at']}).",
+                        details={"comparison_id": comparison_id, "reason": tomb["reason"],
+                                 "removed_at": tomb["removed_at"], "received_at": tomb.get("received_at")})
+
+    def check_run(run_id: str) -> None:
+        """A run whose outputs were cleaned up answers 410 with why, not 404 (#77)."""
+        if RUN_ID.match(run_id) and store.job(run_id) is None:
+            removed = retention.removed_run(run_id)
+            if removed:
+                raise gone(removed[0], removed[1], f"run {run_id}")
+
+    def owned(comparison_id: str, token: str | None) -> list[dict[str, Any]]:
+        """The jobs of a submission, for the client holding its job token only."""
+        if not COMPARISON_ID.match(comparison_id):
+            raise ApiError(404, "comparison_not_found", f"No comparison {comparison_id}.")
+        if not credentials.valid(comparison_id, token):
+            raise ApiError(403, "job_token_invalid", "Send the X-Job-Token returned when this comparison was submitted.",
+                           field="X-Job-Token")
+        tomb = retention.removed(comparison_id)
+        if tomb is not None:
+            raise gone(comparison_id, tomb, f"comparison {comparison_id}")
+        jobs = store.comparison(comparison_id)
+        if jobs is None:
+            raise ApiError(404, "comparison_not_found", f"No comparison {comparison_id}.")
+        return jobs
+
+    def bundle_bytes(comparison_id: str, jobs: list[dict[str, Any]]) -> bytes:
+        def wrap(record: dict[str, Any], source: str | None, fit: dict[str, Any] | None) -> dict[str, Any]:
+            return contract.envelope(record, comparison_id, None if source is None else contract.fit_summary(fit, source))
+
+        def text(run_id: str, name: str, record: dict[str, Any]) -> str | None:
+            path = results_dir / run_id / name
+            if not path.is_file():
+                return None
+            with path.open(encoding="utf-8", newline="") as source:
+                return contract.scrub_text(source.read(), record["outputs"].get("artifacts", {}).get("directory"))
+
+        with store.lock:                                   # cleanup cannot remove files while they are read
+            entry = dict(store.data["comparisons"][comparison_id])
+            bundle = build_bundle(comparison_id, entry, jobs, load_record=load_record, load_fit=load_fit,
+                                  envelope=wrap, export_text=text)
+        return serialize(bundle)
 
     def dataset_source(dataset_id: str) -> DatasetSource:
         source = datasets.sources.get(dataset_id)
@@ -163,8 +231,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         previous = store.idempotent(idempotency_key, body_hash)
         if previous is False:
             raise ApiError(409, "idempotency_conflict", "This Idempotency-Key was already used with a different body")
-        if previous is not None:
-            return JSONResponse(previous, status_code=202)          # a retry: same runs, nothing new started
+        if previous is not None:                                    # a retry: same runs, nothing new started
+            return JSONResponse({**previous, "job_token": credentials.token(previous["comparison_id"])}, status_code=202)
         refuse_study_only(body)                      # a capability answer comes before any data question
         dataset_source(body.dataset_id)
         try:
@@ -176,17 +244,57 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                          noise_models=noise_models, quantum_pca_preset=quantum_preset)
         response = store.reserve(idempotency_key, body_hash, plan)
         worker.submit(plan)
-        return JSONResponse(response, status_code=202)
+        # The token is derived, never stored: a retry with the same key gets the same one back.
+        return JSONResponse({**response, "job_token": credentials.token(response["comparison_id"])}, status_code=202)
 
     @app.get("/api/v1/comparisons/{comparison_id}")
     def get_comparison(comparison_id: str) -> dict[str, Any]:
         jobs = store.comparison(comparison_id) if COMPARISON_ID.match(comparison_id) else None
         if jobs is None:
+            tomb = retention.removed(comparison_id) if COMPARISON_ID.match(comparison_id) else None
+            if tomb is not None:
+                raise gone(comparison_id, tomb, f"comparison {comparison_id}")
             raise ApiError(404, "comparison_not_found", f"No comparison {comparison_id}.")
-        return {"comparison_id": comparison_id, "runs": [status_of(job) for job in jobs]}
+        out: dict[str, Any] = {"comparison_id": comparison_id, "runs": [status_of(job) for job in jobs]}
+        described = retention.describe(comparison_id)
+        if described is not None:
+            out["retention"] = described
+        return out
+
+    @app.get("/api/v1/comparisons/{comparison_id}/bundle")
+    def get_bundle(comparison_id: str, x_job_token: str | None = Header(default=None)) -> Response:
+        jobs = owned(comparison_id, x_job_token)
+        unfinished = [job["run_id"] for job in jobs if job["state"] not in ("completed", "failed", "lost")]
+        if unfinished:
+            raise ApiError(409, "comparison_not_finished", f"{len(unfinished)} run(s) have not finished yet.",
+                           value=len(unfinished))
+        data = bundle_bytes(comparison_id, jobs)
+        return Response(data, media_type="application/json", headers={
+            "X-Bundle-SHA256": digest(data), "Content-Disposition": f'attachment; filename="{comparison_id}-bundle.json"'})
+
+    @app.post("/api/v1/comparisons/{comparison_id}/receipt")
+    def post_receipt(comparison_id: str, body: dict[str, Any], x_job_token: str | None = Header(default=None)) -> dict[str, Any]:
+        sent = body.get("bundle_sha256")
+        if set(body) != {"bundle_sha256"} or not isinstance(sent, str) or not re.fullmatch(r"[0-9a-f]{64}", sent):
+            raise ApiError(422, "invalid_field", "Send {\"bundle_sha256\": \"<64 hex digits>\"}", field="bundle_sha256")
+        if COMPARISON_ID.match(comparison_id) and credentials.valid(comparison_id, x_job_token):
+            tomb = retention.removed(comparison_id)
+            if tomb is not None and tomb.get("bundle_sha256") == sent:
+                # A retried acknowledgement after cleanup: already confirmed, nothing more to do.
+                return {"comparison_id": comparison_id, "received_at": tomb["received_at"], "bundle_sha256": sent,
+                        "duplicate": True, "cleanup": {"enabled": retention.enabled, "eligible": True}}
+        jobs = owned(comparison_id, x_job_token)
+        if any(job["state"] not in ("completed", "failed", "lost") for job in jobs):
+            raise ApiError(409, "comparison_not_finished", "Runs are still in progress; nothing can be received yet.")
+        expected = digest(bundle_bytes(comparison_id, jobs))
+        if sent != expected:
+            raise ApiError(409, "bundle_mismatch", "This digest is not the bundle the server holds: download it again "
+                           "and save it before acknowledging.", field="bundle_sha256")
+        return retention.receive(comparison_id, sent)
 
     @app.get("/api/v1/runs/{run_id}/status")
     def get_status(run_id: str) -> dict[str, Any]:
+        check_run(run_id)
         job = store.job(run_id)
         if job is not None:
             return status_of(job)
@@ -201,6 +309,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/runs/{run_id}")
     def get_run(run_id: str) -> dict[str, Any]:
+        check_run(run_id)
         record = load_record(run_id)
         job = store.job(run_id)
         if record is None:
@@ -233,6 +342,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if file not in (*contract.EXPORT_FILES, contract.FIT_EXPORT):
             raise ApiError(404, "export_not_found", f"Exports are {', '.join(contract.EXPORT_FILES)} (and {contract.FIT_EXPORT} "
                            "for quantum-assisted PCA runs).")
+        check_run(run_id)
         record = load_record(run_id)
         if record is None:
             raise ApiError(404, "run_incomplete" if store.job(run_id) else "run_not_found",

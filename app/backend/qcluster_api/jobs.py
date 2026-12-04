@@ -80,13 +80,15 @@ class JobStore:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.lock = threading.RLock()
-        self.data: dict[str, Any] = {"jobs": {}, "comparisons": {}, "idempotency": {}}
+        self.data: dict[str, Any] = {"jobs": {}, "comparisons": {}, "idempotency": {}, "removed": {}}
         if path.is_file():
             self.data = json.loads(path.read_text(encoding="utf-8"))
+            self.data.setdefault("removed", {})
         lost = False
         for job in self.data["jobs"].values():
             if job["state"] in ("queued", "running"):   # its process is gone and left no record
-                job.update(state="lost", stage=None)
+                # finished_at = when the loss was noticed, so the retention period can start (#77).
+                job.update(state="lost", stage=None, finished_at=job.get("finished_at") or now())
                 lost = True
         if lost:
             self._save()
@@ -118,10 +120,12 @@ class JobStore:
                     # QAOA only: which optimizer trained it (null for fixed angles), so runs can be told apart.
                     "optimizer": method.kwargs["optimizer"].method if method.kwargs.get("optimizer") else None,
                     "state": "queued", "stage": None, "submitted_at": submitted,
-                    "started_at": None, "finished_at": None, "error": None,
+                    "started_at": None, "finished_at": None, "error": None, "fit_ids": [],
                 }
-            self.data["comparisons"][comparison_id] = {"submitted_at": submitted,
-                                                       "run_ids": [m.run_id for m in plan.methods]}
+            # managed: subject to retention and cleanup (#77); comparisons from before #77 never are.
+            self.data["comparisons"][comparison_id] = {"submitted_at": submitted, "managed": True,
+                                                       "run_ids": [m.run_id for m in plan.methods],
+                                                       "received_at": None, "bundle_sha256": None}
             response = {"comparison_id": comparison_id,
                         "runs": [{"method": m.method, "run_id": m.run_id, "state": "queued"} for m in plan.methods]}
             self.data["idempotency"][key] = {"body_hash": body_hash, "response": response}
@@ -198,6 +202,7 @@ class Worker:
             (folder / f"{fit['representation_id']}.json").write_text(json.dumps(record, indent=1, allow_nan=False), encoding="utf-8")
             shared.update(fit=record, projection=projection)
         fit, projection = shared["fit"], shared["projection"]
+        self.store.update(run_id, fit_ids=[fit["representation_id"]])       # cleanup keeps it while in use (#77)
         if fit["status"] != "completed" or projection is None:
             raise RuntimeError(f"quantum-assisted PCA {fit['status']}: {fit['reason']} (fit {fit['representation_id']}; "
                                "no classical fallback)")
@@ -217,7 +222,7 @@ class Worker:
             if plan.quantum_pca:
                 with plan.shared.setdefault("lock", threading.Lock()):
                     fit, projection = self._representation(plan, run_id, selected)
-                self.store.update(run_id, stage="subset")
+                self.store.update(run_id, stage="subset", fit_ids=[fit["representation_id"]])
             subset = select_subset(selected, plan.n_samples, plan.subset_seed)     # label-free
             self.store.update(run_id, stage="evaluation_space")
             # The shared scoring space is fitted on all rows of the selected features, without labels.
