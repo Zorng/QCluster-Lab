@@ -1,0 +1,109 @@
+// Quantum-assisted PCA in the application (#72), against the agreed #71 contract. Fixture mode replays a
+// real live run (scripts/export_quantum_pca_fixtures.py); pending and failed states use stubbed statuses.
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { App } from "../App";
+import { FixtureApiClient } from "../api/fixtureClient";
+import capabilitiesJson from "../fixtures/capabilities.json";
+import type { Capabilities, Comparison } from "../api/types";
+import { defaultForm, serializeForm, validateForm } from "../state/form";
+import { RunsScreen } from "./RunsScreen";
+
+const capabilities = capabilitiesJson as Capabilities;
+const features = Array.from({ length: 30 }, (_, i) => `f${i}`);
+
+function setup(api = new FixtureApiClient({ delayMs: 0 })) {
+  const user = userEvent.setup();
+  render(<App api={api} pollIntervalMs={5} />);
+  return { api, user };
+}
+
+/** Continue only once validation has passed: the button is disabled until then (no race on a cold start). */
+async function toFeatures(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByText(/Validation passed/, {}, { timeout: 5000 });
+  await user.click(screen.getByRole("button", { name: "Continue to features" }));
+}
+
+async function chooseQuantumPca(user: ReturnType<typeof userEvent.setup>) {
+  await toFeatures(user);
+  await user.click(screen.getByRole("radio", { name: /Quantum-assisted PCA/ }));
+}
+
+describe("quantum-assisted PCA (#72)", () => {
+  it("is selectable when the server supports it, and explains fitting vs clustered samples", async () => {
+    const { user } = setup();
+    await chooseQuantumPca(user);
+    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeChecked();
+    expect(screen.getByText(/Fitted on the full dataset:/)).toBeInTheDocument();
+    expect(screen.getByText(/Clustered on your subset:/)).toBeInTheDocument();
+    expect(screen.getByText(/1,048,576 discovery shots/)).toBeInTheDocument();
+    expect(screen.getByText(/never falls back to classical PCA/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Retained dimensions" })).toHaveValue("2");
+  });
+
+  it("is shown as unavailable when the server does not support it", async () => {
+    const api = new FixtureApiClient({ delayMs: 0 });
+    vi.spyOn(api, "getCapabilities").mockResolvedValue({
+      ...capabilities,
+      options: capabilities.options.map((o) => (o.id === "quantum_pca" ? { area: o.area, id: o.id, status: "planned", reason: "Not configured on this server" } : o)),
+    });
+    const { user } = setup(api);
+    await toFeatures(user);
+    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeDisabled();
+    expect(screen.getByText("Not configured on this server")).toBeInTheDocument();
+  });
+
+  it("explains unsupported combinations before submission and serializes the preset", () => {
+    const form = { ...defaultForm(features), reduction: "quantum_pca" as const, pcaComponents: 2, quantumSeed: 7 };
+    expect(validateForm({ ...form, pcaComponents: 3 }, features, capabilities).pcaComponents)
+      .toBe("Quantum-assisted PCA keeps 2 or 4 components. You selected 3.");
+    expect(validateForm({ ...form, features: features.slice(0, 5) }, features, capabilities).reduction)
+      .toBe("Quantum-assisted PCA is fitted on all 30 features. You selected 5.");
+    expect(validateForm({ ...form, scaling: "range" }, features, capabilities).reduction)
+      .toBe("Quantum-assisted PCA uses z-score scaling. You selected range.");
+    expect(validateForm({ ...form, nSamples: 3, pcaComponents: 4 }, features, capabilities).pcaComponents).toBeUndefined(); // k ≤ n−1 does not apply
+    expect(serializeForm(form, features).preprocessing).toEqual({
+      scaling: "zscore", pca_components: 2, pca_method: "quantum", quantum_pca: { preset: "wdbc_full_feature_v1", seed: 7 },
+    });
+  });
+
+  it("runs once, shows the representation fit with its own cost, and exports the fit", async () => {
+    const { api, user } = setup();
+    const submit = vi.spyOn(api, "submitRuns");
+    await chooseQuantumPca(user);
+    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    expect(screen.getByText(/2 dimensions fitted on the/)).toBeInTheDocument();
+    await user.dblClick(screen.getByRole("button", { name: "Run 2 experiments" }));
+    expect(submit).toHaveBeenCalledTimes(1);                                    // no accidental duplicate
+    await user.click(await screen.findByRole("button", { name: "Compare these 2 runs" }, { timeout: 3000 }));
+    await screen.findByRole("heading", { name: "Comparison" });
+    await user.click(screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("K-Means"))!);
+    expect(await screen.findByRole("heading", { name: /, using quantum-assisted PCA coordinates \(k = 2, fitted on 569 samples\)/ })).toBeInTheDocument();
+    const fit = screen.getByRole("region", { name: "Representation fit" });
+    expect(fit).toHaveTextContent("569 samples × 30 features");
+    expect(within(fit).getByRole("rowheader", { name: "Discovery shots" }).closest("tr")).toHaveTextContent("1,048,576");
+    expect(within(fit).getByRole("rowheader", { name: /rejected \(still counted\)/ }).closest("tr")).toHaveTextContent("1,875,052");
+    const blob = await api.exportFile((await api.listRuns()).find((r) => r.run_id)!.run_id, "record.json");
+    expect(blob.size).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /representation_fit\.json/ })).toBeInTheDocument();
+  });
+
+  it("shows the real representation_fit stage while pending, and a failed reconstruction without a classical substitute", async () => {
+    const api = new FixtureApiClient({ delayMs: 0 });
+    const base = { comparison_id: "cmp-q", method: "kmeans", submitted_at: null, started_at: null, finished_at: null };
+    const pending: Comparison["runs"] = [{ ...base, run_id: "run-a", state: "running", stage: "representation_fit" },
+                                         { ...base, run_id: "run-b", state: "queued", stage: null }];
+    const failed: Comparison["runs"] = pending.map((r) => ({ ...r, state: "failed", stage: null,
+      error: "RuntimeError: quantum-assisted PCA unresolved: insufficient resolved phase peaks including boundary (fit pca-1; no classical fallback)" }));
+    const getComparison = vi.spyOn(api, "getComparison")
+      .mockResolvedValueOnce({ comparison_id: "cmp-q", runs: pending })
+      .mockResolvedValue({ comparison_id: "cmp-q", runs: failed });
+    render(<RunsScreen api={api} comparisonId="cmp-q" pollIntervalMs={5} onOpen={() => {}} />);
+    expect(await screen.findByText("representation fit")).toBeInTheDocument();
+    const errors = await screen.findAllByText(/quantum-assisted PCA unresolved.*no classical fallback/);
+    expect(errors).toHaveLength(2);
+    for (const button of screen.getAllByRole("button", { name: /^View/ }).slice(0, 2)) expect(button).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Compare these/ })).not.toBeInTheDocument();
+    expect(getComparison).toHaveBeenCalled();
+  });
+});

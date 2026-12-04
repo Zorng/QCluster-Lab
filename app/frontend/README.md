@@ -42,6 +42,22 @@ Point it elsewhere with `QCLUSTER_API_PROXY=http://host:port npm run dev:live`. 
 not running, the screens say so and show the command above. `npm run build:live` builds the live
 app; serve it behind the same `/api` path, or set `VITE_API_BASE` to the API's full URL.
 
+### Quantum-assisted PCA (#72)
+
+When the backend supports it (capability `quantum_pca`), **Features → Reduction** offers
+*Quantum-assisted PCA*: retained dimensions 2 or 4 and a measurement seed, using the server's bounded
+preset (#71). The screen explains that the representation is **fitted on the full dataset** (all 569
+samples × 30 features, z-score, simulated measurement) while the methods **cluster the subset** chosen
+on the Experiment screen; unsupported combinations (a feature subset, range scaling, other dimensions)
+are named before submission. Runs show the real `representation fit` stage; results add a
+**Representation** tab with the fit's population, settings and its own cost (discovery and tomography
+shots, rejected shots included, and fit time), separate from the solver, and a
+`representation_fit.json` download. A failed reconstruction is shown as a failure; nothing switches to
+classical PCA. Fixture mode replays a real live run at k = 2 and 4
+(`src/fixtures/quantum_pca_runs.json`, built by `scripts/export_quantum_pca_fixtures.py`). With a backend
+running, `npm test` (live variables set) also submits one through the UI and compares the exported fit
+record with the one saved on the server.
+
 ### Saved studies (#65)
 
 **Saved studies** in the sidebar shows what notebooks 05, 20, 21 and 22 saved: the full-feature PCA

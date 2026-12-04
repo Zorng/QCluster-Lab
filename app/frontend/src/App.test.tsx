@@ -33,12 +33,12 @@ describe("App in fixture mode", () => {
     expect(screen.getByRole("button", { name: "Continue to features" })).toBeDisabled();
   });
 
-  it("never offers the diagnosis as a feature and keeps quantum PCA disabled", async () => {
+  it("never offers the diagnosis as a feature, and offers quantum-assisted PCA as the server supports it (#71)", async () => {
     const { user } = setup();
     await user.click(await screen.findByRole("button", { name: "Continue to features" }));
     expect(screen.getByRole("heading", { name: "Features (30 of 30 selected)" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /diagnosis/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Quantum PCA/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Quantum-assisted PCA/ })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByText("Select at least one feature.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue to experiment" })).toBeDisabled();

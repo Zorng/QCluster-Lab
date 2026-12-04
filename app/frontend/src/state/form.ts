@@ -12,7 +12,10 @@ export interface FormState {
   datasetId: string;
   features: string[];
   scaling: "zscore" | "range";
-  reduction: "none" | "pca";
+  /** quantum_pca (#71): measured PCA fitted by the server on every row and feature (bounded preset). */
+  reduction: "none" | "pca" | "quantum_pca";
+  /** Measurement seed for quantum-assisted PCA. */
+  quantumSeed: number;
   pcaComponents: number;
   nSamples: number;
   subsetSeed: number;
@@ -53,6 +56,9 @@ const usesReadout = (c: NoiseCondition) => c === "readout" || c === "gate_and_re
 export function selectedConditions(form: FormState): NoiseCondition[] {
   return form.methods.qaoa ? NOISE_CONDITIONS.filter((c) => form.qaoa.conditions[c]) : [];
 }
+
+/** The live quantum-assisted PCA preset (#71); its budget is the server's, never the client's. */
+export const QUANTUM_PCA_PRESET = "wdbc_full_feature_v1";
 
 export const OPTIMIZERS = ["cobyla", "spsa", "adam"] as const;
 export type Optimizer = (typeof OPTIMIZERS)[number];
@@ -96,6 +102,7 @@ export function defaultForm(features: string[], datasetId = "wdbc", defaults: Ru
       scaling: d.scaling,
       reduction: "pca",
       pcaComponents: d.pcaComponents,
+      quantumSeed: 7,
       nSamples: 40,
       subsetSeed: 42,
       methods: { kmeans: true, spectral: true, qaoa: false },
@@ -169,7 +176,7 @@ const isInt = (v: number) => Number.isInteger(v);
 
 /** True when the features step can be left: features chosen and PCA settings valid. */
 export function featuresStepValid(errors: FieldErrors): boolean {
-  return !errors.features && !errors.pcaComponents;
+  return !errors.features && !errors.pcaComponents && !errors.reduction && !errors.quantumSeed;
 }
 
 /**
@@ -199,6 +206,24 @@ export function validateForm(
   }
   if (!isInt(form.subsetSeed) || form.subsetSeed < 0) errors.subsetSeed = "Seed must be a whole number ≥ 0.";
 
+  if (form.reduction === "quantum_pca") {
+    // Checked against the server's bounded preset; the fit uses every row, so k ≤ samples − 1 does not apply.
+    const option = capabilities?.options.find((o) => o.area === "preprocessing" && o.id === "quantum_pca");
+    const preset = option?.preset;
+    if (capabilities && option?.status !== "supported") {
+      errors.reduction = `Quantum-assisted PCA is not available on this server${option?.reason ? `: ${option.reason}` : "."}`;
+    } else if (preset) {
+      if (!preset.components.includes(form.pcaComponents)) {
+        errors.pcaComponents = `Quantum-assisted PCA keeps ${preset.components.join(" or ")} components. You selected ${form.pcaComponents}.`;
+      }
+      if (form.features.length !== allFeatures.length) {
+        errors.reduction = `Quantum-assisted PCA is fitted on all ${allFeatures.length} features. You selected ${form.features.length}.`;
+      } else if (form.scaling !== preset.scaling) {
+        errors.reduction = `Quantum-assisted PCA uses ${preset.scaling === "zscore" ? "z-score" : preset.scaling} scaling. You selected ${form.scaling === "zscore" ? "z-score" : form.scaling}.`;
+      }
+    }
+    if (!isInt(form.quantumSeed) || form.quantumSeed < 0) errors.quantumSeed = "Measurement seed must be a whole number ≥ 0.";
+  }
   if (form.reduction === "pca") {
     const maxK = Math.min(form.nSamples - 1, form.features.length);
     if (!isInt(form.pcaComponents) || form.pcaComponents < 1 || form.pcaComponents > maxK) {
@@ -295,7 +320,10 @@ export function serializeForm(form: FormState, allFeatures: string[]): SubmitReq
     dataset_id: form.datasetId,
     subset: { n_samples: form.nSamples, seed: form.subsetSeed },
     ...(allSelected ? {} : { features: allFeatures.filter((f) => form.features.includes(f)) }),
-    preprocessing: { scaling: form.scaling, pca_components: form.reduction === "pca" ? form.pcaComponents : null },
+    preprocessing: form.reduction === "quantum_pca"
+      ? { scaling: form.scaling, pca_components: form.pcaComponents, pca_method: "quantum",
+          quantum_pca: { preset: QUANTUM_PCA_PRESET, seed: form.quantumSeed } }
+      : { scaling: form.scaling, pca_components: form.reduction === "pca" ? form.pcaComponents : null },
     methods,
     evaluation: {
       metrics: (["silhouette", "ari"] as const).filter((m) => form.metrics[m]),

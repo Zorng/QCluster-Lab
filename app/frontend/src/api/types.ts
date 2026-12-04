@@ -10,8 +10,42 @@ export interface Capability {
   id: string;
   status: CapabilityStatus;
   reason?: string;
-  limits?: Record<string, { min?: number; max?: number }>;
+  limits?: Record<string, { min?: number; max?: number; allowed?: number[]; all?: number }>;
   optimizers?: string[];
+  /** quantum_pca only (#71): the bounded preset the server runs. */
+  preset?: QuantumPcaPreset;
+}
+
+export interface QuantumPcaPreset {
+  preset: string;
+  dataset: string;
+  scaling: string;
+  components: number[];
+  phase_bits: number;
+  discovery_shots: number;
+  tomography_shots_per_basis: number;
+  tomography_settings: number;
+  fit_population: string;
+}
+
+/** The fit a quantum-assisted PCA run reused (#71); its cost is charged here, never in the run. */
+export interface RepresentationFit {
+  available: boolean;
+  representation_id: string;
+  reason: string | null;
+  branch?: "quantum" | "classical";
+  status?: string;
+  components?: number;
+  quantum_seed?: number | null;
+  preset?: string;
+  fit_population?: { n_samples: number; n_features: number; scaling: string; labels_used: boolean };
+  feature_order?: string[];
+  settings?: Record<string, number>;
+  resources?: { discovery_shots: number | null; tomography_shots: number | null; tomography_settings: number | null;
+    tomography_accepted_shots: number | null; target_basis_states?: number | null };
+  timing?: Record<string, number>;
+  fit_input_sha256?: string | null;
+  created_at?: string | null;
 }
 
 export interface Capabilities {
@@ -81,7 +115,12 @@ export interface SubmitRequest {
   dataset_id: string;
   subset: { n_samples: number; seed: number };
   features?: string[];
-  preprocessing: { scaling: "zscore" | "range"; pca_components: number | null };
+  preprocessing: {
+    scaling: "zscore" | "range"; pca_components: number | null;
+    /** #71: "quantum" fits measured PCA on all rows through the server's bounded preset. */
+    pca_method?: "classical" | "quantum";
+    quantum_pca?: { preset: string; seed: number };
+  };
   methods: MethodRequest[];
   evaluation: { metrics: string[]; space: string };
 }
@@ -252,6 +291,8 @@ export interface RunEnvelope {
   links: Record<string, string>;
   display_projection: DisplayProjection;
   record: RunRecord;
+  /** Present when the run clustered quantum-assisted PCA coordinates (#71). */
+  representation_fit?: RepresentationFit;
 }
 
 /** One row of `summary_rows` (plus its per-metric and per-counter columns). */
@@ -273,7 +314,9 @@ export interface RunSummaryRow {
 }
 
 export const EXPORT_FILES = ["record.json", "record.csv", "summary.csv", "input_features.csv"] as const;
-export type ExportFile = (typeof EXPORT_FILES)[number];
+/** The fit record of a quantum-assisted PCA run (#71); offered only when the run's links include it. */
+export const FIT_EXPORT = "representation_fit.json" as const;
+export type ExportFile = (typeof EXPORT_FILES)[number] | typeof FIT_EXPORT;
 
 export interface ApiErrorBody {
   code: string;

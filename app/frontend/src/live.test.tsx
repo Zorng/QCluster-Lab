@@ -117,3 +117,37 @@ describe.skipIf(!url || !studiesDir)("live saved studies against the FastAPI bac
   }, 180000);
 });
 
+
+describe.skipIf(!url || !resultsDir)("live quantum-assisted PCA through the UI (#72)", () => {
+  it("submits the preset, shows the fit and its cost, and exports the fit record as saved", async () => {
+    const api = new HttpApiClient(url!);
+    const submit = vi.spyOn(api, "submitRuns");
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+    await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
+    await user.click(screen.getByRole("button", { name: "Continue to features" }));
+    await user.click(screen.getByRole("radio", { name: /Quantum-assisted PCA/ }));
+    await user.click(screen.getByRole("button", { name: "Continue to experiment" }));
+    await user.click(screen.getByRole("button", { name: "Run 2 experiments" }));                // K-Means + spectral
+    await user.click(await screen.findByRole("button", { name: "Compare these 2 runs" }, { timeout: 120000 }));
+    await screen.findByRole("heading", { name: "Comparison" });
+    expect(submit.mock.calls[0][0].preprocessing).toMatchObject({ pca_method: "quantum", pca_components: 2 });
+
+    const response = await submit.mock.results[0].value;
+    const envelope = await api.getRun(response.runs[0].run_id);
+    const fit = envelope.representation_fit!;
+    expect(fit.available && fit.status).toBe("completed");
+    const saved = readFileSync(join(resultsDir!, "fits", `${fit.representation_id}.json`), "utf-8");
+    expect(JSON.parse(saved).fit_population.n_samples).toBe(569);
+    // The other run reused the same fit.
+    expect((await api.getRun(response.runs[1].run_id)).representation_fit!.representation_id).toBe(fit.representation_id);
+
+    await user.click(screen.getAllByRole("button").find((b) => b.closest("th")?.textContent?.startsWith("K-Means"))!);
+    await user.click(await screen.findByRole("tab", { name: "Representation" }));
+    const view = screen.getByRole("region", { name: "Representation fit" });
+    expect(view).toHaveTextContent(fit.representation_id);
+    expect(view).toHaveTextContent((fit.resources!.discovery_shots ?? 0).toLocaleString("en-US"));
+    const exported = await (await api.exportFile(envelope.run_id, "representation_fit.json")).text();
+    expect(JSON.parse(exported)).toEqual(JSON.parse(saved));                             // the saved fit record itself
+  }, 180000);
+});

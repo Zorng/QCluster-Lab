@@ -35,8 +35,33 @@
   {
    "area": "preprocessing",
    "id": "quantum_pca",
-   "status": "study_only",
-   "reason": "Measured (quantum-assisted) PCA of all 30 features at k = 2 and 4 is a saved notebook study (Notebooks 20 and 22; the earlier two-feature demonstration is Notebook 05). View it under Saved studies; the API does not run quantum PCA."
+   "status": "supported",
+   "reason": "Measured (quantum-assisted) PCA, simulated: fitted on all WDBC samples and 30 features (z-score), k = 2 or 4; the selected subset is clustered. Fixed budget: 12 phase bits, 1,048,576 discovery shots, 8,192 shots \u00d7 243 tomography settings.",
+   "preset": {
+    "preset": "wdbc_full_feature_v1",
+    "dataset": "wdbc",
+    "scaling": "zscore",
+    "components": [
+     2,
+     4
+    ],
+    "phase_bits": 12,
+    "discovery_shots": 1048576,
+    "tomography_shots_per_basis": 8192,
+    "tomography_settings": 243,
+    "fit_population": "all_rows_all_features"
+   },
+   "limits": {
+    "pca_components": {
+     "allowed": [
+      2,
+      4
+     ]
+    },
+    "features": {
+     "all": 30
+    }
+   }
   },
   {
    "area": "method",
