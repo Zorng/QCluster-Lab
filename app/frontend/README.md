@@ -11,6 +11,10 @@ the screens and API shapes in [docs/application_contract.md](../../docs/applicat
   run records. The header's compact **Live** indicator replaces **Fixture** (each expands into its
   explanation), next to a **Simulation** indicator.
 
+## Quick start
+
+From the repository root, `./scripts/setup.sh` installs dependencies and `./scripts/start.sh` starts the frontend and backend together in live mode. See the [root setup guide](../../README.md) for prerequisites and troubleshooting. The commands below are alternatives for running services separately.
+
 ## Run it
 
 Needs Node.js 20 or newer. From this folder (`app/frontend/`):

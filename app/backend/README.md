@@ -8,6 +8,10 @@ returned as the unchanged v1 run record. The API reimplements no algorithm, metr
 The React interface uses it in live mode (Issue #26): run this server, then `npm run dev:live` in
 `app/frontend/` (see its README).
 
+## Quick start
+
+From the repository root, `./scripts/setup.sh` installs dependencies and `./scripts/start.sh` starts the frontend and backend together in live mode. See the [root setup guide](../../README.md) for prerequisites and troubleshooting. The commands below are alternatives for running services separately.
+
 ## Run it
 
 From the repository root, with the project environment and the downloaded dataset (see
