@@ -57,6 +57,18 @@ describe("Saved studies (#65)", () => {
     expect(screen.getByText(/not a set of ordered classical axes/)).toBeInTheDocument();
   });
 
+  it("compares QAOA + COBYLA, SPSA and Adam side by side from Notebook 16", async () => {
+    const user = await openStudies();
+    await user.click(within(region(/QAOA optimizers compared/)).getByRole("button", { name: /^View/ }));
+    expect(await screen.findByRole("heading", { name: /COBYLA, SPSA and Adam on matched QAOA runs: 24 of 24 attempts valid/ })).toBeInTheDocument();
+    const finite = screen.getByRole("region", { name: /Finite-shot training/ });
+    expect(within(finite).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["QAOA + COBYLA", "QAOA + SPSA", "QAOA + Adam"]);
+    expect(within(finite).getByRole("rowheader", { name: "QAOA + SPSA" }).closest("tr")).toHaveTextContent("102,400");
+    for (const header of ["Silhouette", "ARI", "Optimizer time", "Circuit executions", "Shots"]) {
+      expect(within(finite).getByRole("columnheader", { name: header })).toBeInTheDocument();
+    }
+  });
+
   it("makes failed, missing and malformed studies explicit (worst-case data)", async () => {
     const user = await openStudies("worst");
     const clustering = region(/Full-feature PCA through clustering/);
@@ -77,7 +89,7 @@ describe("Saved studies (#65)", () => {
 
   it("says where to put study folders when there are none", async () => {
     await openStudies("empty");
-    expect((await screen.findAllByText(/No saved study\. Run/)).length).toBe(4);
+    expect((await screen.findAllByText(/No saved study\. Run/)).length).toBe(5);
   });
 
   it("marks quantum PCA as a saved study, not a runnable step", async () => {

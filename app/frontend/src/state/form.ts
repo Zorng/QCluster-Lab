@@ -32,7 +32,8 @@ export interface FormState {
     optimizationShots: number;
     finalShots: number;
     seed: number;
-    optimizer: "cobyla" | "spsa" | "adam";
+    /** One optimized QAOA run per selected optimizer (and condition), compared side by side. */
+    optimizers: Optimizer[];
     maxEvaluations: number;
     initialAngle: number;
     /** Paired conditions to run at the same angles and seed (one QAOA entry each). */
@@ -53,9 +54,18 @@ export function selectedConditions(form: FormState): NoiseCondition[] {
   return form.methods.qaoa ? NOISE_CONDITIONS.filter((c) => form.qaoa.conditions[c]) : [];
 }
 
-/** One run per K-Means/spectral selection, plus one per selected QAOA condition. */
+export const OPTIMIZERS = ["cobyla", "spsa", "adam"] as const;
+export type Optimizer = (typeof OPTIMIZERS)[number];
+export const OPTIMIZER_LABELS: Record<string, string> = { cobyla: "COBYLA", spsa: "SPSA", adam: "Adam" };
+
+/** Optimizers that apply: all selected ones when angles are optimized; none (fixed angles) otherwise. */
+export function selectedOptimizers(form: FormState): (Optimizer | null)[] {
+  return form.qaoa.angles === "frozen" ? [null] : OPTIMIZERS.filter((o) => form.qaoa.optimizers.includes(o));
+}
+
+/** One run per K-Means/spectral selection, plus one per QAOA condition × optimizer. */
 export function runCount(form: FormState): number {
-  return Number(form.methods.kmeans) + Number(form.methods.spectral) + selectedConditions(form).length;
+  return Number(form.methods.kmeans) + Number(form.methods.spectral) + selectedConditions(form).length * selectedOptimizers(form).length;
 }
 
 function executionLimit(capabilities: Capabilities | null, id: "gate_noise" | "readout_noise"): number {
@@ -94,7 +104,7 @@ export function defaultForm(features: string[], datasetId = "wdbc", defaults: Ru
       kmeans: { nInit: d.kmeansNInit, randomState: d.kmeansSeed },
       qaoa: {
         p: d.qaoaP, penalty: d.penalty, optimizationShots: d.optimizationShots, finalShots: d.finalShots, seed: d.qaoaSeed,
-        optimizer: d.optimizer, maxEvaluations: d.maxEvaluations, initialAngle: d.initialAngle,
+        optimizers: [d.optimizer], maxEvaluations: d.maxEvaluations, initialAngle: d.initialAngle,
         conditions: { ideal: true, gate: false, readout: false, gate_and_readout: false },
         angles: "optimize", frozenAngles: Array.from({ length: 2 * d.qaoaP }, () => d.initialAngle), sourceRunId: "",
       },
@@ -185,8 +195,7 @@ export function validateForm(
     errors.nSamples = `Subset size must be a whole number from ${minRows} to ${maxRows}.`;
   } else if (form.methods.qaoa && form.nSamples > qaoaMaxSamples(capabilities)) {
     errors.nSamples =
-      `QAOA needs at most ${qaoaMaxSamples(capabilities)} samples (one qubit per sample). ` +
-      `Current: ${form.nSamples}. Reduce the subset or untick QAOA to run.`;
+      `QAOA supports up to ${qaoaMaxSamples(capabilities)} samples (one qubit per sample). You selected ${form.nSamples}.`;
   }
   if (!isInt(form.subsetSeed) || form.subsetSeed < 0) errors.subsetSeed = "Seed must be a whole number ≥ 0.";
 
@@ -224,6 +233,7 @@ export function validateForm(
     const conditions = selectedConditions(form);
     const noisy = conditions.filter((c) => c !== "ideal");
     if (conditions.length === 0) errors.qaoaConditions = "Select at least one QAOA condition.";
+    if (q.angles === "optimize" && q.optimizers.length === 0) errors.qaoaOptimizers = "Select at least one optimizer.";
     // Gate noise can only run at frozen angles; readout noise is also applied during training (#55).
     if (noisy.some(usesGate) && q.angles !== "frozen") {
       errors.qaoaAngles = "Gate noise runs at frozen angles: choose “Frozen angles”, or untick the gate-noise conditions to optimize under readout noise.";
@@ -231,13 +241,13 @@ export function validateForm(
     if (q.angles === "frozen" && (q.frozenAngles.length !== 2 * q.p || !q.frozenAngles.every(Number.isFinite))) {
       errors.qaoaFrozen = `Enter ${2 * q.p} frozen angles (γ and β for each of the ${q.p} layer${q.p === 1 ? "" : "s"}).`;
     }
-    const limit = Math.min(
-      ...(noisy.some(usesGate) ? [executionLimit(capabilities, "gate_noise")] : []),
-      ...(noisy.some(usesReadout) ? [executionLimit(capabilities, "readout_noise")] : []),
-    );
-    if (Number.isFinite(limit) && form.nSamples > limit && !errors.nSamples) {
-      errors.nSamples = `Noise simulation supports at most ${limit} samples (gate noise simulates a density matrix; the readout `
-        + `calibration has ${executionLimit(capabilities, "readout_noise")} wires). Current: ${form.nSamples}.`;
+    // The exact limit that blocks the run, named by noise model, with the user's value.
+    const gateLimit = executionLimit(capabilities, "gate_noise");
+    const readoutLimit = executionLimit(capabilities, "readout_noise");
+    if (!errors.nSamples && noisy.some(usesGate) && form.nSamples > gateLimit) {
+      errors.nSamples = `Gate noise supports up to ${gateLimit} samples (density-matrix simulation). You selected ${form.nSamples}.`;
+    } else if (!errors.nSamples && noisy.some(usesReadout) && form.nSamples > readoutLimit) {
+      errors.nSamples = `Readout noise supports up to ${readoutLimit} samples (one calibration row per qubit). You selected ${form.nSamples}.`;
     }
   }
   if (form.methods.kmeans && (!isInt(form.kmeans.nInit) || form.kmeans.nInit < 1)) {
@@ -268,7 +278,7 @@ export function serializeForm(form: FormState, allFeatures: string[]): SubmitReq
     return [];   // QAOA entries are added per condition below
   }).filter((m): m is MethodRequest => !Array.isArray(m));
   const q = form.qaoa;
-  for (const condition of selectedConditions(form)) {
+  for (const condition of selectedConditions(form)) for (const optimizer of selectedOptimizers(form)) {
     const base: MethodRequest = {
       method: "qaoa", graph: graphPayload(form),
       config: { p: q.p, penalty: q.penalty, optimization_shots: q.optimizationShots, final_shots: q.finalShots, seed: q.seed },
@@ -276,7 +286,7 @@ export function serializeForm(form: FormState, allFeatures: string[]): SubmitReq
     };
     methods.push(q.angles === "frozen"
       ? { ...base, parameters: [...q.frozenAngles], parameter_source_run_id: q.sourceRunId.trim() || null }
-      : { ...base, optimizer: { method: q.optimizer },
+      : { ...base, optimizer: { method: optimizer! },
           budget: { max_objective_evaluations: q.maxEvaluations, max_shots: q.optimizationShots > 0 ? q.maxEvaluations * q.optimizationShots : 0 },
           initial_parameters: Array.from({ length: 2 * q.p }, () => q.initialAngle) });
   }

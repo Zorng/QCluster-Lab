@@ -30,8 +30,17 @@ import {
 const capabilities = capabilitiesJson as Capabilities;
 export type RunIndex = Map<string, RunEnvelope>;
 export type FixtureComparison = {
-  comparison_id: string; subset_seed: number | null; noise?: boolean; runs: { method: string; run_id: string }[];
+  comparison_id: string; subset_seed: number | null; noise?: boolean; optimizers?: boolean;
+  runs: { method: string; run_id: string }[];
 };
+
+/** Real Notebook 16 records: one matched COBYLA / SPSA / Adam set (scripts/export_optimizer_fixtures.py). */
+type OptimizerFixtures = { comparison: FixtureComparison; runs: RunEnvelope[]; exports: Record<string, Record<string, string>> };
+let optimizerCache: Promise<OptimizerFixtures> | null = null;
+function loadOptimizerRuns() {
+  optimizerCache ??= import("../fixtures/optimizer_runs.json").then((m) => m.default as unknown as OptimizerFixtures);
+  return optimizerCache;
+}
 
 /** The paired-study condition of a QAOA run, read from its own execution block. */
 export function conditionOf(run: RunEnvelope): NoiseCondition {
@@ -60,12 +69,12 @@ export type Scenario = "demo" | "worst" | "empty" | "one" | "huge";
 // The saved records and exported files are large, so each loads on first use, as its own chunk.
 let demoCache: Promise<FixtureData> | null = null;
 function loadDemo(): Promise<FixtureData> {
-  demoCache ??= import("../fixtures/runs.json").then((m) => ({
-    runs: new Map((m.default as unknown as RunEnvelope[]).map((run) => [run.run_id, run])),
+  demoCache ??= Promise.all([import("../fixtures/runs.json"), loadOptimizerRuns()]).then(([m, optimizers]) => ({
+    runs: new Map([...(m.default as unknown as RunEnvelope[]), ...optimizers.runs].map((run) => [run.run_id, run])),
     summaries: summariesJson as RunSummaryRow[],
     validations: validationJson as Record<string, DatasetValidation>,
     datasets: (datasetsJson as { datasets: DatasetSummary[] }).datasets,
-    comparisons: comparisonsJson as FixtureComparison[],
+    comparisons: [...(comparisonsJson as FixtureComparison[]), optimizers.comparison],
   }));
   return demoCache;
 }
@@ -87,7 +96,8 @@ function loadStudyArtifacts() {
 }
 
 function loadExports() {
-  exportsCache ??= import("../fixtures/exports.json").then((m) => m.default as Record<string, Record<string, string>>);
+  exportsCache ??= Promise.all([import("../fixtures/exports.json"), loadOptimizerRuns()])
+    .then(([m, optimizers]) => ({ ...(m.default as Record<string, Record<string, string>>), ...optimizers.exports }));
   return exportsCache;
 }
 
@@ -230,36 +240,56 @@ export class FixtureApiClient implements ApiClient {
     const runs = data.runs;
     // Replay saved examples. Frozen-angle or noisy QAOA requests replay the paired noise study (#49),
     // each entry matched to the run with the same noise models; everything else replays seed 7 or seed 0.
+    const optimized = request.methods.filter((m) => m.method === "qaoa" && !m.parameters);
     const frozenQaoa = request.methods.some((m) => m.method === "qaoa" && m.parameters);
+    // Several optimizers, or any but COBYLA, replay the saved optimizer set (Notebook 16), matched per entry.
+    const optimizerMode = !frozenQaoa && (optimized.length > 1 || optimized.some((m) => m.optimizer?.method !== "cobyla"));
     const noiseStudy = data.comparisons.find((c) => c.noise);
-    const example = data.comparisons.find((c) => !c.noise && c.subset_seed === (request.subset.seed === 7 ? 7 : 0))
-      ?? data.comparisons.find((c) => !c.noise);
+    const optimizerSet = data.comparisons.find((c) => c.optimizers);
+    const example = data.comparisons.find((c) => !c.noise && !c.optimizers && c.subset_seed === (request.subset.seed === 7 ? 7 : 0))
+      ?? data.comparisons.find((c) => !c.noise && !c.optimizers);
+    const label = (m: SubmitRequest["methods"][number]) => {
+      if (m.method !== "qaoa") return m.method;
+      const noise = m.noise && (m.noise.gate || m.noise.readout)
+        ? `${[m.noise.gate && "gate", m.noise.readout && "readout"].filter(Boolean).join(" + ")} noise` : null;
+      if (m.parameters) return `QAOA (${noise ?? "ideal"}, frozen angles)`;
+      const optimizer = typeof m.optimizer?.method === "string" ? `${m.optimizer.method.toUpperCase()} optimizer` : "optimized";
+      return `QAOA (${[optimizer, noise ?? (optimizerMode ? "ideal" : null)].filter(Boolean).join(", ")})`;
+    };
     // Each entry must map to a saved run. A request the saved examples cannot answer is refused with
     // the entries named, never replayed as an empty or partial comparison.
     const runIds: string[] = [];
     const unmatched: string[] = [];
     for (const m of request.methods) {
       let id: string | undefined;
+      const want = { gate: !!m.noise?.gate, readout: !!m.noise?.readout };
+      const sameNoise = (r: RunEnvelope) => noiseFlags(r).gate === want.gate && noiseFlags(r).readout === want.readout;
       if (frozenQaoa) {
         // The noise study is its own subset (8 samples, seed 4801): only frozen-angle QAOA entries replay from it.
-        const want = { gate: !!m.noise?.gate, readout: !!m.noise?.readout };
         id = m.method !== "qaoa" ? undefined : noiseStudy?.runs.map((r) => runs.get(r.run_id))
-          .find((r) => r && r.record.configuration.parameters?.mode === "fixed"
-            && noiseFlags(r).gate === want.gate && noiseFlags(r).readout === want.readout && !runIds.includes(r.run_id))?.run_id;
+          .find((r) => r && r.record.configuration.parameters?.mode === "fixed" && sameNoise(r) && !runIds.includes(r.run_id))?.run_id;
+      } else if (optimizerMode) {
+        // Matched by optimizer and noise condition; the set is ideal QAOA on its own subset (8 samples, seed 4801).
+        id = m.method !== "qaoa" ? undefined : optimizerSet?.runs.map((r) => runs.get(r.run_id))
+          .find((r) => r && r.record.configuration.optimizer?.method === m.optimizer?.method && sameNoise(r)
+            && !runIds.includes(r.run_id))?.run_id;
       } else {
         // No saved run was trained under noise, so a noisy optimized QAOA entry has no example to replay.
-        const noisy = m.method === "qaoa" && !!m.noise && (m.noise.gate || m.noise.readout);
+        const noisy = m.method === "qaoa" && (want.gate || want.readout);
         id = noisy ? undefined : example?.runs.find((r) => r.method === m.method && !runIds.includes(r.run_id))?.run_id;
       }
       if (id) runIds.push(id);
-      else unmatched.push(m.method !== "qaoa" ? m.method : !frozenQaoa ? (m.noise ? "QAOA (readout noise, optimized)" : "QAOA")
-        : m.noise ? `QAOA (${[m.noise.gate && "gate", m.noise.readout && "readout"].filter(Boolean).join(" + ")} noise)` : "QAOA (ideal, frozen angles)");
+      else unmatched.push(label(m));
     }
     if (unmatched.length) {
-      const why = !frozenQaoa ? ""
-        : !noiseStudy ? " This data set has no saved noise study."
-        : request.methods.some((m) => m.method !== "qaoa")
-          ? " The saved noise study has only frozen-angle QAOA runs on its own subset, so run other methods in a separate experiment." : "";
+      const why = frozenQaoa
+        ? (!noiseStudy ? " This data set has no saved noise study."
+          : request.methods.some((m) => m.method !== "qaoa")
+            ? " The saved noise study has only frozen-angle QAOA runs on its own subset, so run other methods in a separate experiment." : "")
+        : optimizerMode
+          ? (!optimizerSet ? " This data set has no saved optimizer comparison."
+            : " The saved optimizer comparison has ideal QAOA runs (COBYLA, SPSA, Adam) on its own subset, so run other methods or noise in a separate experiment.")
+          : "";
       this.fail(422, "no_fixture_example",
         `Fixture mode has no saved example for: ${unmatched.join(", ")}.${why} The live API would run it.`, { field: "methods" });
     }
@@ -292,6 +322,7 @@ export class FixtureApiClient implements ApiClient {
     return {
       run_id: runId, comparison_id: cid ?? envelope.comparison_id, method: envelope.method, state,
       noise: envelope.method === "qaoa" ? conditionOf(envelope) : null,
+      optimizer: envelope.method === "qaoa" ? envelope.record.configuration.optimizer?.method ?? null : null,
       stage: state === "running" ? runningStage(envelope) : null,
       submitted_at: submitted, started_at: step >= 1 ? submitted : null, finished_at: step >= 2 ? submitted : null,
     };
@@ -363,7 +394,11 @@ export class FixtureApiClient implements ApiClient {
     const text = file === "record.json"
       ? JSON.stringify(envelope.record, null, 1)
       : (await loadExports())[runId]?.[file];
-    if (text === undefined) this.fail(404, "run_incomplete", `${file} was not saved for this run.`);
+    if (text === undefined) {
+      const optimizerRun = (await loadOptimizerRuns()).runs.some((r) => r.run_id === runId);
+      if (optimizerRun) this.fail(404, "artifact_not_in_fixture", `${file} is not included in fixture mode for this run; it downloads in live mode.`);
+      this.fail(404, "run_incomplete", `${file} was not saved for this run.`);
+    }
     await this.delay();
     return new Blob([text], { type: file.endsWith(".json") ? "application/json" : "text/csv" });
   }

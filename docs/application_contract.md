@@ -397,8 +397,10 @@ those IDs.
 ```
 
 A QAOA status also carries `"noise"`: `ideal`, `gate`, `readout` or `gate_and_readout`, the
-condition it was submitted with, so paired runs can be told apart before their records exist
-(`null` for other methods).
+condition it was submitted with, and `"optimizer"`: `cobyla`, `spsa` or `adam` for an optimized run
+(`null` for fixed angles), so paired runs can be told apart before their records exist (both
+`null` for other methods). A submission may contain several optimized QAOA entries, one per
+optimizer (and condition), to compare optimizers side by side.
 
 The backend's stages are `subset`, `evaluation_space` and then the method name while its wrapper
 runs. `error` is `null` unless the job ended before the package wrote a record (then `state` is
@@ -513,6 +515,7 @@ run records: the API reads them **read-only**, never reruns them, and reports wh
 | `zne` | 21 | `zne_experiments/study-*/` | per instance (`fixture`, `wdbc`): status/reason, run ID, exact ideal expectation, frozen angles and their source run, unmitigated vs ZNE bias, variance, MAE, RMSE, completed/paired seeds and shots, circuit stages per scale (gates, noise channels, executions), incomplete repeats |
 | `pca_clustering` | 22 | `full_feature_pca_clustering/study-*/` (`study.json`) | attempt counts, cost accounting (PCA fitting and measurement separate from solvers), seeds, subsets, fit records, `paired_summary` rows (Silhouette, ARI, solver time; classical vs quantum medians and deltas), attempts that were not valid |
 | `two_feature_pca` | 05 | `pca_comparison/` | the earlier two-feature study's summaries, labelled as such |
+| `optimizer_comparison` | 16 | `optimizer_comparison/evaluation-*/` | per training condition and optimizer (COBYLA, SPSA, Adam): attempts, valid/invalid/failed, median Silhouette, ARI, optimizer time, circuit executions, shots, evaluations, exact expected cost and selected cost; every attempt with its run ID |
 
 `status` is `completed`, `partial` (some fits or instances completed), `failed`, `incomplete` (an
 expected file is missing, for example `study.json`, which Notebook 22 writes last) or `malformed`

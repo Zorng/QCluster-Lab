@@ -105,6 +105,8 @@ export interface RunStatus {
   method: string;
   /** QAOA only: the execution condition the run was submitted with (#49); null otherwise. */
   noise?: NoiseCondition | null;
+  /** QAOA only: the optimizer that trained the run; null for fixed angles and other methods. */
+  optimizer?: string | null;
   state: JobState;
   stage: string | null;
   submitted_at: string | null;
@@ -293,7 +295,7 @@ export class ApiError extends Error {
 }
 
 // ---- Saved notebook studies (#65): read-only, never executed by the API --------------------------
-export type StudyKind = "full_feature_pca" | "zne" | "pca_clustering" | "two_feature_pca";
+export type StudyKind = "full_feature_pca" | "zne" | "pca_clustering" | "two_feature_pca" | "optimizer_comparison";
 export type StudyStatus = "completed" | "partial" | "failed" | "incomplete" | "malformed";
 
 export interface StudySummary {

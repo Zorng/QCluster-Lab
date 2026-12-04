@@ -111,7 +111,10 @@ class JobStore:
                 method.run_id = f"run-{uuid4().hex}"
                 self.data["jobs"][method.run_id] = {
                     "run_id": method.run_id, "comparison_id": comparison_id, "method": method.method,
-                    "noise": method.noise_condition, "state": "queued", "stage": None, "submitted_at": submitted,
+                    "noise": method.noise_condition,
+                    # QAOA only: which optimizer trained it (null for fixed angles), so runs can be told apart.
+                    "optimizer": method.kwargs["optimizer"].method if method.kwargs.get("optimizer") else None,
+                    "state": "queued", "stage": None, "submitted_at": submitted,
                     "started_at": None, "finished_at": None, "error": None,
                 }
             self.data["comparisons"][comparison_id] = {"submitted_at": submitted,

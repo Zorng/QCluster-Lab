@@ -10,7 +10,9 @@ about 23 MB). This script copies the real exports into ``app/backend/tests/fixtu
 * Notebook 22 study: all tables, the figure, the config and every fit record (scores and
   measurement histograms removed); the manifest keeps only the first 2 run records (and their folders), so the counts it reports
   and the tables still describe all 144 attempts;
-* Notebook 05 ``comparison.json``: per-sample fields of the earlier two-feature study.
+* Notebook 05 ``comparison.json``: per-sample fields of the earlier two-feature study;
+* Notebook 16 optimizer comparison: config, all tables and convergence plots, but none of its run
+  folders (each record carries a long training trace); its run files are listed as missing.
 
 It then derives the documented edge cases the readers must handle, from the same real files:
 
@@ -126,6 +128,13 @@ def two_feature_pca(target: Path) -> None:
         copy(source / name, target / name)
 
 
+def optimizer_comparison(source: Path, target: Path) -> None:
+    for name in ("optimizer_comparison.json", "summary.csv", "attempts.csv", "budget_preflight.csv", "exact_diagnostics.csv",
+                 "convergence_exact_reference.png", "convergence_ideal_finite_shot.png"):
+        if (source / name).is_file():
+            copy(source / name, target / name)
+
+
 def main() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -137,6 +146,8 @@ def main() -> None:
     nb22 = one("full_feature_pca_clustering/study-*")
     pca_clustering(nb22, real / "full_feature_pca_clustering" / nb22.name)
     two_feature_pca(real / "pca_comparison")
+    nb16 = one("optimizer_comparison/evaluation-*")
+    optimizer_comparison(nb16, real / "optimizer_comparison" / nb16.name)
 
     # Edge cases derived from the same real exports.
     failed = json.loads((real / "full_feature_pca/comparison.json").read_text(encoding="utf-8"))
@@ -160,7 +171,7 @@ def main() -> None:
     write_json(OUT / "SOURCES.json", {
         "note": "Trimmed copies of real notebook exports; see app/backend/scripts/make_study_fixtures.py.",
         "full_feature_pca": {"study_id": nb20["study_id"], "code": nb20["code"].get("git_commit")},
-        "zne": [s.name for s in zne_studies], "pca_clustering": nb22.name,
+        "zne": [s.name for s in zne_studies], "pca_clustering": nb22.name, "optimizer_comparison": nb16.name,
         "edge": {"failed_fit": failed["study_id"], "missing": EDGE_MISSING, "malformed": EDGE_MALFORMED},
     })
     total = sum(p.stat().st_size for p in OUT.rglob("*") if p.is_file())

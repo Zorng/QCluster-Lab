@@ -8,7 +8,7 @@ import { ProjectionPlot } from "../components/ProjectionPlot";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { METHOD_LABELS, describeError, formatNumber, formatSeconds, humanReason, shortId } from "../state/format";
-import { NOISE_LABELS } from "../state/form";
+import { NOISE_LABELS, OPTIMIZER_LABELS } from "../state/form";
 import type { Loadable } from "../state/loadable";
 
 const COST_NOTES: Record<string, string> = {
@@ -325,7 +325,7 @@ function Exports({ api, runId }: { api: ApiClient; runId: string }) {
 }
 
 /** Rows of the comparison table: one label and one renderer each, so they cannot drift apart. */
-type Row = { label: string; render: (run: RunEnvelope) => ReactNode };
+type Row = { label: string; render: (run: RunEnvelope) => ReactNode; emphasis?: boolean };
 const COMPARISON_ROWS: Row[] = [
   { label: "Status", render: (run) => <StatusBadge state={run.state} valid={run.record.validity.valid} /> },
   { label: "Cluster sizes", render: (run) => {
@@ -365,8 +365,8 @@ function noiseRows(runs: RunEnvelope[]): Row[] {
   const idealAt = (run: RunEnvelope) => qaoa.find((r) => noiseOf(r) === "ideal" && sameAngles(r, run));
   return [
     { label: "Angles", render: (run) => run.method !== "qaoa" ? "—" : run.record.configuration.parameters?.mode === "fixed" ? "frozen" : "optimized" },
-    { label: "Exact expected cost (under its own noise)", render: (run) => <CounterValue value={exactOf(run)} emptyText="—" /> },
-    { label: "Shift from ideal at the same angles", render: (run) => {
+    { label: "Exact expected cost (under its own noise)", emphasis: true, render: (run) => <CounterValue value={exactOf(run)} emptyText="—" /> },
+    { label: "Shift from ideal at the same angles", emphasis: true, render: (run) => {
       if (run.method !== "qaoa" || noiseOf(run) === "ideal") return "—";
       const ideal = idealAt(run);
       if (!ideal) return <span className="text-muted-foreground">not comparable: different angles</span>;
@@ -375,6 +375,11 @@ function noiseRows(runs: RunEnvelope[]): Row[] {
       const d = a - b;
       return <span className="tabular">{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(3)}</span>;
     } },
+    { label: "Shots that sampled the selected partition", emphasis: true, render: (run) => {
+      const fs = run.record.outputs.qaoa?.final_sampling;
+      if (!fs?.selected || fs.selected.count == null) return "—";
+      return <span className="tabular">{fs.selected.count.toLocaleString("en-US")} of {fs.shots.toLocaleString("en-US")} ({(100 * fs.selected.count / fs.shots).toFixed(1)}%)</span>;
+    } },
     { label: "Selected assignment cost", render: (run) => <CounterValue value={run.record.outputs.qaoa?.final_sampling?.selected?.cost} emptyText="—" /> },
   ];
 }
@@ -382,7 +387,10 @@ function noiseRows(runs: RunEnvelope[]): Row[] {
 function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
   const extra = noiseRows(runs);
   const paired = extra.length > 0 && isPaired(runs);
-  const rows = [...COMPARISON_ROWS, ...extra];
+  // When runs differ in noise, what noise changes comes first; the clustering rows follow.
+  const rows = extra.length
+    ? [COMPARISON_ROWS[0], ...extra.filter((r) => r.emphasis), ...COMPARISON_ROWS.slice(1), ...extra.filter((r) => !r.emphasis)]
+    : COMPARISON_ROWS;
   return (
     <Section title="Comparison" id="comparison-title"
       description={paired
@@ -400,6 +408,8 @@ function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: 
                 return (
                   <th key={run.run_id} scope="col" className="px-3 py-2 text-left align-bottom font-medium">
                     {METHOD_LABELS[run.method] ?? run.method}
+                    {run.method === "qaoa" && run.record.configuration.optimizer?.method && (
+                      <span className="block text-xs font-normal text-muted-foreground">{OPTIMIZER_LABELS[run.record.configuration.optimizer.method] ?? run.record.configuration.optimizer.method}</span>)}
                     {extra.length > 0 && condition && <span className="block text-xs font-normal text-muted-foreground">{NOISE_LABELS[condition]}</span>}
                     <button type="button" className="press block font-mono text-xs font-normal text-primary underline underline-offset-2" onClick={() => onOpen([run.run_id])}>
                       {shortId(run.run_id)}
@@ -411,8 +421,8 @@ function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: 
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.label} className="border-b last:border-0">
-                <th scope="row" className="px-3 py-2 text-left font-normal text-muted-foreground">{row.label}</th>
+              <tr key={row.label} className={`border-b last:border-0 ${row.emphasis ? "bg-accent/60" : ""}`}>
+                <th scope="row" className={`px-3 py-2 text-left ${row.emphasis ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}>{row.label}</th>
                 {runs.map((run) => <td key={run.run_id} className="tabular px-3 py-2">{row.render(run)}</td>)}
               </tr>
             ))}
@@ -423,7 +433,9 @@ function ComparisonTable({ runs, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: 
         <p className="mt-3 text-sm text-muted-foreground">
           The expected cost is computed from each run's exact output distribution, so it has no sampling error.
           {paired ? " At the same angles, the shift is the effect of noise alone." : " A shift from ideal is shown only between runs at the same angles."}
-          {" "}The selected assignment can stay the same even when the expectation moves.
+          {" "}The selected assignment, and so Silhouette and ARI, can stay the same in every condition: noise moves probability
+          between bitstrings (see how many shots still found the selected partition), but the lowest-cost sampled
+          partition may not change.
         </p>
       )}
     </Section>

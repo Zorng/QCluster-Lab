@@ -58,8 +58,9 @@ malformed studies.
 `src/live.test.tsx` clicks through the UI (Small QAOA preset: K-Means, spectral, QAOA on 12 samples)
 against a running backend, then checks that run IDs, the submitted configuration, assignments,
 metrics, the displayed values and all four exports agree with the record files the backend saved.
-A second test opens every saved study through the UI and checks statuses and files against the study
-folder; start the backend with `QCLUSTER_STUDIES_DIR=app/backend/tests/fixtures/studies/real` and pass
+These live tests are part of the standard `npm test` too: with the variables set, plain `npm test`
+runs them with everything else (the test setup lets jsdom read downloaded blobs). A second test opens
+every saved study through the UI and checks statuses and files against the study folder; start the backend with `QCLUSTER_STUDIES_DIR=app/backend/tests/fixtures/studies/real` and pass
 the same absolute path as `QCLUSTER_STUDIES_DIR` to `npm run test:live`. Each test is skipped unless its variables are set:
 
 ```sh

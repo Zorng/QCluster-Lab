@@ -12,7 +12,7 @@
 // the backend saved: run IDs, configuration, assignments, metrics and every export.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import { HttpApiClient } from "./api/httpClient";
@@ -105,6 +105,13 @@ describe.skipIf(!url || !studiesDir)("live saved studies against the FastAPI bac
         const served = await (await api.getStudyArtifact(detail.kind, detail.study_id, artifact.path)).text();
         expect(served).toBe(readFileSync(join(studiesDir!, detail.location, artifact.path), "utf-8"));
       }
+      // Let every figure finish loading (an image or an error) before leaving the page.
+      await waitFor(() => {
+        for (const figure of document.querySelectorAll("figure")) {
+          if (figure.querySelector("svg")) continue;                     // drawn, not loaded
+          expect(figure.querySelector("img, [role=alert]") || figure.textContent?.includes("listed but missing")).toBeTruthy();
+        }
+      }, { timeout: 15000 });
       await user.click(screen.getByRole("button", { name: "Back to saved studies" }));
     }
   }, 180000);

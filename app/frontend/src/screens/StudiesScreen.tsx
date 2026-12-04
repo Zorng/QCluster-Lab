@@ -180,6 +180,7 @@ function StudyBody({ api, study }: { api: ApiClient; study: StudyDetail }) {
       {r && study.kind === "zne" && <ZneView api={api} study={study} />}
       {r && study.kind === "pca_clustering" && <PcaClusteringView api={api} study={study} />}
       {r && study.kind === "two_feature_pca" && <TwoFeatureView api={api} study={study} />}
+      {r && study.kind === "optimizer_comparison" && <OptimizerView api={api} study={study} />}
       <Provenance api={api} study={study} />
     </>
   );
@@ -198,6 +199,12 @@ function headline(study: StudyDetail): string {
   if (study.kind === "pca_clustering") {
     const c = r.attempt_counts ?? {};
     return `${c.valid ?? "?"} valid, ${c.invalid ?? 0} invalid, ${c.failed ?? 0} failed and ${c.skipped ?? 0} skipped solver attempts.`;
+  }
+  if (study.kind === "optimizer_comparison") {
+    const rows = r.summary as any[];
+    const valid = rows.reduce((n, row) => n + (row.valid ?? 0), 0);
+    const attempts = rows.reduce((n, row) => n + (row.attempts ?? 0), 0);
+    return `COBYLA, SPSA and Adam on matched QAOA runs: ${valid} of ${attempts} attempts valid.`;
   }
   return "Earlier two-feature PCA study (one retained component).";
 }
@@ -426,6 +433,69 @@ function PcaClusteringView({ api, study }: { api: ApiClient; study: StudyDetail 
         <p className={`${muted} mt-3`}>Subsets (seed · samples · RBF bandwidth): {r.subsets.map((s: any) => `${s.seed} · ${s.sample_ids?.length ?? "?"} · ${num(s.sigma, 3)}`).join(" | ")}</p>
       </Section>
       <Section title="Paired quality" id="clust-figure"><StudyFigure api={api} study={study} path="paired_quality.png" caption="Report figure saved by Notebook 22." /></Section>
+    </>
+  );
+}
+
+// ---- Notebook 16 (QAOA optimizers) -----------------------------------------------------------------
+const OPTIMIZER_NAMES: Record<string, string> = { cobyla: "QAOA + COBYLA", spsa: "QAOA + SPSA", adam: "QAOA + Adam" };
+const CONDITION_TEXT: Record<string, string> = {
+  exact_reference: "Exact-expectation training (no training shots)",
+  ideal_finite_shot: "Finite-shot training (ideal simulator, sampled training)",
+};
+
+function OptimizerView({ api, study }: { api: ApiClient; study: StudyDetail }) {
+  const num = useNum();
+  const r = study.result!;
+  return (
+    <>
+      {(r.conditions as string[]).map((condition) => {
+        const rows = (r.summary as any[]).filter((row) => row.condition === condition);
+        return (
+          <Section key={condition} title={CONDITION_TEXT[condition] ?? humanReason(condition)} id={`opt-${condition}`}
+            description="Side by side on the same subsets and repeats. Medians over attempts.">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm [&_tbody_tr]:border-t">
+                <thead><tr>{["Method", "Valid", "Silhouette", "ARI", "Optimizer time", "Circuit executions", "Shots", "Evaluations", "Exact expected cost", "Selected cost"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr></thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.optimizer}>
+                      <th scope="row" className={`${td} text-left font-medium`}>{OPTIMIZER_NAMES[row.optimizer] ?? row.optimizer}</th>
+                      <td className={`${td} tabular`}>{num(row.valid)} / {num(row.attempts)}{row.failed ? <span className="block text-xs text-destructive">{num(row.failed)} failed</span> : null}</td>
+                      <td className={`${td} tabular`}>{num(row.silhouette)}</td><td className={`${td} tabular`}>{num(row.ari)}</td>
+                      <td className={`${td} tabular`}>{row.median_optimizer_seconds == null ? "—" : `${num(row.median_optimizer_seconds, 3)} s`}</td>
+                      <td className={`${td} tabular`}>{num(row.median_circuits)}</td><td className={`${td} tabular`}>{num(row.median_shots)}</td>
+                      <td className={`${td} tabular`}>{num(row.median_evaluations)}</td>
+                      <td className={`${td} tabular`}>{num(row.median_exact_expectation, 4)}</td><td className={`${td} tabular`}>{num(row.median_selected_assignment_cost, 4)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4"><StudyFigure api={api} study={study} path={`convergence_${condition}.png`} caption="Convergence plot saved by Notebook 16." /></div>
+          </Section>
+        );
+      })}
+      <Section title="Attempts" id="opt-attempts" description="Every attempt with its run ID; download the records below.">
+        <div className="max-h-80 overflow-auto">
+          <table className="w-full text-sm [&_tbody_tr]:border-t">
+            <thead className="sticky top-0 bg-card"><tr>{["Run", "Condition", "Optimizer", "Subset", "Repeat", "Outcome", "Time", "Circuits", "Shots", "ARI"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr></thead>
+            <tbody>
+              {(r.attempts as any[]).map((a) => (
+                <tr key={a.run_id}>
+                  <td className={td}><code className={mono}>{a.run_id?.slice(0, 12)}</code></td><td className={td}>{humanReason(a.condition)}</td>
+                  <td className={td}>{a.optimizer}</td><td className={`${td} tabular`}>{a.subset_seed}</td><td className={`${td} tabular`}>{a.repeat}</td>
+                  <td className={td}>{a.outcome ?? a.status}{a.reason && <span className="reason block text-xs text-muted-foreground">{a.reason}</span>}</td>
+                  <td className={`${td} tabular`}>{num(a.optimizer_seconds, 3)} s</td>
+                  <td className={`${td} tabular`}>{num((a.training_circuit_executions ?? 0) + (a.final_circuits ?? 0))}</td>
+                  <td className={`${td} tabular`}>{num((a.training_shots ?? 0) + (a.final_shots ?? 0))}</td>
+                  <td className={`${td} tabular`}>{num(a.ari)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
     </>
   );
 }
