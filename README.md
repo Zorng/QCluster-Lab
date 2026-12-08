@@ -2,6 +2,12 @@
 
 QCluster Lab explores clustering with classical methods and simulated quantum-assisted methods. It includes WDBC data preparation, classical and quantum-assisted PCA, K-Means, spectral clustering, QAOA, evaluation and an interactive application. Quantum experiments run in simulation; the application is a research tool, not a clinical diagnostic system.
 
+## Disclosure of AI usage
+
+The students acknowledge the use of ChatGPT and Codex  to help with the study and research on components of the pipeline which enable the comprehension to draft ideas on literature review, transform drafted ideas and understanding with academic tone and grammar checked, as reference mapper so team member can work in parallel without concerning about conflicting reference order. The prompts used are “Please help me understand this paper.”, “Why does the unitary operator U appear if it is an eigenvalue of a transformation that rotates vectors?”, “Explain the main ideas in simple words.”, “Help summarize keys findings”, “map references ordering”, “Please help review my understanding and express it academically”. The output from these prompts was used to build understanding of components of the pipeline on the application level (how it works and why it may fit in the project), help with writing report in academic tone. For the code, AI assisted only with documentation of the design of the pipeline to make it reproducible, improvement on methods that was written for testing pipeline to make it safe to be called via backend service with exception handling, unite testing and integration testing to catch regression, explain tool of library, improve the graph produced in notebook. The students wrote the core code, and reviewed, tested and verified all AI-assisted parts.
+While the students acknowledge the usage of AI, the students maintain that they, Lim Ieangzorng, Tong Vorak and Sao Sethavathanak , are the sole creators of this work and take full responsibility for the content therein, as outlined in CADT policies.
+
+
 ## Local setup
 
 Clone the repository and open its root as your editor workspace:
