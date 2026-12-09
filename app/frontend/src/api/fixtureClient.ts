@@ -97,7 +97,7 @@ export interface FixtureData {
   comparisons: FixtureComparison[];
 }
 
-/** Dev-only data sets for the break-ui toggle: realistic worst case, empty, one run, 1,000 runs. */
+/** Dev-only data sets: worst case, empty, one run, 1,000 runs. */
 export type Scenario = "demo" | "worst" | "empty" | "one" | "huge";
 
 // The saved records and exported files are large, so each loads on first use, as its own chunk.

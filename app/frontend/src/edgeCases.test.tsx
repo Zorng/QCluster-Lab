@@ -1,5 +1,4 @@
-// Regression tests for the break-ui pass: the worst-case data sets go through the same fixture
-// API boundary as the demo data (src/fixtures/scenarios.ts).
+// Edge-case data sets from src/fixtures/scenarios.ts, loaded through the fixture API.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
@@ -12,7 +11,7 @@ function app(scenario: "worst" | "empty" | "huge" | "one") {
   return userEvent.setup();
 }
 
-describe("break-ui worst cases", () => {
+describe("edge-case data sets", () => {
   it("rolls long durations up into hours and minutes", () => {
     expect(formatSeconds(5432.1)).toBe("1 h 30 min 32 s");
     expect(formatSeconds(75)).toBe("1 min 15 s");

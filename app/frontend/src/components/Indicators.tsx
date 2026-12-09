@@ -1,6 +1,4 @@
-// Compact header indicators (Live / Fixture, Simulation) that expand into their explanation, in place
-// of the full-width banners. A button with aria-expanded and a small panel; Escape or a click outside
-// closes it.
+// Header pills (Live / Fixture, Simulation) that open a short explanation. Escape or an outside click closes it.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Cpu, Database, Info, Server } from "lucide-react";
 import { cn } from "@/lib/utils";

@@ -6,7 +6,7 @@ import { formatNumber, humanReason } from "../state/format";
 import { useSettings } from "../state/settings";
 import type { ClusterName } from "../state/clusters";
 
-/** The one cluster palette (validated with the dataviz checks): shape and colour both encode the cluster. */
+/** Cluster colours. Shape also encodes the cluster, so colour is never the only cue. */
 export const CLUSTER_STYLE = [
   { color: "var(--cluster-0)", shape: "circle" },
   { color: "var(--cluster-1)", shape: "square" },
@@ -137,7 +137,7 @@ export function ClusterSizes({ sizes, names }: { sizes: Record<string, number> |
   );
 }
 
-/** Headline number card (Console layout). */
+/** Headline number card. */
 export function StatCard({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
     <div className="rounded-xl border bg-card p-4 shadow-xs">

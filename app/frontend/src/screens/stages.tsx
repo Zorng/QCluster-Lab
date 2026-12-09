@@ -1,5 +1,4 @@
-// The configurable stages of the experiment pipeline that were the Features screen: feature choice
-// (Data), scaling (Preprocessing) and reduction (Representation). Navigation lives in the wizard.
+// Feature choice (Data), scaling (Preprocessing) and reduction (Representation) stages.
 import type { Capabilities, DatasetValidation } from "../api/types";
 import { FieldError, NumberField, Section, inputClass } from "../components/common";
 import { Button } from "@/components/ui/button";

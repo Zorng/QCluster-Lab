@@ -1,9 +1,6 @@
 import { SCENARIOS, scenarioFromUrl } from "../api";
 
-/**
- * Dev-only break-ui switch: Demo / Worst case / Empty / One / 1,000 runs. It swaps the fixture
- * data set (not the components) through `?data=`, so a reload keeps the choice. Never in production.
- */
+/** Dev-only: switch the fixture data set with `?data=` (demo, worst, empty, one, huge). */
 export function DataToggle() {
   if (!import.meta.env.DEV) return null;
   const current = scenarioFromUrl();

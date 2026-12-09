@@ -1,5 +1,4 @@
-// The guided experiment pipeline's frame: the stepper, each stage's inputs → settings → expected
-// output, the compact experiment summary, the configuration review and the grouped results.
+// Experiment pipeline: stepper, stage frame, summary sidebar, review and results.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleDot, Pencil, RotateCcw, TriangleAlert, X } from "lucide-react";
 import type { ApiClient, DatasetValidation } from "../api/types";

@@ -1,11 +1,9 @@
-// Dev-only data sets for the break-ui pass (Issue #25). They enter through the same boundary as
-// the demo data (the fixture API), never by editing components. Every worst-case value is either
-// realistic for this system or the limit from the contract; nothing is random filler.
-//   worst  — realistic extremes mixed across runs (long errors, negative ARI, singleton, deep QAOA,
-//            max seed, no git info, unknown method, a lost run, 569-sample run, 300 problems)
-//   empty  — no saved runs
-//   one    — one saved run, and a comparison of one run
-//   huge   — 1,000 saved runs (the list is unpaginated in the UI)
+// Dev-only data sets for testing the UI against edge cases (#25), served by the fixture API.
+//   worst: long errors, negative ARI, a singleton cluster, deep QAOA, max seed, a lost run,
+//          a 569-sample run and 300 validation problems
+//   empty: no saved runs
+//   one:   one saved run
+//   huge:  1,000 saved runs
 
 import type { FixtureData, RunIndex, Scenario } from "../api/fixtureClient";
 import type { DatasetValidation, RunEnvelope, RunSummaryRow } from "../api/types";

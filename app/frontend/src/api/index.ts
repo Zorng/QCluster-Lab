@@ -10,7 +10,7 @@ export const SCENARIOS: { id: Scenario; label: string }[] = [
   { id: "huge", label: "1,000 runs" },
 ];
 
-/** Dev-only: `?data=worst` (etc.) picks a break-ui data set. Production builds always use the demo data. */
+/** Dev-only: `?data=worst` etc. picks a fixture data set. Production always uses the demo data. */
 export function scenarioFromUrl(): Scenario {
   if (!import.meta.env.DEV) return "demo";
   const value = new URLSearchParams(window.location.search).get("data");

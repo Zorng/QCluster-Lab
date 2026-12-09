@@ -88,7 +88,7 @@ def broken_dataset_validation(raw: Path) -> dict:
 
 
 def full_dataset_run(features, labels, checksum: str, output_dir: str) -> dict:
-    """A real K-Means run on all 569 rows: the largest subset the contract allows (break-ui worst case)."""
+    """A real K-Means run on all 569 rows: the largest subset the contract allows (worst-case fixture)."""
     from quantum_clustering.evaluation import prepare_evaluation_space
     from quantum_clustering.kmeans import run_kmeans_experiment
 
@@ -194,7 +194,7 @@ def main() -> None:
     # GET /runs lists the newest attempt first.
     newest_first = sorted((run["record"] for run in runs), key=lambda r: r["timing"]["finished_at_utc"], reverse=True)
     write("run_summaries.json", summary_rows(newest_first))
-    # Dev-only worst-case data for the break-ui toggle (src/fixtures/scenarios.ts), loaded lazily.
+    # Dev-only worst-case data (src/fixtures/scenarios.ts), loaded lazily.
     (OUT / "worst_case_runs.json").write_text(json.dumps([worst], separators=(",", ":")) + "\n", encoding="utf-8")
     (OUT / "exports.json").write_text(json.dumps(exports, separators=(",", ":")) + "\n", encoding="utf-8")
     write("provenance.json", {"generated_by": "app/frontend/scripts/export_fixtures.py",
