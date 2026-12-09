@@ -97,7 +97,7 @@ export function ZnePanel({ mode, run }: { mode: ApiClient["mode"]; run: RunEnvel
   return (
     <div className="space-y-5">
       <Section title="Zero-noise extrapolation" id="zne-title"
-        description="Estimate the expected QAOA cost at the source run’s frozen angles. The diagnostic leaves its cluster assignments, Silhouette and ARI unchanged.">
+        description="Estimates the QAOA cost at the source run’s frozen angles. Clusters, Silhouette and ARI are not changed.">
         <p className="mb-3 text-sm font-medium">
           {mode === "fixture"
             ? "Fixture replay · shows a previously computed diagnostic. No new simulation runs."

@@ -24,7 +24,6 @@ export function FeatureSelection({ validation, form, errors, onChange }: StagePr
     onChange({ ...form, features: on ? all.filter((f) => f === name || form.features.includes(f)) : form.features.filter((f) => f !== name) });
   return (
     <Section title={`Features (${form.features.length} of ${all.length} selected)`} id="features-title"
-      description="The diagnosis is not offered: it is the answer key, used only to score results afterwards."
       actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="press" onClick={() => onChange({ ...form, features: [...all] })}>Select all</Button>
@@ -54,7 +53,7 @@ export function FeatureSelection({ validation, form, errors, onChange }: StagePr
 
 export function ScalingStage({ form, onChange }: StageProps) {
   return (
-    <Section title="Scaling" id="scaling-title" description="Fitted without labels. The scoring space for Silhouette is a separate z-score fit on all rows.">
+    <Section title="Scaling" id="scaling-title" description="Fitted without labels. Silhouette is always scored on z-scored features.">
       <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="sr-only">Scaling</legend>
         {(["zscore", "range"] as const).map((s) => (
@@ -74,7 +73,7 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
   const qpcaSupported = qpca?.status === "supported";
   const preset = qpca?.preset;
   return (
-    <Section title="Representation" id="representation-title" description="What the clustering methods see: the scaled features, or a reduced representation of them.">
+    <Section title="Representation" id="representation-title" description="What the clustering methods see.">
       <fieldset className="space-y-2">
         <legend className="sr-only">Reduction</legend>
         <label className={radioRow}>
@@ -99,7 +98,7 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
             <span className="text-sm">
               <span className="flex flex-wrap items-center gap-2 font-medium">Quantum-assisted PCA
                 <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">measured · simulated</span></span>
-              <span className="text-muted-foreground" id="qpca-reason">Fits a measured subspace on the full dataset, then the methods cluster your subset.</span>
+              <span className="text-muted-foreground" id="qpca-reason">Measured subspace fitted on the full dataset.</span>
             </span>
           </label>
         ) : (
@@ -121,7 +120,7 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
             <span className="text-sm">
               <span className="flex flex-wrap items-center gap-2 font-medium">Compare classical and quantum-assisted PCA
                 <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">paired · simulated</span></span>
-              <span className="text-muted-foreground" id="compare-reason">Fits both on the same full dataset and runs every method on each, so only the representation differs.</span>
+              <span className="text-muted-foreground" id="compare-reason">Runs every method on both, so only the representation differs.</span>
             </span>
           </label>
         )}

@@ -87,7 +87,6 @@ export function StageFrame({ stage, form, validation, wizard, errors, children, 
           <dd>{input}</dd>
           <dt className="font-medium text-muted-foreground">Expected output</dt>
           <dd>
-            <span className="mr-2 rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground">expected · not computed yet</span>
             <span data-testid="expected-output"><Expected stage={stage} form={form} validation={validation} /></span>
           </dd>
         </dl>
@@ -201,7 +200,7 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
   const items = summaryItems(form, validation);
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (valid && !submitting) onSubmit(); }} className="space-y-5">
-      <Section title="Configuration" id="review-config-title" description="Everything this experiment will run with. Edit any stage; the review updates.">
+      <Section title="Configuration" id="review-config-title">
         <ol className="divide-y">
           {stages.map((stage, i) => {
             const status = stageStatus(stage, form, errors, wizard, false);
@@ -224,7 +223,7 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
         </ol>
       </Section>
       <Section title={`Runs to queue (${runs.length})`} id="review-runs-title"
-        description="Every run uses the same subset, seed and representation, so the results can be compared side by side.">
+        description="All runs share the same subset, seed and representation.">
         <ol className="grid gap-1.5 sm:grid-cols-2">
           {runs.map((label, i) => (
             <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm">
@@ -265,7 +264,7 @@ export function ExperimentResults({ api, comparisonId, pollIntervalMs, changedSi
       {changedSince && (
         <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
           <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="flex-1">You have changed settings since this run; the results are unchanged.</span>
+          <span className="flex-1">Settings changed since this run. These results are from the earlier settings.</span>
           {onEdit && <Button variant="outline" size="sm" className="press" onClick={onEdit}>Go to Review &amp; run</Button>}
         </p>
       )}

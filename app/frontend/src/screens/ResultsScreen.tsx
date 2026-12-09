@@ -499,7 +499,7 @@ export function RunCharts({ runs, series, legend }: { runs: RunEnvelope[]; serie
     key: run.run_id, ...runLabel(run), value: value ?? null, reason: reason ?? (value == null ? "not reported" : null), series: series?.(run) });
   const seconds = (run: RunEnvelope) => (run.record.timing as { measured_pipeline_seconds?: number | null }).measured_pipeline_seconds ?? run.record.timing.end_to_end_seconds;
   return (
-    <Section title="At a glance" id="charts-title" description="Each chart has its own scale. Exact values are in the table below; hover or focus a bar for its value.">
+    <Section title="At a glance" id="charts-title" description="Each chart has its own scale. Hover a bar for its value.">
       {legend && <div className="mb-3"><SeriesLegend names={legend} /></div>}
       <div className="grid gap-3 md:grid-cols-2">
         <MetricChart title="Silhouette" note="Separation in the shared scaled feature space (−1 to 1, higher is better)" kind="score"

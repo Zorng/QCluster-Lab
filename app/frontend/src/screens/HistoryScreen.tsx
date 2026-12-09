@@ -118,7 +118,7 @@ export function HistoryScreen({ api, experiments, storageError, view, onView, po
           {message && <p role={message.tone === "error" ? "alert" : "status"} className={cn("reason mb-3 text-sm", message.tone === "error" ? "text-destructive" : "text-success")}>{message.text}</p>}
           {experiments.length === 0 ? (
             <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-10 text-center">
-              <p className="text-sm text-muted-foreground">No experiments in this browser yet. Every run the server still holds is under All saved runs.</p>
+              <p className="text-sm text-muted-foreground">No experiments in this browser yet. Runs still on the server are under All saved runs.</p>
               <Button className="press" onClick={onNewExperiment}>Set up an experiment</Button>
             </div>
           ) : (

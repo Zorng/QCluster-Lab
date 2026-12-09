@@ -108,7 +108,7 @@ export function DiagnosticView({ record, mode, onOpenSource, exportBundle }: {
       </Section>
 
       <Section title="Sampled cost by repeat" id="zne-repeat-title"
-        description="Each row uses a separate measurement seed. The folded scale 1 sample is separate from the full-budget unmitigated baseline. The scale 0 estimate comes from extrapolation.">
+        description="Each row uses its own measurement seed. Scale 0 is extrapolated.">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" aria-label="Sampled costs by repeat">
             <thead><tr className="border-b">
@@ -133,7 +133,7 @@ export function DiagnosticView({ record, mode, onOpenSource, exportBundle }: {
       </Section>
 
       <Section title="Simulator work" id="zne-scales-title"
-        description="The simulator computes one probability distribution for each circuit stage. These expectations are separate from the estimated costs from shots above.">
+        description="Exact expectations per circuit stage, separate from the shot estimates above.">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" aria-label="Circuit stages">
             <thead><tr className="border-b">

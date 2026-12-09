@@ -22,7 +22,7 @@ export function DatasetScreen({ datasets, capabilities, selected, validation, on
   const upload = capabilities?.options.find((o) => o.id === "csv_upload");
   return (
     <>
-      <Section title="Choose data" id="dataset-title" description="Clustering never sees the diagnoses; they are kept for evaluation only.">
+      <Section title="Choose data" id="dataset-title" description="Diagnoses are held back and only used for scoring.">
         {datasets.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading datasets…</p>}
         {datasets.status === "error" && <p role="alert" className="reason text-sm text-destructive">Could not load datasets: {datasets.message}</p>}
         {datasets.status === "ready" && (
@@ -92,7 +92,7 @@ function ValidationResult({ v }: { v: DatasetValidation }) {
     return (
       <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
         <p className="flex items-center gap-2 font-semibold text-destructive"><CircleX className="size-4" aria-hidden="true" />Validation failed.</p>
-        <p className="text-muted-foreground">Fix the file and validate again; nothing can run on it.</p>
+        <p className="text-muted-foreground">Fix the file and try again.</p>
         <p>{v.problems.length === 1 ? "1 problem" : `${v.problems.length.toLocaleString("en-US")} problems`}:</p>
         <ul className="list-disc space-y-1 pl-5">
           {v.problems.slice(0, SHOWN_PROBLEMS).map((p, i) => <ProblemItem key={i} p={p} />)}
@@ -113,7 +113,7 @@ function ValidationResult({ v }: { v: DatasetValidation }) {
     ["Samples", v.n_rows?.toLocaleString("en-US")],
     ["Measurements per sample", v.features.length],
     ["Sample IDs", c.unique_ids ? "All unique" : "Duplicates found"],
-    ["Missing values", c.missing_values === 0 ? "None" : c.missing_values.toLocaleString("en-US"), "Rows with gaps are rejected, never filled in"],
+    ["Missing values", c.missing_values === 0 ? "None" : c.missing_values.toLocaleString("en-US"), "Rows with gaps are rejected"],
     ["File check",
       <span className={verified ? "text-success" : "text-destructive"}>{verified ? "Verified" : "Differs from the documented file"}</span>,
       <span title={v.source.sha256 ?? undefined}>{verified ? "Identical to the copy described in data/README.md" : "Results may not match the documented study"}</span>],
@@ -135,7 +135,6 @@ function ValidationResult({ v }: { v: DatasetValidation }) {
             <dd className="tabular text-sm font-medium text-accent-foreground">
               {Object.entries(v.reference.counts).map(([k, n]) => `${DIAGNOSIS[k] ?? k} ${n}`).join(" · ")}
             </dd>
-            <dd className="text-xs text-accent-foreground">Only used to score results afterwards; the methods never see it.</dd>
           </div>
         )}
       </dl>

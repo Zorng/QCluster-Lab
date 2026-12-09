@@ -29,7 +29,7 @@ describe("App in fixture mode", () => {
   it("shows validation, offers CSV upload only as planned, and blocks a failing dataset", async () => {
     const { user } = setup();
     expect(await screen.findByText(/Validation passed/)).toBeInTheDocument();
-    expect(screen.getByText(/Only used to score results afterwards/)).toBeInTheDocument();
+    expect(screen.getByText(/Diagnoses are held back/)).toBeInTheDocument();
     expect(screen.getByText("Verified")).toBeInTheDocument();                       // the file check, in words
     expect(screen.getByRole("radio", { name: /Upload CSV/ })).toBeDisabled();
     await user.click(screen.getByRole("radio", { name: /missing value/ }));
@@ -229,7 +229,7 @@ describe("App in fixture mode", () => {
 
     // The completed results are unchanged and say so.
     await user.click(screen.getByRole("button", { name: /Results \(/ }));
-    expect(await screen.findByText(/You have changed settings since this run; the results are unchanged/)).toBeInTheDocument();
+    expect(await screen.findByText(/Settings changed since this run/)).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Comparison" }, { timeout: 3000 })).toBeInTheDocument();
 
     // Confirm them again: Run is available, the summary shows the new scaling.
@@ -239,11 +239,10 @@ describe("App in fixture mode", () => {
     expect(screen.getByRole("region", { name: "Experiment summary" })).toHaveTextContent("Preprocessingrange");
   });
 
-  it("shows each stage's input and expected output, labelled as not computed", async () => {
+  it("shows each stage's input and expected output", async () => {
     const { user } = setup();
     await toStage(user, "representation");
     await user.click(screen.getByRole("radio", { name: /Classical PCA/ }));
-    expect(screen.getByText("expected · not computed yet")).toBeInTheDocument();
     expect(screen.getByTestId("expected-output")).toHaveTextContent("40 samples × 30 features → 2 retained components");
   });
 

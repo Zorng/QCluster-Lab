@@ -34,14 +34,12 @@ function Indicator({ label, icon, tone, children }: { label: string; icon: React
 export function ModeIndicator({ mode }: { mode: "fixture" | "live" }) {
   return mode === "live" ? (
     <Indicator label="Live" tone="border-success/40 bg-success/10 text-success" icon={<Server className="size-3.5" aria-hidden="true" />}>
-      <p><strong>Runs execute on the backend.</strong> Each run goes through the Python package on the server and is
-        saved there as a run record you can download.</p>
+      <p><strong>Runs on the backend.</strong> Each run is saved on the server as a downloadable record.</p>
     </Indicator>
   ) : (
     <Indicator label="Fixture" tone="border-highlight/40 bg-accent text-accent-foreground" icon={<Database className="size-3.5" aria-hidden="true" />}>
-      <p><strong>Nothing is executed.</strong> Submissions are checked and serialized, then saved example records from
-        the real pipeline are replayed (WDBC subsets, ideal and noisy simulation). Each results page shows the settings
-        the record was really produced with.</p>
+      <p><strong>Nothing is executed.</strong> Submissions are checked, then saved records from the real pipeline
+        are replayed. Each result shows the settings it was actually produced with.</p>
     </Indicator>
   );
 }
@@ -49,8 +47,8 @@ export function ModeIndicator({ mode }: { mode: "fixture" | "live" }) {
 export function SimulationIndicator() {
   return (
     <Indicator label="Simulation" tone="border-border bg-secondary text-secondary-foreground" icon={<Cpu className="size-3.5" aria-hidden="true" />}>
-      <p><strong>No quantum hardware.</strong> QAOA circuits and quantum-assisted PCA run on a simulator, ideal or with the
-        declared noise model. Times are simulator times, not hardware times.</p>
+      <p><strong>No quantum hardware.</strong> QAOA and quantum-assisted PCA run on a simulator, ideal or with the
+        selected noise model. Times are simulator times.</p>
     </Indicator>
   );
 }
