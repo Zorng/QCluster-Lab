@@ -228,7 +228,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
         </Section>
       )}
 
-      <details className="group rounded-xl border bg-card p-5 shadow-xs">
+      <details className="group rounded-xl border bg-card p-5">
         <summary className="cursor-pointer text-base font-semibold tracking-tight">Advanced settings</summary>
         <div className="mt-4 space-y-5">
           {usesGraph && (

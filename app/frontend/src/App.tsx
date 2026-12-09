@@ -345,7 +345,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
       </nav>
       {experiments.length > 0 && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <div className="px-3 pb-1.5 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent experiments</div>
+          <div className="px-3 pb-1.5 pt-3 text-xs font-medium text-muted-foreground">Recent experiments</div>
           <ul className="space-y-0.5" aria-label="Recent experiments">
             {experiments.slice(0, 6).map((entry) => (
               <li key={entry.comparison_id}>

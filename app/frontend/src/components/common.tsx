@@ -103,7 +103,7 @@ export function Section({ title, description, children, id, actions, className }
   title: string; description?: ReactNode; children: ReactNode; id?: string; actions?: ReactNode; className?: string;
 }) {
   return (
-    <section aria-labelledby={id} className={cn("rounded-xl border bg-card p-5 shadow-xs", className)}>
+    <section aria-labelledby={id} className={cn("rounded-xl border bg-card p-5", className)}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id={id} className="text-base font-semibold tracking-tight">{title}</h2>
@@ -140,7 +140,7 @@ export function ClusterSizes({ sizes, names }: { sizes: Record<string, number> |
 /** Headline number card. */
 export function StatCard({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-xs">
+    <div className="rounded-xl border bg-card p-4">
       <div className="text-sm text-muted-foreground">{label}</div>
       <div className="mt-1 text-2xl font-semibold tracking-tight">{children}</div>
       {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}

@@ -60,7 +60,7 @@ export function HistoryScreen({ api, experiments, storageError, view, onView, po
       <div className="space-y-4">
         {back("experiments", "Back to experiment history")}
         {entry && (
-          <section aria-labelledby="history-exp-title" className="rounded-xl border bg-card p-4 text-sm shadow-xs">
+          <section aria-labelledby="history-exp-title" className="rounded-xl border bg-card p-4 text-sm">
             <h2 id="history-exp-title" className="font-semibold">Experiment of {when(entry.submitted_at)}</h2>
             <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
               {entry.summary.map(([label, value]) => (

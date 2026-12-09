@@ -33,7 +33,7 @@ export function Stepper({ form, errors, wizard, finished, onOpen }: {
   form: FormState | null; errors: FieldErrors; wizard: WizardState; finished: boolean; onOpen: (stage: Stage) => void;
 }) {
   return (
-    <nav aria-label="Experiment pipeline" className="overflow-x-auto rounded-xl border bg-card px-2 py-2 shadow-xs">
+    <nav aria-label="Experiment pipeline" className="overflow-x-auto rounded-xl border bg-card px-2 py-2">
       <ol className="flex min-w-max items-center gap-1">
         {STAGES.map((stage, i) => {
           const status = stageStatus(stage, form, errors, wizard, finished);
@@ -79,10 +79,12 @@ export function StageFrame({ stage, form, validation, wizard, errors, children, 
   const stageErrors = errorsFor(stage, errors);
   return (
     <div className="space-y-5">
-      <section aria-labelledby="stage-title" className="rounded-xl border bg-card p-5 shadow-xs">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step {index + 1} of {STAGES.length}</p>
-        <h2 id="stage-title" className="text-lg font-semibold tracking-tight">{STAGE_LABELS[stage]}</h2>
-        <dl className="mt-3 grid gap-2 text-sm md:grid-cols-[auto_1fr] md:gap-x-4">
+      <section aria-labelledby="stage-title" className="rounded-xl border bg-card p-5">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="stage-title" className="text-lg font-semibold tracking-tight">{STAGE_LABELS[stage]}</h2>
+          <span className="tabular text-xs text-muted-foreground">Step {index + 1} of {STAGES.length}</span>
+        </div>
+        <dl className="mt-3 grid gap-1.5 border-t pt-3 text-sm md:grid-cols-[auto_1fr] md:gap-x-4">
           <dt className="font-medium text-muted-foreground">Input</dt>
           <dd>{input}</dd>
           <dt className="font-medium text-muted-foreground">Expected output</dt>
@@ -129,7 +131,7 @@ export function ExperimentSummary({ form, validation, errors, wizard, onOpen, on
   const [open, setOpen] = useState(false);
   const runs = summaryItems(form, validation).find(([s]) => s === "review")?.[2];
   return (
-    <section aria-labelledby="summary-title" className={cn("rounded-xl border bg-card p-4 text-sm shadow-xs", className)}>
+    <section aria-labelledby="summary-title" className={cn("rounded-xl border bg-card p-4 text-sm", className)}>
       <div className="flex items-center justify-between gap-2 xl:mb-2">
         <h2 id="summary-title" className="font-semibold">Experiment summary</h2>
         <span className="flex items-center gap-1">
