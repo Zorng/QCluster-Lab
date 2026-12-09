@@ -90,7 +90,7 @@ export function expectedOutput(stage: Stage, form: FormState, validation: Datase
   const quantum = form.reduction === "quantum_pca" || form.reduction === "compare_pca";
   switch (stage) {
     case "data":
-      return `${fmt(rows)} samples × ${k} features (the diagnosis is kept for evaluation only)`;
+      return `${fmt(rows)} samples × ${k} features`;
     case "preprocessing":
       return quantum
         ? `${form.scaling === "zscore" ? "z-score" : "range"} scaling fitted on all ${fmt(rows)} samples (for quantum-assisted PCA)`

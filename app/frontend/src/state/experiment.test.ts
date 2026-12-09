@@ -40,7 +40,7 @@ describe("experiment pipeline state", () => {
   });
 
   it("describes expected outputs from the settings alone", () => {
-    expect(expectedOutput("data", form, validation)).toBe("569 samples × 30 features (the diagnosis is kept for evaluation only)");
+    expect(expectedOutput("data", form, validation)).toBe("569 samples × 30 features");
     expect(expectedOutput("representation", { ...form, reduction: "pca", pcaComponents: 4 }, validation))
       .toBe("40 samples × 30 features → 4 retained components, fitted on the clustered subset");
     expect(expectedOutput("representation", { ...form, reduction: "quantum_pca", pcaComponents: 2 }, validation))
