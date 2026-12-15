@@ -218,11 +218,13 @@ def _check_noise(noise: QAOANoise | None, n: int) -> None:
         noise.validate_wires(n)
 
 
-def _execution_metadata(n: int, noise: QAOANoise | None) -> dict[str, Any]:
+def _execution_metadata(n: int, noise: QAOANoise | None,
+                        statevector_backend: str = "default.qubit") -> dict[str, Any]:
     gate_noise = noise is not None and noise.gate is not None
+    backend = "default.mixed" if gate_noise else statevector_backend
     return {
         "mode": "simulation", "hardware": False, "qubits": n,
-        "backend": f"pennylane {qml.__version__} {noise.backend if noise else 'default.qubit'}",
+        "backend": f"pennylane {qml.__version__} {backend}",
         "noise": None if noise is None else noise.to_dict(),
         "gate_basis": list(GATE_NOISE_BASIS) if gate_noise else ["Hadamard", "RZ", "RX", "IsingZZ"],
         "decomposition": "IsingZZ to CNOT-RZ-CNOT" if gate_noise else None,
@@ -257,7 +259,8 @@ class QAOAObjective:
     """
 
     def __init__(self, graph: WeightedGraph, penalty: float, *, p: int = 1, shots: int = 0,
-                 seed: int = 0, device: Any = None, noise: QAOANoise | None = None) -> None:
+                 seed: int = 0, device: Any = None, noise: QAOANoise | None = None,
+                 statevector_backend: str = "default.qubit") -> None:
         if not isinstance(graph, WeightedGraph):
             raise TypeError("graph must be a WeightedGraph")
         self.graph = graph
@@ -274,7 +277,7 @@ class QAOAObjective:
             raise ValueError("explicit noise selects the simulator; omit device")
         self.noise = noise
         self.costs = self.hamiltonian.diagonal()
-        backend = noise.backend if noise is not None else "default.qubit"
+        backend = "default.mixed" if noise is not None and noise.gate is not None else statevector_backend
         self.device = device if device is not None else qml.device(backend, wires=n)
         gate_noise = None if noise is None else noise.gate
 
@@ -620,6 +623,7 @@ def run_qaoa_experiment(
     project_root: str | Path = ".", output_dir: str | Path | None = None, run_id: str | None = None,
     kind: str = "experiment", shared_setup_seconds: float = 0.,
     noise: QAOANoise | None = None, parameter_source_run_id: str | None = None,
+    statevector_backend: str = "default.qubit", record_partition_counts: bool = False,
 ) -> RunRecord:
     """Record preprocessing -> similarity graph -> QAOA training -> final sampling as one v1 run.
 
@@ -680,7 +684,7 @@ def run_qaoa_experiment(
                        "source_run_id": parameter_source_run_id},
         "optimizer": None if optimizer is None else optimizer.to_dict(),
         "budget": None if budget is None else asdict(budget),
-        "execution": _execution_metadata(n, noise),
+        "execution": _execution_metadata(n, noise, statevector_backend),
     }
 
     def pipeline(data: FeatureData, tracker: RunTracker) -> SolverResult:
@@ -694,7 +698,8 @@ def run_qaoa_experiment(
             tracker.record_graph(graph)
         with tracker.stage("qaoa_training"):
             trainer = QAOAObjective(graph, config.penalty, p=config.p, shots=config.optimization_shots,
-                                    seed=seeds["optimization_sampling"], noise=noise)
+                                    seed=seeds["optimization_sampling"], noise=noise,
+                                    statevector_backend=statevector_backend)
             details: dict[str, Any] = {"circuit": trainer.circuit.to_dict()}
             tracker.outputs["qaoa"] = details
             theta, run, failure = train_qaoa(trainer, parameters=fixed, optimizer=optimizer, budget=budget,
@@ -716,6 +721,8 @@ def run_qaoa_experiment(
             decoding, final, expectation = sample_and_decode(trainer, theta, config)
             tracker.record_usage("final", final)
             details.update(final_sampling=decoding.to_dict(), **_expectation_fields(expectation, noise))
+            if record_partition_counts:
+                details["partition_counts"] = {part.bitstring: part.count for part in decoding.partitions}
             return decoding.solver_result(graph.sample_ids)
 
     return runner(pipeline, features, dataset=dataset, configuration=configuration,
