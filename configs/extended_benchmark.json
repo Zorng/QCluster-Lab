@@ -1,0 +1,12 @@
+{
+  "config_version": 1,
+  "scalings": ["zscore", "range"],
+  "representations": ["no_pca", "pca", "qpca"],
+  "components": 2,
+  "qpca_seed": 42,
+  "subset_sizes": [8, 12, 16],
+  "subset_seeds": [7, 42, 101],
+  "kmeans_seed": 42,
+  "noisy_subset_size": 8,
+  "statevector_backend": "lightning.qubit"
+}
