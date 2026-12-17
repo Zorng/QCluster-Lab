@@ -17,7 +17,7 @@ git clone https://github.com/Zorng/QCluster-Lab.git
 cd QCluster-Lab
 ```
 
-The folder may have any name or location. Commands below are for macOS and Linux and run from the repository root. You need Python 3.10 or newer, Node.js 20.19+ or 22.12+ (Node 21 is unsupported), npm and internet access for setup.
+The folder may have any name or location. The setup and launcher commands in this section are for macOS and Linux and run from the repository root. You need Python 3.10 or newer, Node.js 20.19+ or 22.12+ (Node 21 is unsupported), npm and internet access for setup.
 
 Install or update the project environment and frontend dependencies:
 
@@ -37,13 +37,38 @@ Open **http://127.0.0.1:5173/**. The backend API runs at **http://127.0.0.1:8000
 
 ## Notebooks and tests
 
-Launch Jupyter from the same environment:
+From the repository root, launch Jupyter with the project environment. On macOS and Linux, use the following command.
 
 ```sh
 .venv/bin/jupyter lab
 ```
 
-Select the `.venv` Python interpreter as the notebook kernel. If your editor requires a named kernel, register it with `.venv/bin/python -m ipykernel install --user --name qcluster-lab --display-name 'Python (QCluster Lab)'`. Registration is per user. If the checkout moves, recreate `.venv`, rerun setup and register the kernel again. Run offline unit tests with `.venv/bin/python -m unittest discover -s tests -v`.
+On Windows, use PowerShell from the repository root. If the environment is already set up, start at the last command.
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[notebook,quantum]"
+.\.venv\Scripts\python.exe scripts/setup_data.py
+.\.venv\Scripts\python.exe -m jupyterlab
+```
+
+Select the `.venv` Python interpreter as the notebook kernel. If your editor requires a named kernel, use that interpreter to run `-m ipykernel install --user --name qcluster-lab --display-name "Python (QCluster Lab)"`. Registration is per user. If the checkout moves, recreate `.venv`, rerun setup and register the kernel again.
+
+For offline package tests, run `.venv/bin/python -m unittest discover -s tests -v` on macOS or Linux, or `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` on Windows.
+
+### Research notebook modes
+
+Notebooks 15, 16, 18, 19, 20, 22, and 23 open in `preview` mode. Preview shows the planned settings or work. Set `mode = "fresh"` to execute an experiment, or set `mode = "saved"` and supply the requested file or directory to read existing results. Planning estimates and saved results are labeled in the notebooks. Notebooks 17 and 21 run small fixtures by default. Their WDBC cases require an explicit source.
+
+Generated files are stored under the ignored `results/` directory.
+
+| Notebook | Output or replay location |
+|---|---|
+| [19 · Final evaluation](notebooks/19_final_evaluation.ipynb) | `results/final_evaluation/review-*/` |
+| [20 · PCA subspaces](notebooks/20_full_feature_pca_comparison.ipynb) | Fresh runs use `results/selected_feature_pca/study-*/comparison.json`. The historical comparison is `results/full_feature_pca/comparison.json`. |
+| [21 · ZNE](notebooks/21_zne_experiments.ipynb) | `results/zne_experiments/study-*/` |
+| [22 · PCA through clustering](notebooks/22_full_feature_pca_clustering.ipynb) | `results/full_feature_pca_clustering/study-*/study.json` for the default run and `results/selected_feature_pca_clustering/study-*/study.json` for a named selection. |
+| [23 · Extended benchmark](notebooks/23_extended_benchmark.ipynb) | `results/extended_benchmark/study-*/` |
 
 ## Project layout
 

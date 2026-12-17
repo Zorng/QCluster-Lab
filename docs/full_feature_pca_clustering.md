@@ -20,6 +20,12 @@ The summary reports planned and available pairs, missing outcomes, median differ
 
 ## Running and reading the results
 
-Place the matching dataset at `data/raw/wdbc.data`, install the project with the notebook extras, and run all cells in [Notebook 22](../notebooks/22_full_feature_pca_clustering.ipynb) from the repository or `notebooks/`. Each invocation creates a fresh `results/full_feature_pca_clustering/study-*/` directory. The config snapshot, data hash, Git provenance and dependency versions identify the inputs.
+Open [Notebook 22](../notebooks/22_full_feature_pca_clustering.ipynb) from the repository root or `notebooks/` with the project kernel. Preview and fresh execution use the matching dataset at `data/raw/wdbc.data`.
+
+- **Preview** is the default. It shows the selected features, retained components, and planned quantum PCA work. The QAOA qubit count follows the subset size.
+- **Fresh** runs the configured experiment. With `feature_names = None` and `retained_components = [2, 4]`, output goes to `results/full_feature_pca_clustering/study-*/`. An explicit list of feature names writes to `results/selected_feature_pca_clustering/study-*/`. Both representations use the same selected columns and the same matched subsets. Silhouette still uses the full scaled original 30-feature space.
+- **Saved** reads the `study.json` file set in `saved_study` and its exported tables and figure. Keep those files together. Replay requires no new experiment or raw WDBC file.
+
+The config snapshot, data hash, Git information, and dependency versions identify the inputs of a fresh study.
 
 `study.json` is the versioned entry point for saved-result readers. It lists the relative paths to the exported tables, fit records, and per-attempt v1 solver records. The `attempts.csv` includes skipped rows with null solver run IDs and reasons. `pairs.csv` links the classical and quantum attempts and `paired_summary.csv` gives the descriptive comparison. `fit_resources.csv` covers fit timing and measurement work, `rotation_checks.csv` records the geometry checks, and `paired_quality.png` is the report figure. The notebook writes that figure before publishing the completed manifest. Paths in the manifest are relative to the study directory, so the folder can be shared independently of the local workspace. Generated artifacts are Git-ignored.
