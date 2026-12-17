@@ -8,6 +8,7 @@ import capabilitiesJson from "../fixtures/capabilities.json";
 import { ApiError, type Capabilities, type Comparison } from "../api/types";
 import { defaultForm, serializeForm, validateForm } from "../state/form";
 import { RunsScreen } from "./RunsScreen";
+import { RepresentationStage } from "./stages";
 import { continueTo, toStage } from "../test/pipeline";
 
 const capabilities = capabilitiesJson as Capabilities;
@@ -65,6 +66,27 @@ describe("quantum-assisted PCA (#72)", () => {
     expect(serializeForm(form, features).preprocessing).toEqual({
       scaling: "zscore", pca_components: 2, pca_method: "quantum", quantum_pca: { preset: "wdbc_full_feature_v1", seed: 7 },
     });
+  });
+
+  it("previews the planned selected-feature budget and uses the new preset only on supported servers", async () => {
+    const api = new FixtureApiClient({ delayMs: 0 });
+    const validation = await api.validateDataset("wdbc");
+    const names = validation.features.map((feature) => feature.name);
+    const historical = capabilities.options.find((option) => option.id === "quantum_pca")!;
+    const live: Capabilities = { ...capabilities, options: [...capabilities.options, {
+      ...historical, id: "quantum_pca_selected", preset: { ...historical.preset!, preset: "wdbc_selected_features_v1",
+        components: [1, 2, 3, 4], tomography_settings: null, fit_population: "all_rows_selected_features" },
+    }] };
+    const form = { ...defaultForm(names), features: names.slice(0, 2), reduction: "compare_pca" as const, pcaComponents: 1 };
+    expect(validateForm(form, names, live)).toEqual({});
+    expect(validateForm(form, names, live, "diagnosis", [names[1]]).reduction).toMatch(/2 nonconstant features/);
+    expect(serializeForm(form, names, live).preprocessing.quantum_pca?.preset).toBe("wdbc_selected_features_v1");
+    expect(serializeForm({ ...form, features: names, pcaComponents: 2 }, names, live).preprocessing.quantum_pca?.preset)
+      .toBe("wdbc_full_feature_v1");
+    render(<RepresentationStage form={form} validation={validation} capabilities={live} errors={{}} onChange={() => {}} />);
+    expect(screen.getByRole("combobox", { name: "Retained dimensions" })).toHaveValue("1");
+    expect(screen.getByText(/8,192 shots × 3 tomography settings/)).toBeInTheDocument();
+    expect(screen.getByText("Silhouette uses all 30 scaled original features.")).toBeInTheDocument();
   });
 
   it("runs once, shows the representation fit with its own cost, and exports the fit", async () => {

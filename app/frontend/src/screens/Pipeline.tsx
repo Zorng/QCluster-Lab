@@ -1,13 +1,13 @@
 // The guided experiment pipeline's frame: the stepper, each stage's inputs → settings → expected
 // output, the compact experiment summary, the configuration review and the grouped results.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleDot, Pencil, RotateCcw, TriangleAlert, X } from "lucide-react";
-import type { ApiClient, DatasetValidation } from "../api/types";
+import type { ApiClient, DatasetValidation, SubmitRequest } from "../api/types";
 import { Section } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { METHOD_LABELS } from "../state/format";
-import { NOISE_LABELS, OPTIMIZER_LABELS, serializeForm, type FieldErrors, type FormState } from "../state/form";
+import { NOISE_LABELS, OPTIMIZER_LABELS, type FieldErrors, type FormState } from "../state/form";
 import {
   STAGES, STAGE_LABELS, canOpen, clusteringOutline, errorsFor, expectedOutput, methodLines, needsReview, stageStatus, summaryItems,
   type Stage, type StageStatus, type WizardState,
@@ -34,7 +34,7 @@ export function Stepper({ form, errors, wizard, finished, onOpen }: {
   form: FormState | null; errors: FieldErrors; wizard: WizardState; finished: boolean; onOpen: (stage: Stage) => void;
 }) {
   return (
-    <nav aria-label="Experiment pipeline" className="overflow-x-auto rounded-xl border bg-card px-2 py-2 shadow-xs">
+    <nav aria-label="Experiment pipeline" className="relative overflow-x-auto rounded-xl border bg-card px-2 py-2 shadow-xs">
       <ol className="flex min-w-max items-center gap-1">
         {STAGES.map((stage, i) => {
           const status = stageStatus(stage, form, errors, wizard, finished);
@@ -174,8 +174,8 @@ export function ExperimentSummary({ form, validation, errors, wizard, onOpen, on
 }
 
 /** Each run the submission will queue, in words. */
-function plannedRuns(form: FormState, allFeatures: string[]): string[] {
-  const labels = serializeForm(form, allFeatures).methods.map((m) => {
+function plannedRuns(request: SubmitRequest): string[] {
+  const labels = request.methods.map((m) => {
     if (m.method !== "qaoa") return METHOD_LABELS[m.method] ?? m.method;
     const noise = !m.noise ? "ideal" : m.noise.gate && m.noise.readout ? "gate_readout" : m.noise.gate ? "gate" : "readout";
     const optimizer = String(m.optimizer?.method ?? "");
@@ -183,13 +183,13 @@ function plannedRuns(form: FormState, allFeatures: string[]): string[] {
     return `QAOA · ${angles} · ${NOISE_LABELS[noise as keyof typeof NOISE_LABELS]}`;
   });
   // #78: the server runs each entry on both representations, classical first.
-  return form.reduction === "compare_pca"
+  return request.preprocessing.pca_method === "compare"
     ? ["Classical PCA", "Quantum-assisted PCA"].flatMap((branch) => labels.map((label) => `${branch} → ${label}`))
     : labels;
 }
 
-export function ReviewStage({ form, validation, errors, wizard, allFeatures, capabilities, submitting, submitError, onChange, onSubmit, onOpen }: {
-  form: FormState; validation: DatasetValidation | null; errors: FieldErrors; wizard: WizardState; allFeatures: string[];
+export function ReviewStage({ form, validation, errors, wizard, request, capabilities, submitting, submitError, onChange, onSubmit, onOpen }: {
+  form: FormState; validation: DatasetValidation | null; errors: FieldErrors; wizard: WizardState; request: SubmitRequest | null;
   capabilities: Parameters<typeof RunBar>[0]["capabilities"]; submitting: boolean; submitError: string | null;
   onChange: (next: FormState) => void; onSubmit: () => void; onOpen: (stage: Stage) => void;
 }) {
@@ -198,10 +198,10 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
   const blockers: FieldErrors = { ...errors };
   if (flagged.length) blockers.review = `Review ${flagged.map((s) => STAGE_LABELS[s]).join(", ")}: an earlier stage changed after you confirmed ${flagged.length === 1 ? "it" : "them"}.`;
   const valid = Object.keys(blockers).length === 0;
-  const runs = useMemo(() => plannedRuns(form, allFeatures), [form, allFeatures]);
+  const runs = request ? plannedRuns(request) : [];
   const items = summaryItems(form, validation);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (valid && !submitting) onSubmit(); }} className="space-y-5">
+    <form onSubmit={(e) => { e.preventDefault(); if (request && valid && !submitting) onSubmit(); }} className="space-y-5">
       <Section title="Configuration" id="review-config-title" description="Everything this experiment will run with. Edit any stage; the review updates.">
         <ol className="divide-y">
           {stages.map((stage, i) => {
@@ -224,8 +224,7 @@ export function ReviewStage({ form, validation, errors, wizard, allFeatures, cap
           })}
         </ol>
       </Section>
-      <Section title={`Runs to queue (${runs.length})`} id="review-runs-title"
-        description="Every run uses the same subset, seed and representation, so the results can be compared side by side.">
+      <Section title={`Runs to queue (${runs.length})`} id="review-runs-title">
         <ol className="grid gap-1.5 sm:grid-cols-2">
           {runs.map((label, i) => (
             <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm">

@@ -12,7 +12,7 @@ export interface Capability {
   reason?: string;
   limits?: Record<string, { min?: number; max?: number; allowed?: number[]; all?: number }>;
   optimizers?: string[];
-  /** quantum_pca only (#71): the bounded preset the server runs. */
+  /** Server-owned measured PCA settings. */
   preset?: QuantumPcaPreset;
 }
 
@@ -32,7 +32,7 @@ export interface QuantumPcaPreset {
   phase_bits: number;
   discovery_shots: number;
   tomography_shots_per_basis: number;
-  tomography_settings: number;
+  tomography_settings: number | null;
   fit_population: string;
 }
 
@@ -48,6 +48,14 @@ export interface RepresentationFit {
   preset?: string;
   fit_population?: { n_samples: number; n_features: number; scaling: string; labels_used: boolean };
   feature_order?: string[];
+  feature_panel?: {
+    effective_feature_count: number;
+    dropped_feature_names: string[];
+    feature_register_qubits: number;
+    phase_estimation_qubits: number;
+    planned_tomography_settings: number;
+    planned_total_shots: number;
+  };
   settings?: Record<string, number>;
   resources?: { discovery_shots: number | null; tomography_shots: number | null; tomography_settings: number | null;
     tomography_accepted_shots: number | null; target_basis_states?: number | null };

@@ -25,10 +25,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from quantum_clustering.data import EvaluationLabels, FeatureData, load_wdbc, select_subset
+import numpy as np
+
+from quantum_clustering.data import EvaluationLabels, FeatureData, load_wdbc, select_features, select_subset
 from quantum_clustering.evaluation import prepare_evaluation_space
 from quantum_clustering.full_pca_clustering import fit_full_representation
-from quantum_clustering.full_pca_experiment import captured_variance, fit_axes, prepare_full_pca
+from quantum_clustering.full_pca_experiment import captured_variance, feature_panel_details, fit_axes, prepare_full_pca
 from quantum_clustering.graphs import median_pairwise_distance, pairwise_squared_distances
 from quantum_clustering.run_records import feature_identity
 from quantum_clustering.kmeans import run_kmeans_experiment
@@ -40,6 +42,7 @@ from quantum_clustering.zne import run_zne_diagnostic
 from quantum_clustering.zne_source import RECONSTRUCTION_TOLERANCE
 
 from .requests import DiagnosticPlan, RunPlan
+from .contract import QUANTUM_PCA_SELECTED_PRESET
 
 FINISHED = ("completed", "failed", "lost")
 WRAPPERS = {"kmeans": run_kmeans_experiment, "spectral": run_spectral_experiment, "qaoa": run_qaoa_experiment}
@@ -195,10 +198,12 @@ class Worker:
         same z-score transform of the same rows and features, the same retained dimension. A failed or
         unresolved measured fit fails its runs; classical PCA never stands in for it.
         """
-        scaled, _, scaling_seconds = prepare_full_pca(selected, plan.quantum_pca["scaling"])
-        identity = feature_identity(scaled)
         fits = plan.shared.setdefault("fits", {})
         if branch not in fits:
+            if "scaled_fit" not in plan.shared:
+                scaled, scaler, seconds = prepare_full_pca(selected, plan.quantum_pca["scaling"])
+                plan.shared["scaled_fit"] = scaled, scaler, seconds, feature_identity(scaled)
+            scaled, scaler, scaling_seconds, identity = plan.shared["scaled_fit"]
             self.store.update(run_id, stage="representation_fit")
             settings = {k: plan.quantum_pca[k] for k in ("phase_bits", "discovery_shots", "tomography_shots_per_basis")}
             if branch == "quantum":
@@ -216,6 +221,8 @@ class Worker:
                       "paired": plan.compare,
                       "timing": {**fit["timing"], "shared_scaling_seconds": scaling_seconds},
                       "created_at": now()}
+            if branch == "quantum" and plan.quantum_pca["preset"] == QUANTUM_PCA_SELECTED_PRESET:
+                record["feature_panel"] = feature_panel_details(scaler, settings)
             folder = self.results_dir / "fits"
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{fit['representation_id']}.json").write_text(json.dumps(record, indent=1, allow_nan=False), encoding="utf-8")
@@ -226,19 +233,7 @@ class Worker:
             label = "quantum-assisted PCA" if branch == "quantum" else "classical PCA"
             raise RuntimeError(f"{label} {fit['status']}: {fit['reason']} (fit {fit['representation_id']}; "
                                + ("no classical fallback)" if branch == "quantum" else "no substitute)"))
-        if fit["fit_input"]["input_sha256"] != identity["input_sha256"]:
-            raise RuntimeError(f"fit {fit['representation_id']} was made on different scaled input; refusing to reuse it")
         return fit, projection
-
-    def _shared_bandwidth(self, plan: RunPlan, selected: FeatureData, subset: FeatureData) -> float:
-        """#78: one RBF bandwidth for both branches, the median pairwise distance of the subset in the
-        shared z-scored original features (the #61 policy), so the graph differs only by representation."""
-        if "sigma" not in plan.shared:
-            scaled, _, _ = prepare_full_pca(selected, plan.quantum_pca["scaling"])
-            rows = {sample_id: i for i, sample_id in enumerate(scaled.sample_ids)}
-            x = scaled.X[[rows[i] for i in subset.sample_ids]]
-            plan.shared["sigma"] = float(median_pairwise_distance(pairwise_squared_distances(x)))
-        return plan.shared["sigma"]
 
     def run_diagnostic(self, plan: DiagnosticPlan) -> None:
         """#83: the frozen-parameter ZNE diagnostic. Writes its own record; the source run is never modified."""
@@ -286,8 +281,16 @@ class Worker:
         self.store.update(run_id, state="running", stage="subset", started_at=now())
         try:
             features, labels, checksum = self.datasets.load(plan.dataset_id)
-            columns = [features.feature_names.index(name) for name in plan.features]
-            selected = FeatureData(features.sample_ids, tuple(plan.features), features.X[:, columns])
+            if checksum != plan.shared.get("dataset_sha256", checksum):
+                raise ValueError("The dataset changed after submission. Submit the experiment again.")
+            selected_preset = plan.quantum_pca and plan.quantum_pca["preset"] == QUANTUM_PCA_SELECTED_PRESET
+            if "selected" not in plan.shared:
+                selected = select_features(features, plan.features)
+                if selected is features and not selected_preset:
+                    # Preserve the legacy column layout so scaling and seeded PCA match earlier runs.
+                    selected = FeatureData(features.sample_ids, features.feature_names, np.asfortranarray(features.X))
+                plan.shared["selected"] = selected
+            selected = plan.shared["selected"]
             fit = None
             branch = method.representation or "quantum"
             if plan.quantum_pca:
@@ -296,8 +299,15 @@ class Worker:
                 self.store.update(run_id, stage="subset", fit_ids=[fit["representation_id"]])
             subset = select_subset(selected, plan.n_samples, plan.subset_seed)     # label-free
             self.store.update(run_id, stage="evaluation_space")
-            # The shared scoring space is fitted on all rows of the selected features, without labels.
-            space = prepare_evaluation_space(selected, evaluation_features=subset) if plan.metrics else None
+            kwargs = method.kwargs
+            graph = kwargs.get("graph_config")
+            shared_bandwidth = plan.compare and graph is not None and graph.sigma == "median_pairwise_distance"
+            if (plan.metrics or shared_bandwidth) and "scoring_space" not in plan.shared:
+                # Named measured PCA follows Phase 7. Ordinary classical runs keep their existing scoring space.
+                original = features if selected_preset else selected
+                evaluation_rows = subset if original is selected else select_subset(original, plan.n_samples, plan.subset_seed)
+                plan.shared["scoring_space"] = prepare_evaluation_space(original, evaluation_features=evaluation_rows)
+            space = plan.shared.get("scoring_space")
             dataset = {"id": plan.dataset_id, "sha256": checksum,
                        "selection": {"method": "select_subset", "n_samples": plan.n_samples, "seed": plan.subset_seed,
                                      "labels_used": False}}
@@ -305,12 +315,12 @@ class Worker:
                 dataset["features"] = list(plan.features)
             self.store.update(run_id, stage=method.method)
             inputs, scaling, components, metadata = subset, plan.scaling, plan.pca_components, None
-            kwargs = method.kwargs
             sigma = None
-            if plan.compare and "graph_config" in kwargs and kwargs["graph_config"].sigma == "median_pairwise_distance":
-                with plan.shared.setdefault("lock", threading.Lock()):
-                    sigma = self._shared_bandwidth(plan, selected, subset)
-                kwargs = {**kwargs, "graph_config": dataclasses.replace(kwargs["graph_config"], sigma=sigma)}
+            if shared_bandwidth:
+                if "sigma" not in plan.shared:
+                    plan.shared["sigma"] = median_pairwise_distance(pairwise_squared_distances(space.features.X))
+                sigma = plan.shared["sigma"]
+                kwargs = {**kwargs, "graph_config": dataclasses.replace(graph, sigma=sigma)}
             if fit is not None:
                 # Cluster the subset's rows of the full-population scores; nothing is refitted (#71).
                 rows = {sample_id: i for i, sample_id in enumerate(projection.sample_ids)}
@@ -324,13 +334,15 @@ class Worker:
                             "fit_input_sha256": fit["fit_input"]["input_sha256"],
                             "representation_reused": any(m.representation == method.representation for m in plan.methods[:index]),
                             "fit_cost_accounted_in": f"fits/{fit['representation_id']}.json"}
+                if selected_preset:
+                    metadata["evaluation_policy"] = "full_original_zscore"
                 if plan.compare:
                     metadata.update(paired_representation=True, bandwidth_policy="shared_scaled_original_subset_median"
                                     if sigma is not None else "request", graph_sigma=sigma)
             record = WRAPPERS[method.method](
                 inputs, dataset=dataset, scaling=scaling, pca_components=components,
                 representation_metadata=metadata,
-                evaluation_space=space, evaluation_labels=labels if "ari" in plan.metrics else None,
+                evaluation_space=space if plan.metrics else None, evaluation_labels=labels if "ari" in plan.metrics else None,
                 project_root=self.project_root, output_dir=self.results_dir, run_id=run_id, **kwargs)
             self.store.update(run_id, state=record["status"], stage=None, finished_at=now())
         except Exception as exc:  # noqa: BLE001 - any error must end the job visibly, never leave it running

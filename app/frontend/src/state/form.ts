@@ -61,6 +61,17 @@ export function selectedConditions(form: FormState): NoiseCondition[] {
 /** The live quantum-assisted PCA preset (#71); its budget is the server's, never the client's. */
 export const QUANTUM_PCA_PRESET = "wdbc_full_feature_v1";
 
+export function pcaCapability(form: FormState, allFeatureCount: number, capabilities: Capabilities | null) {
+  const options = capabilities?.options ?? [];
+  const selected = options.find((option) => option.id === "quantum_pca_selected" && option.status === "supported");
+  return form.features.length < allFeatureCount && selected
+    ? selected : options.find((option) => option.id === "quantum_pca");
+}
+
+export function effectiveFeatureCount(form: FormState, constantFeatures: string[]): number {
+  return form.features.filter((name) => !constantFeatures.includes(name)).length;
+}
+
 export const OPTIMIZERS = ["cobyla", "spsa", "adam"] as const;
 export type Optimizer = (typeof OPTIMIZERS)[number];
 export const OPTIMIZER_LABELS: Record<string, string> = { cobyla: "COBYLA", spsa: "SPSA", adam: "Adam" };
@@ -188,6 +199,7 @@ const isInt = (v: number) => Number.isInteger(v);
  */
 export function validateForm(
   form: FormState, allFeatures: string[], capabilities: Capabilities | null, referenceColumn = REFERENCE_COLUMN,
+  constantFeatures: string[] = [], fitRows?: number | null,
 ): FieldErrors {
   const errors: FieldErrors = {};
   const minRows = capabilities?.limits.n_samples.min ?? 2;
@@ -213,18 +225,24 @@ export function validateForm(
     errors.compareRuns = `A PCA comparison runs every method on both representations: at most ${MAX_COMPARE_RUNS} runs. You selected ${runCount(form)}.`;
   }
   if (usesQuantumPreset(form)) {
-    // Checked against the server's bounded preset; the fit uses every row, so k ≤ samples − 1 does not apply.
-    const option = capabilities?.options.find((o) => o.area === "preprocessing" && o.id === "quantum_pca");
+    const option = pcaCapability(form, allFeatures.length, capabilities);
     const preset = option?.preset;
     if (capabilities && option?.status !== "supported") {
       errors.reduction = `Quantum-assisted PCA is not available on this server${option?.reason ? `: ${option.reason}` : "."}`;
     } else if (preset) {
-      if (!preset.components.includes(form.pcaComponents)) {
+      if (option?.id === "quantum_pca_selected") {
+        const effective = effectiveFeatureCount(form, constantFeatures);
+        const allowed = preset.components.filter((k) => k < effective && k < (fitRows ?? maxRows));
+        if (effective < 2) errors.reduction = "Select at least 2 nonconstant features for measured PCA.";
+        else if (!allowed.includes(form.pcaComponents)) {
+          errors.pcaComponents = `Choose ${allowed.join(" or ")} retained components for ${effective} nonconstant features.`;
+        }
+      } else if (!preset.components.includes(form.pcaComponents)) {
         errors.pcaComponents = `Quantum-assisted PCA keeps ${preset.components.join(" or ")} components. You selected ${form.pcaComponents}.`;
       }
-      if (form.features.length !== allFeatures.length) {
+      if (option?.id !== "quantum_pca_selected" && form.features.length !== allFeatures.length) {
         errors.reduction = `Quantum-assisted PCA is fitted on all ${allFeatures.length} features. You selected ${form.features.length}.`;
-      } else if (form.scaling !== preset.scaling) {
+      } else if (!errors.reduction && form.scaling !== preset.scaling) {
         errors.reduction = `Quantum-assisted PCA uses ${preset.scaling === "zscore" ? "z-score" : preset.scaling} scaling. You selected ${form.scaling === "zscore" ? "z-score" : form.scaling}.`;
       }
     }
@@ -300,14 +318,12 @@ function graphPayload(form: FormState): Record<string, unknown> {
 }
 
 /** The contract's POST /runs body. All 30 features selected -> `features` omitted. */
-export function serializeForm(form: FormState, allFeatures: string[]): SubmitRequest {
-  const methods = selectedMethods(form).map((method): MethodRequest | never[] => {
-    if (method === "kmeans") {
-      return { method, config: { n_init: form.kmeans.nInit, random_state: form.kmeans.randomState } };
-    }
-    if (method === "spectral") return { method, graph: graphPayload(form) };
-    return [];   // QAOA entries are added per condition below
-  }).filter((m): m is MethodRequest => !Array.isArray(m));
+export function serializeForm(form: FormState, allFeatures: string[], capabilities: Capabilities | null = null): SubmitRequest {
+  const methods: MethodRequest[] = [];
+  if (form.methods.kmeans) {
+    methods.push({ method: "kmeans", config: { n_init: form.kmeans.nInit, random_state: form.kmeans.randomState } });
+  }
+  if (form.methods.spectral) methods.push({ method: "spectral", graph: graphPayload(form) });
   const q = form.qaoa;
   for (const condition of selectedConditions(form)) for (const optimizer of selectedOptimizers(form)) {
     const base: MethodRequest = {
@@ -328,7 +344,8 @@ export function serializeForm(form: FormState, allFeatures: string[]): SubmitReq
     ...(allSelected ? {} : { features: allFeatures.filter((f) => form.features.includes(f)) }),
     preprocessing: usesQuantumPreset(form)
       ? { scaling: form.scaling, pca_components: form.pcaComponents, pca_method: form.reduction === "compare_pca" ? "compare" : "quantum",
-          quantum_pca: { preset: QUANTUM_PCA_PRESET, seed: form.quantumSeed } }
+          quantum_pca: { preset: pcaCapability(form, allFeatures.length, capabilities)?.preset?.preset ?? QUANTUM_PCA_PRESET,
+            seed: form.quantumSeed } }
       : { scaling: form.scaling, pca_components: form.reduction === "pca" ? form.pcaComponents : null },
     methods,
     evaluation: {

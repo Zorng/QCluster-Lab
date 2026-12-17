@@ -181,8 +181,11 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   const allFeatures = useMemo(() => validated?.features.map((f) => f.name) ?? [], [validated]);
   const referenceColumn = validated?.reference?.name;
   const errors = useMemo(
-    () => (form ? validateForm(form, allFeatures, capabilities, referenceColumn) : {}),
-    [form, allFeatures, capabilities, referenceColumn]);
+    () => (form ? validateForm(form, allFeatures, capabilities, referenceColumn,
+      validated?.checks?.zero_variance_features, validated?.n_rows) : {}),
+    [form, allFeatures, capabilities, referenceColumn, validated]);
+  const request = form && wizard.current === "review" && !Object.keys(errors).length
+    ? serializeForm(form, allFeatures, capabilities) : null;
   const changeForm = (next: FormState) => {
     keyRef.current = null;          // a changed request needs a new idempotency key
     setSubmitError(null);
@@ -216,13 +219,13 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   };
 
   const submit = async () => {
-    if (!form || inFlight.current) return;     // a double click cannot submit twice
+    if (!form || !request || inFlight.current) return;     // a double click cannot submit twice
     inFlight.current = true;
     setSubmitting(true);
     setSubmitError(null);
     keyRef.current ??= newKey();               // retries of the same request reuse the key
     try {
-      const response = await api.submitRuns(serializeForm(form, allFeatures), keyRef.current);
+      const response = await api.submitRuns(request, keyRef.current);
       keyRef.current = null;
       // Kept as a pending job reference first, so closing the tab never loses it (#76).
       const entry = newEntry({ comparison_id: response.comparison_id, submitted_at: new Date().toISOString(), mode: api.mode,
@@ -450,14 +453,13 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
                     <StageFrame stage="clustering" form={form} validation={validated} wizard={wizard} errors={errors}
                       continueBlockers={errorsFor("clustering", errors)} onBack={() => back("clustering")}
                       onContinue={() => confirmAndNext("clustering")} continueLabel="Continue to review">
-                      <ExperimentScreen api={api} capabilities={capabilities} form={form} errors={errors} submitting={submitting}
-                        submitError={submitError} onChange={changeForm} onSubmit={() => undefined} showRunBar={false} />
+                      <ExperimentScreen api={api} capabilities={capabilities} form={form} errors={errors} onChange={changeForm} />
                     </StageFrame>
                   )}
                   {stage === "review" && form && validated && (
                     <StageFrame stage="review" form={form} validation={validated} wizard={wizard} errors={{}} continueBlockers={[]}
                       onBack={() => back("review")}>
-                      <ReviewStage form={form} validation={validated} errors={errors} wizard={wizard} allFeatures={allFeatures}
+                      <ReviewStage form={form} validation={validated} errors={errors} wizard={wizard} request={request}
                         capabilities={capabilities} submitting={submitting} submitError={submitError} onChange={changeForm}
                         onSubmit={() => void submit()} onOpen={openStage} />
                     </StageFrame>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Atom, Gauge, Network, Sparkles } from "lucide-react";
-import { NOISE_CONDITIONS, type ApiClient, type Capabilities, type MethodId, type NoiseCondition } from "../api/types";
+import { NOISE_CONDITIONS, type ApiClient, type Capabilities, type MethodId, type NoiseCondition, type RunEnvelope } from "../api/types";
 import { FieldError, NumberField, Section, inputClass } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -14,12 +14,7 @@ interface Props {
   capabilities: Capabilities | null;
   form: FormState;
   errors: FieldErrors;
-  submitting: boolean;
-  submitError: string | null;
   onChange: (next: FormState) => void;
-  onSubmit: () => void;
-  /** In the guided pipeline the Run bar lives in "Review & run"; the Clustering stage hides it. */
-  showRunBar?: boolean;
 }
 
 type Group = "graph" | "kmeans" | "qaoa";
@@ -32,8 +27,7 @@ const NOISE_HELP: Record<NoiseCondition, string> = {
 };
 const checkRow = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
 
-export function ExperimentScreen({ api, capabilities, form, errors, submitting, submitError, onChange, onSubmit, showRunBar = true }: Props) {
-  const valid = Object.keys(errors).length === 0;
+export function ExperimentScreen({ api, capabilities, form, errors, onChange }: Props) {
   const methodOption = (id: MethodId) => capabilities?.options.find((o) => o.area === "method" && o.id === id);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => onChange({ ...form, [key]: value });
   /** Setter for one field inside a settings group, e.g. setIn("qaoa", "p"). */
@@ -41,7 +35,27 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
     (value: FormState[G][K]) => onChange({ ...form, [group]: { ...form[group], [key]: value } });
   const usesGraph = form.methods.spectral || form.methods.qaoa;
   const q = form.qaoa;
-  const [lookup, setLookup] = useState<{ text: string; warn?: string } | null>(null);
+  const [lookup, setLookup] = useState<{ text: string; source?: RunEnvelope } | null>(null);
+  const source = lookup?.source?.run_id === q.sourceRunId ? lookup?.source : undefined;
+  const prior = source?.record;
+  const priorGraph = prior?.configuration.graph as { kind?: string; sigma?: number | string; n_neighbors?: number; symmetrization?: string } | undefined;
+  const priorQaoa = prior?.configuration.qaoa as { p?: number; penalty?: number } | undefined;
+  const priorRepresentation = prior?.configuration.representation as { scaling?: string; pca_components?: number } | undefined;
+  const fit = source?.representation_fit;
+  const sourceFeatures = fit?.feature_order ?? prior?.dataset.features ?? prior?.dataset.feature_names;
+  const differentFeatures = Array.isArray(sourceFeatures)
+    && (sourceFeatures.length !== form.features.length || sourceFeatures.some((f) => !form.features.includes(f)));
+  const differentReduction = fit
+    ? (form.reduction !== "quantum_pca" && form.reduction !== "compare_pca")
+      || fit.components !== form.pcaComponents || fit.fit_population?.scaling !== form.scaling
+    : priorRepresentation?.scaling !== form.scaling
+      || (priorRepresentation?.pca_components ?? null) !== (form.reduction === "pca" ? form.pcaComponents : null);
+  const sigma = form.graph.sigmaMode === "median" ? "median_pairwise_distance" : form.graph.sigma;
+  const differentGraph = priorGraph?.kind !== form.graph.kind || priorGraph.sigma !== sigma
+    || (form.graph.kind === "knn_rbf" && (priorGraph.n_neighbors !== form.graph.nNeighbors || priorGraph.symmetrization !== form.graph.symmetrization));
+  const mismatch = prior && (prior.dataset.id !== form.datasetId || prior.dataset.selection?.n_samples !== form.nSamples
+    || prior.dataset.selection?.seed !== form.subsetSeed || priorQaoa?.p !== q.p || priorQaoa.penalty !== q.penalty
+    || differentFeatures || differentReduction || differentGraph);
 
   /** Copy the angles of the most recent optimized, ideal QAOA run (for frozen-angle noise runs). */
   const useLatestAngles = async () => {
@@ -50,15 +64,17 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
       for (const row of (await api.listRuns()).filter((r) => r.method === "qaoa" && r.status === "completed")) {
         const run = await api.getRun(row.run_id);
         const angles = run.record.outputs.qaoa?.parameters;
-        if (run.record.configuration.parameters?.mode === "optimized" && !run.record.configuration.execution?.noise && angles) {
+        if (run.record.configuration.parameters?.mode === "optimized" && !run.record.configuration.execution?.noise
+            && angles?.length && angles.length % 2 === 0 && angles.every(Number.isFinite)) {
           onChange({ ...form, qaoa: { ...q, p: angles.length / 2, angles: "frozen", frozenAngles: [...angles], sourceRunId: run.run_id } });
           // Angles are tuned to one problem: say which subset they came from, and warn on a mismatch.
           const selection = run.record.dataset.selection;
           const trained = selection ? `${selection.n_samples} samples, subset seed ${selection.seed}` : "an unrecorded subset";
-          const mismatch = selection && (selection.n_samples !== form.nSamples || selection.seed !== form.subsetSeed);
+          const optimizer = run.record.configuration.optimizer?.method;
+          const trainingMethod = optimizer ? `${OPTIMIZER_LABELS[optimizer] ?? optimizer} on` : "optimized on";
           setLookup({
-            text: `Copied ${angles.length} angles from ${run.run_id.slice(0, 16)}… (optimized on ${trained}).`,
-            warn: mismatch ? `Your subset is ${form.nSamples} samples, seed ${form.subsetSeed}: these angles were tuned for a different problem.` : undefined,
+            text: `Copied ${angles.length} angles from ${run.run_id.slice(0, 16)}… (${trainingMethod} ${trained}).`,
+            source: run,
           });
           return;
         }
@@ -76,7 +92,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (showRunBar && valid && !submitting) onSubmit(); }} className="space-y-5">
+    <div className="space-y-5">
       <Section title="Preset" id="preset-title" description="Start from a prepared setup, then adjust anything below.">
         <div className="grid gap-3 md:grid-cols-3">
           {(Object.keys(PRESETS) as PresetId[]).map((id) => {
@@ -205,9 +221,9 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
                   <Button type="button" variant="outline" size="sm" className="press h-auto min-h-8 whitespace-normal py-1.5 text-left" onClick={() => void useLatestAngles()}>
                     <Sparkles className="size-4" aria-hidden="true" />Use angles from the latest optimized QAOA run
                   </Button>
-                  {lookup && (
+                  {lookup && (!lookup.source || source) && (
                     <span role="status" className="reason text-sm text-muted-foreground">{lookup.text}
-                      {lookup.warn && <span className="block text-warning">{lookup.warn}</span>}</span>
+                      {mismatch && <span className="block text-warning">The source and current settings differ. These angles were tuned for a different problem.</span>}</span>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -290,7 +306,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
         </div>
       </details>
 
-      {!showRunBar && /noise supports up to/i.test(errors.nSamples ?? "") && (
+      {/noise supports up to/i.test(errors.nSamples ?? "") && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
           <p className="reason flex-1 text-destructive">{errors.nSamples}</p>
           <Button type="button" variant="outline" size="sm" className="press"
@@ -299,26 +315,21 @@ export function ExperimentScreen({ api, capabilities, form, errors, submitting, 
           </Button>
         </div>
       )}
-      {showRunBar && (
-        <RunBar form={form} errors={errors} capabilities={capabilities} submitting={submitting} submitError={submitError}
-          onChange={onChange} sticky />
-      )}
-    </form>
+    </div>
   );
 }
 
 /** Why Run is disabled (exact messages), the noise-limit shortcut, and the Run button. */
-export function RunBar({ form, errors, capabilities, submitting, submitError, onChange, sticky = false }: {
+export function RunBar({ form, errors, capabilities, submitting, submitError, onChange }: {
   form: FormState; errors: FieldErrors; capabilities: Capabilities | null; submitting: boolean; submitError: string | null;
-  onChange: (next: FormState) => void; sticky?: boolean;
+  onChange: (next: FormState) => void;
 }) {
   const count = runCount(form);
   const valid = Object.keys(errors).length === 0;
   const blockers = [...new Set(Object.values(errors).filter(Boolean) as string[])];
   const noiseLimitBlocks = /noise supports up to/i.test(errors.nSamples ?? "");
   return (
-    <div className={cn("flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur",
-      sticky && "sticky bottom-3 z-20")}>
+    <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card p-3 shadow-sm">
       {submitError && <p role="alert" className="reason mr-auto text-sm text-destructive">Submission failed: {submitError}</p>}
       {!valid && (
         <div id="run-blocked" className="mr-auto min-w-0 space-y-1 text-sm">

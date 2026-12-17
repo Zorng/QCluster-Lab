@@ -24,7 +24,7 @@ import { continueTo, openHistory, toStage } from "./test/pipeline";
 import { ApiError } from "./api/types";
 import { ExperimentStore } from "./storage/experiments";
 import { HttpApiClient } from "./api/httpClient";
-import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest, type ZneRecord } from "./api/types";
+import { EXPORT_FILES, type RunRecord, type StudyKind, type SubmitRequest, type SubmitResponse, type ZneRecord } from "./api/types";
 
 const url = process.env.QCLUSTER_API_URL;
 const resultsDir = process.env.QCLUSTER_RESULTS_DIR;
@@ -161,6 +161,43 @@ describe.skipIf(!url || !resultsDir)("live quantum-assisted PCA through the UI (
     const exported = await (await api.exportFile(envelope.run_id, "representation_fit.json")).text();
     expect(JSON.parse(exported)).toEqual(JSON.parse(saved));                             // the saved fit record itself
   }, 180000);
+});
+
+describe.skipIf(!url || !resultsDir)("live selected-feature PCA through the UI", () => {
+  it("fits and exports both branches from the same two selected features", async () => {
+    const api = new HttpApiClient(url!);
+    const submit = vi.spyOn(api, "submitRuns");
+    const user = userEvent.setup();
+    render(<App api={api} pollIntervalMs={250} />);
+
+    await screen.findByText(/Validation passed/, {}, { timeout: 15000 });
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    const mean = within(screen.getByRole("group", { name: /^Mean$/ }));
+    await user.click(mean.getByRole("checkbox", { name: /^radius$/i }));
+    await user.click(mean.getByRole("checkbox", { name: /^texture$/i }));
+    await toStage(user, "representation");
+    await user.click(screen.getByRole("radio", { name: /Compare classical and quantum-assisted PCA/ }));
+    await continueTo(user, "review");
+    await user.click(screen.getByRole("button", { name: "Run 4 experiments" }));
+    await screen.findByRole("heading", { name: "Clustering on each representation" }, { timeout: 30000 });
+
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      features: ["mean_radius", "mean_texture"],
+      preprocessing: { pca_method: "compare", pca_components: 1, quantum_pca: { preset: "wdbc_selected_features_v1" } },
+    });
+    const response: SubmitResponse = await submit.mock.results[0].value;
+    const comparison = await api.getComparison(response.comparison_id);
+    const measuredRun = comparison.runs.find((run) => run.representation === "quantum")!;
+    const measured = await api.getRun(measuredRun.run_id);
+    expect(measured.representation_fit).toMatchObject({
+      status: "completed", feature_order: ["mean_radius", "mean_texture"],
+      fit_population: { n_samples: 569, n_features: 2 }, resources: { tomography_settings: 3 },
+    });
+    expect(measured.representation_comparison).toMatchObject({ available: true, same_fit_input: true });
+    const exported = await (await api.exportFile(measured.run_id, "representation_fit.json")).text();
+    const fitId = measured.representation_fit!.representation_id;
+    expect(JSON.parse(exported)).toEqual(JSON.parse(readFileSync(join(resultsDir!, "fits", `${fitId}.json`), "utf-8")));
+  }, 60000);
 });
 
 describe.skipIf(!cleanupUrl)("live browser storage after server cleanup (#76, #77)", () => {

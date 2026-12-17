@@ -106,7 +106,7 @@ export function PairedComparison({ runs, comparison, onOpen }: {
             <thead><tr className="border-b">
               <th scope="col" className={th}>Method</th><th scope="col" className={th}>Representation</th>
               <th scope="col" className={th}>Status</th><th scope="col" className={th}>Silhouette</th><th scope="col" className={th}>ARI</th>
-              <th scope="col" className={th}>Cluster sizes</th><th scope="col" className={th}>Solver time</th><th scope="col" className={th}><span className="sr-only">Run</span></th>
+              <th scope="col" className={th}>Time to partition</th><th scope="col" className={th}><span className="sr-only">Run</span></th>
             </tr></thead>
             <tbody>
               {variants.flatMap((variant) => BRANCHES.map(([b, label], i) => {
@@ -122,7 +122,7 @@ export function PairedComparison({ runs, comparison, onOpen }: {
                         <td className={td}><MetricValue metric={run.record.metrics.ari} /></td>
                         <td className={td}>{run.record.outputs.partition?.cluster_sizes
                           ? Object.entries(run.record.outputs.partition.cluster_sizes).map(([label, n]) => `${clusterLabel(clusterNames(run.record), label)} ${n}`).join(" · ") : "—"}</td>
-                        <td className={td}>{formatSeconds((run.record.timing as { measured_pipeline_seconds?: number | null }).measured_pipeline_seconds ?? run.record.timing.end_to_end_seconds)}</td>
+                        <td className={td}>{formatSeconds(run.record.timing.end_to_end_seconds)}</td>
                         <td className="px-3 py-2 text-right">
                           <button type="button" className="press font-mono text-xs text-primary underline underline-offset-2" onClick={() => onOpen([run.run_id])}>
                             {shortId(run.run_id)}<span className="sr-only"> {variant} on {label}</span>

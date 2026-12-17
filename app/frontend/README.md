@@ -49,12 +49,14 @@ app; serve it behind the same `/api` path, or set `VITE_API_BASE` to the API's f
 
 ### Quantum-assisted PCA (#72)
 
-When the backend supports it (capability `quantum_pca`), the **Representation** stage offers
-*Quantum-assisted PCA*: retained dimensions 2 or 4 and a measurement seed, using the server's bounded
-preset (#71). The screen explains that the representation is **fitted on the full dataset** (all 569
-samples × 30 features, z-score, simulated measurement) while the methods **cluster the subset** chosen
-in the Clustering stage; unsupported combinations (a feature subset, range scaling, other dimensions)
-are named before submission. Runs show the real `representation fit` stage; results add a
+With a capable live backend, choose input columns in **Data** and select a PCA method in
+**Representation**. Classical PCA fits the chosen columns on the clustering subset. Quantum-assisted
+PCA fits them on all 569 WDBC rows, with z-score scaling and a separate measurement seed. The
+historical all-feature preset keeps 2 or 4 components. A named feature subset needs at least two
+nonconstant features and can keep up to four components, fewer than the effective feature count.
+The resource preview shows the planned measurement budget for the selected panel.
+
+Runs show the real `representation fit` stage; results add a
 **Representation** tab with the fit's population, settings and its own cost (discovery and tomography
 shots, rejected shots included, and fit time), separate from the solver, and a
 `representation_fit.json` download. A failed reconstruction is shown as a failure; nothing switches to
@@ -65,9 +67,8 @@ record with the one saved on the server.
 
 Limitations:
 
-- One bounded preset: WDBC only, all 30 features, z-score, *k* = 2 or 4, and the server's fixed
-  measurement budget. Other datasets, feature subsets, dimensions or budgets are refused before
-  submission (and again by the server).
+- The measured and paired modes use WDBC, z-score scaling, and the server's fixed shot budget per
+  measurement setting. The number of tomography settings depends on the feature panel.
 - The measurement is an ideal **simulation** on this machine, not quantum hardware; fit times are
   simulator times. One fit per submission; a new submission makes a new fit (no reuse across
   submissions).
@@ -79,16 +80,21 @@ Limitations:
 
 ### Classical versus quantum-assisted PCA (#78)
 
-When quantum-assisted PCA is supported, **Representation** also offers *Compare classical and
-quantum-assisted PCA*: the same dimension (2 or 4) and measurement seed. Both representations are
-fitted on the same 569 × 30 z-scored population, and every chosen method runs on each with the
-same samples, seeds, budgets and graph bandwidth; Review lists both branches and the run count (at
-most 12). Results show the **representation comparison** first, with each fit charged once: captured
+**Compare classical and quantum-assisted PCA** fits both representations on the same z-scored
+columns and all 569 WDBC rows. Every chosen method runs on both representations with the same
+sample IDs, seeds, budgets, and graph bandwidth. Review lists both branches and the run count (at
+most 12). A live comparison on selected features evaluates Silhouette in the full 30-feature
+z-scored space. ARI uses diagnosis labels after clustering. Results show the **representation comparison** first, with each fit charged once: captured
 variance, fit time, discovery and tomography shots (rejected included), and a basis-invariant subspace
 agreement with principal angles. Then **clustering on each representation**, grouped by method:
-Silhouette, ARI, validity, cluster sizes and solver time. A failed measured fit appears as *no
+Silhouette, ARI, validity, cluster sizes, and time to partition. A failed measured fit appears as *no
 result*, never replaced by the classical one. Fixture mode replays real live comparisons at k = 2
 and 4 (`scripts/export_pca_comparison_fixtures.py`).
+
+The comparison chart, table, and run detail use the same recorded time to partition, including
+shared setup attributed to the run. Measured PCA fit time is listed separately. An expected-cost
+shift from ideal is shown only when the graph, sample order, frozen angles and source, QAOA
+settings, and final sampling match an ideal reference in the comparison.
 
 ### Live ZNE diagnostics (#83, #84)
 
@@ -217,9 +223,9 @@ runs* lists what the server still holds, and *Saved studies* the notebooks' save
 |---|---|
 | Data | Prepared WDBC with its real validation (rows, IDs, missing-value policy, checksum, reference column marked evaluation-only); a demo dataset that fails validation (row and column of the problem); CSV upload shown disabled as *planned*; 30 features grouped mean / SE / worst, select all / clear, the diagnosis never offered |
 | Preprocessing | z-score or range scaling |
-| Representation | None, classical PCA, or quantum-assisted PCA when the server supports it (#72) |
-| Clustering | Presets, subset size and seed, methods, metrics, advanced graph / K-Means / QAOA settings; limits checked before sending; one QAOA condition (ideal, gate noise, readout noise or both: #49), with a button that copies the angles of the latest optimized ideal QAOA run for frozen-angle noise runs; noisy-versus-ideal comparisons are the ZNE tab (#83) |
-| Review & run | The whole configuration, runs to queue, request body; why Run is disabled, in the exact words |
+| Representation | Scaled features, classical PCA, measured PCA, or a paired comparison when supported |
+| Clustering | Presets, subset and seed, methods, metrics, graph and solver settings. QAOA conditions include ideal, gate noise, readout noise, and both. Copy angles from the latest optimized ideal run or enter them manually. |
+| Review & run | Configuration and planned runs from the request that will be submitted. Shows what's blocking Run. |
 | Results | The comparison (never averaged), then per run: summary sentence, status and validity reason, execution label, cluster sizes, Silhouette and ARI or their unavailability reasons, each method's own cost marked not comparable, QAOA details, display projection, circuit, noise model, representation fit, resources and timing, provenance and exports |
 
 ## Structure

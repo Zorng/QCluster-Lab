@@ -44,9 +44,8 @@ Settings (environment variables, all optional):
 
 ## Saved notebook studies (#65)
 
-`GET /api/v1/studies` lists the studies the notebooks saved; the API only reads them (it never runs
-quantum PCA or ZNE, and answers `501 capability_study_only` if asked to). Put study folders where the
-notebooks write them, under the studies folder (`QCLUSTER_STUDIES_DIR`, default `results/`):
+`GET /api/v1/studies` reads saved notebook studies. Live PCA uses `POST /api/v1/runs`, and live ZNE
+uses its own diagnostic endpoint. Put saved studies under `QCLUSTER_STUDIES_DIR` (default `results/`).
 
 | Study | Notebook | Folder |
 |---|---|---|
@@ -70,6 +69,13 @@ and results are in the contract ("Quantum-assisted PCA runs"). The fit is made o
 (`<results dir>/fits/<id>.json`, with its full measurement cost) and reused by that submission's runs;
 a failed reconstruction fails the runs with the reason, never falling back to classical PCA.
 
+The `wdbc_selected_features_v1` preset also accepts a list of named WDBC features with z-score
+scaling and one to four retained components. At least two selected columns must have nonzero
+variance, and the retained dimension must be smaller than that effective feature count. With
+`pca_method: "compare"`, the classical and measured fits use the same selected features and all
+WDBC rows. Both branches evaluate Silhouette on all 30 original z-scored features. The subset and
+measurement seeds are recorded separately. See the [application contract](../../docs/application_contract.md#selected-feature-pca).
+
 Verification run (2026-12-04; Apple M2, macOS 26.6, Python 3.11.18, PennyLane 0.45.1, NumPy 2.4.6,
 SciPy 1.17.1): WDBC subset 8 samples (seed 4801), measurement seed 7, K-Means + spectral + QAOA (p = 1,
 COBYLA 80 evaluations, 1,024 final shots).
@@ -88,8 +94,8 @@ so the live route reproduces the study's measured fits.
 .venv/bin/python -m unittest discover -s app/backend/tests -v
 ```
 
-36 tests, about 5 seconds, fully offline: a small file in the WDBC format stands in for the real
-data. They cover the documented shapes, request validation (reference column, unknown features,
+The backend tests run offline, mostly using small files in the WDBC format. They cover the documented
+shapes, request validation (reference column, unknown features,
 misspelt fields), every limit, noise rules, idempotency, job states (queued → running → completed or
 failed, and lost after a restart), failed and invalid records, paging, exports and path hiding.
 `test_studies.py` reads `tests/fixtures/studies/`: trimmed copies of real Notebook 05/20/21/22 exports
