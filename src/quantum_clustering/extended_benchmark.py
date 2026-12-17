@@ -77,10 +77,13 @@ def plan_cases(config, *, pilot=False):
     return cases
 
 
-def _prepare_representations(data, cases, config, qpca_config):
+def _prepare_representations(data, cases, config, qpca_config, *, zscore_fit=None):
     fits = {}
     for scaling in dict.fromkeys(case.scaling for case in cases):
-        scaled, scaler, scaling_seconds = prepare_full_pca(data, scaling)
+        if scaling == "zscore" and zscore_fit is not None:
+            scaled, scaler, scaling_seconds = zscore_fit
+        else:
+            scaled, scaler, scaling_seconds = prepare_full_pca(data, scaling)
         k = config["components"]
         pca, projected, pca_seconds, transform_seconds = fit_full_classical_pca(scaled, k)
         fits[scaling, "no_pca"] = (scaled, {"scaler": scaler.to_dict(), "seconds": scaling_seconds})
@@ -288,8 +291,10 @@ def run_extended_benchmark(project_root, *, data_path=None, output=None, pilot=F
     output.mkdir(parents=True, exist_ok=False)
     print(f"Output: {output}", flush=True)
     with threadpool_limits(limits=1):
-        scoring = prepare_full_pca(data, "zscore")[1]
-        fits = _prepare_representations(data, cases, config, qpca)
+        # The shared scoring space and the z-score representations fit the same full dataset.
+        zscore_fit = prepare_full_pca(data, "zscore")
+        scoring = zscore_fit[1]
+        fits = _prepare_representations(data, cases, config, qpca, zscore_fit=zscore_fit)
         versions = software_versions()
         if config["statevector_backend"] == "lightning.qubit":
             versions["pennylane-lightning"] = version("pennylane-lightning")

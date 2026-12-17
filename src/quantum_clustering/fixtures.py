@@ -56,11 +56,12 @@ def optimizer_fixture(
     Only for the zero-shot objective_fixture callback, not for device objectives.
     """
     theta = spec.validate_parameters(initial_parameters)
-    if not budget.allows(ResourceUsage(objective_evaluations=1)):
+    expected_usage = ResourceUsage(objective_evaluations=1)
+    if not budget.allows(expected_usage):
         return OptimizerResult(spec.parameter_names, theta, None, "completed",
                                "budget_exhausted_before_fixture_evaluation", ResourceUsage())
     evaluation = objective(theta)
-    if evaluation.resources != ResourceUsage(objective_evaluations=1):
+    if evaluation.resources != expected_usage:
         raise ValueError("optimizer fixture requires a one-estimate, zero-shot fixture callback")
     if evaluation.loss != spec.to_loss(evaluation.raw_value):
         raise ValueError("objective callback does not follow the declared cost direction")

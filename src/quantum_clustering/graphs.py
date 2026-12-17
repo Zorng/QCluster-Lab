@@ -99,21 +99,20 @@ def _positive_width(value: Any) -> float:
 def pairwise_squared_distances(x: NDArray[np.float64]) -> NDArray[np.float64]:
     """Exactly symmetric squared Euclidean distances with a zero diagonal.
 
-    Each row is computed from coordinate differences (not the |a|^2+|b|^2-2ab
-    expansion, which can give small negative values), and the upper triangle is
-    mirrored so that ``d[i, j] == d[j, i]`` holds exactly.
+    Compute each pair from coordinate differences and mirror its value.
     """
     x = np.asarray(x, dtype=np.float64)
     n = x.shape[0]
     squared = np.empty((n, n), dtype=np.float64)
     with np.errstate(over="ignore"):
         for i in range(n):
-            difference = x - x[i]
-            squared[i] = np.einsum("ij,ij->i", difference, difference)
+            difference = x[i:] - x[i]
+            distances = np.einsum("ij,ij->i", difference, difference)
+            squared[i, i:] = distances
+            squared[i:, i] = distances
     if not np.isfinite(squared).all():
         raise ValueError("coordinate differences overflow; rescale the representation")
-    upper = np.triu(squared, 1)
-    return upper + upper.T
+    return squared
 
 
 def median_pairwise_distance(squared: NDArray[np.float64]) -> float:
@@ -176,11 +175,14 @@ def connected_components(weights: NDArray[np.float64]) -> list[list[int]]:
 
 def graph_diagnostics(graph: WeightedGraph) -> dict[str, Any]:
     """Label-free structural summary for inspection, reports, and later solvers."""
-    w = graph.weights
-    n = len(graph.sample_ids)
+    return _graph_diagnostics(graph.weights, graph.sample_ids)
+
+
+def _graph_diagnostics(w: NDArray[np.float64], sample_ids: tuple[str, ...]) -> dict[str, Any]:
+    n = len(sample_ids)
     degrees = w.sum(axis=1)
     components = connected_components(w)
-    isolated = [graph.sample_ids[i] for i in np.flatnonzero(degrees == 0)]
+    isolated = [sample_ids[i] for i in np.flatnonzero(degrees == 0)]
     n_edges = int(np.count_nonzero(np.triu(w, 1)))
     return {
         "n_vertices": n,
@@ -258,15 +260,15 @@ def build_similarity_graph(
             },
         },
     }
-    graph = WeightedGraph(data.sample_ids, weights, construction)
-    diagnostics = graph_diagnostics(graph)
+    diagnostics = _graph_diagnostics(weights, data.sample_ids)
+    graph = WeightedGraph(data.sample_ids, weights, {**construction, "diagnostics": diagnostics})
     if config.on_isolated == "error" and diagnostics["isolated_sample_ids"]:
         raise GraphConnectivityError(
             f"isolated vertices: {diagnostics['isolated_sample_ids']}", diagnostics)
     if config.on_disconnected == "error" and diagnostics["n_components"] > 1:
         raise GraphConnectivityError(
             f"graph has {diagnostics['n_components']} components {diagnostics['component_sizes']}", diagnostics)
-    return WeightedGraph(graph.sample_ids, graph.weights, {**construction, "diagnostics": diagnostics})
+    return graph
 
 
 def make_graph_builder(

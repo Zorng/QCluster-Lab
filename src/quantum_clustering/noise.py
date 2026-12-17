@@ -107,9 +107,9 @@ class QAOANoise:
             return probabilities
         distribution = probabilities.reshape((2,) * len(self.readout))
         for wire, row in enumerate(self.readout):
-            p10, p01 = row.p_meas0_prep1, row.p_meas1_prep0
-            if p10 or p01:
-                matrix = np.array([[1 - p01, p10], [p01, 1 - p10]])
+            flip_one, flip_zero = row.p_meas0_prep1, row.p_meas1_prep0
+            if flip_one or flip_zero:
+                matrix = np.array([[1 - flip_zero, flip_one], [flip_zero, 1 - flip_one]])
                 axis_first = np.moveaxis(distribution, wire, 0)
                 distribution = np.moveaxis(np.tensordot(matrix, axis_first, axes=1), 0, wire)
         return distribution.reshape(-1)

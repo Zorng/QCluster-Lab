@@ -52,6 +52,11 @@ def _tape(circuit, angles, scale, gate_noise=None):
     return tape
 
 
+def _base_gate_count(circuit):
+    """Count Hadamards and rotations after each RZZ becomes CNOT-RZ-CNOT."""
+    return circuit.n + sum(3 if kind == "RZZ" else 1 for kind in circuit.gate_types)
+
+
 def _unitary_errors(circuit, angles):
     """Compare all folded fixture matrices with the logical QAOA matrix."""
     wires = range(circuit.n)
@@ -117,7 +122,8 @@ def _repeat(seed, probabilities, costs, total_shots):
                 row.update(shots=shots, status="completed", reason=None)
             except Exception as exc:
                 row.update(status="failed", reason=f"{type(exc).__name__}: {exc}")
-        samples.append({**row, "seconds": perf_counter() - started})
+        row["seconds"] = perf_counter() - started
+        samples.append(row)
 
     started = perf_counter()
     zne = samples[1:]
@@ -142,8 +148,9 @@ def _summary(repeats, exact):
     for key, name in (("unmitigated", "Unmitigated"), ("zne", "ZNE")):
         estimates = np.array([row[key] for row in paired])
         errors = estimates - exact if paired else estimates
-        summary.append({"method": name, "completed": sum(row[key] is not None for row in repeats),
-                        "incomplete": sum(row[key] is None for row in repeats), "paired": len(paired),
+        completed = sum(row[key] is not None for row in repeats)
+        summary.append({"method": name, "completed": completed,
+                        "incomplete": len(repeats) - completed, "paired": len(paired),
                         "shots": sum(sample["shots"] for row in repeats for sample in row["samples"]
                                      if sample["method"] == name),
                         "bias": float(errors.mean()) if paired else None,
@@ -169,7 +176,7 @@ def run_zne_diagnostic(graph: WeightedGraph, parameters, *, p: int, penalty: flo
     circuit = QAOACircuit(to_ising(graph, penalty), p)
     angles = circuit.gate_angles(theta)
     qubits = circuit.n
-    base_gates = qubits + sum(3 if kind == "RZZ" else 1 for kind in circuit.gate_types)
+    base_gates = _base_gate_count(circuit)
     feasibility = None
     if qubits > MAX_GATE_NOISE_QUBITS:
         feasibility = f"density-matrix simulator is limited to {MAX_GATE_NOISE_QUBITS} qubits"
@@ -215,8 +222,7 @@ def run_zne_diagnostic(graph: WeightedGraph, parameters, *, p: int, penalty: flo
     setup_seconds = perf_counter() - started
     repeats = [_repeat(seed, probabilities, costs, config.total_shots) for seed in config.seeds]
     summary = _summary(repeats, exact)
-    samples = [row for repeat in repeats for row in repeat["samples"]]
-    shots = sum(row["shots"] for row in samples)
+    shots = sum(row["shots"] for repeat in repeats for row in repeat["samples"])
     execution_attempts = sum(row["circuit_execution_attempts"] for row in setup)
     executions = sum(row["circuit_executions"] for row in setup)
     usage = asdict(ResourceUsage(circuit_executions=executions, shots=shots))

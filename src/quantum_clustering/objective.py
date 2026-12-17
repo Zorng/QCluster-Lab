@@ -122,33 +122,41 @@ def _stack(assignments: NDArray[Any], n: int) -> tuple[NDArray[np.float64], bool
     a = np.atleast_2d(a)
     if a.shape[1] != n or not np.isin(a, (0, 1)).all():
         raise ValueError(f"assignments must be 0/1 with {n} columns")
-    return a.astype(np.float64), single
+    return a.astype(np.float64, copy=False), single
 
 
 # --------------------------------------------------------------------------- original cost
+
+def _cut_values(w: NDArray[np.float64], x: NDArray[np.float64]) -> NDArray[np.float64]:
+    i, j = np.triu_indices(w.shape[0], k=1)
+    return (x[:, i] != x[:, j]).astype(np.float64) @ w[i, j]
 
 def cut_weight(graph: WeightedGraph, assignments: NDArray[Any]) -> float | NDArray[np.float64]:
     """Sum of ``w_ij`` over pairs ``i < j`` with different bits (each edge once)."""
     w = _graph(graph).weights
     x, single = _stack(assignments, w.shape[0])
-    i, j = np.triu_indices(w.shape[0], k=1)
-    cut = (x[:, i] != x[:, j]).astype(np.float64) @ w[i, j]
+    cut = _cut_values(w, x)
     return float(cut[0]) if single else cut
 
+def _balance_values(x: NDArray[np.float64], penalty: float) -> NDArray[np.float64]:
+    return _penalty(penalty) * (x.sum(axis=1) - x.shape[1] / 2) ** 2
 
 def balance_penalty(n: int, assignments: NDArray[Any], penalty: float) -> float | NDArray[np.float64]:
     """``penalty * (sum_i x_i - n/2)**2``; its minimum is ``penalty/4`` when ``n`` is odd."""
     x, single = _stack(assignments, n)
-    value = _penalty(penalty) * (x.sum(axis=1) - n / 2) ** 2
+    value = _balance_values(x, penalty)
     return float(value[0]) if single else value
 
 
 def original_cost(graph: WeightedGraph, assignments: NDArray[Any], penalty: float) -> float | NDArray[np.float64]:
     """``C(x)`` from its definition (no QUBO algebra), for one assignment or a stack."""
-    n = _graph(graph).weights.shape[0]
+    weights = _graph(graph).weights
+    n = weights.shape[0]
     if isinstance(assignments, str):
         assignments = as_assignment(assignments, n)
-    return cut_weight(graph, assignments) + balance_penalty(n, assignments, penalty)
+    x, single = _stack(assignments, n)
+    costs = _cut_values(weights, x) + _balance_values(x, penalty)
+    return float(costs[0]) if single else costs
 
 
 # --------------------------------------------------------------------------- QUBO / Ising

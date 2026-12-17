@@ -73,15 +73,19 @@ class QuantumPCAResult:
 def build_circuit(rho: np.ndarray, m: int, initial: int, basis: str) -> QuantumCircuit:
     """Phase qubits 0..m-1 are little-endian; target is qubit m."""
     circuit = QuantumCircuit(m + 1)
-    if initial: circuit.x(m)
+    if initial:
+        circuit.x(m)
     circuit.h(range(m))
     for j in range(m):
         power = expm(1j * np.pi * (2**j) * rho)
         circuit.append(UnitaryGate(power).control(1), [j, m])
     circuit.append(QFTGate(m).inverse(), list(range(m)))
-    if basis == 'X': circuit.h(m)
-    elif basis == 'Y': circuit.sdg(m); circuit.h(m)
-    elif basis not in ('Z', 'phase'): raise ValueError('unknown measurement basis')
+    if basis == 'Y':
+        circuit.sdg(m)
+    if basis in ('X', 'Y'):
+        circuit.h(m)
+    elif basis not in ('Z', 'phase'):
+        raise ValueError('unknown measurement basis')
     return circuit
 
 
@@ -134,8 +138,11 @@ def fit_quantum_pca(data: FeatureData, *, m: int = 8, shots_per_setting: int = 8
         return QuantumPCAResult('failed' if reason else 'completed', reason, fit, diag, resources, timing)
     t = perf_counter()
     with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
-        mean = data.X.mean(axis=0); centered = data.X - mean
-        cov = centered.T @ centered / (len(data.sample_ids) - 1); trace = float(np.trace(cov)); rho = cov / trace
+        mean = data.X.mean(axis=0)
+        centered = data.X - mean
+        covariance = centered.T @ centered / (len(data.sample_ids) - 1)
+        trace = float(np.trace(covariance))
+        rho = covariance / trace
     timing['covariance_seconds'] = perf_counter() - t
     if not np.isfinite(rho).all() or not np.isfinite(trace) or trace <= 0:
         return finish('zero or nonfinite covariance trace')
@@ -163,31 +170,49 @@ def fit_quantum_pca(data: FeatureData, *, m: int = 8, shots_per_setting: int = 8
         diag['discovery_histogram'] = discovery.tolist()
         peaks = _peaks(discovery, min_accepted)
         diag['peaks'] = peaks
-        if len(peaks) != 2: return finish('unresolved spectrum: expected two supported peaks')
-        if peaks[0] <= 1 or peaks[-1] >= 2**(m-1)-1:
+        if len(peaks) != 2:
+            return finish('unresolved spectrum: expected two supported peaks')
+        bins = 2**m
+        if peaks[0] <= 1 or peaks[-1] >= bins // 2 - 1:
             return finish('unresolved spectrum: peak window meets physical phase boundary')
         phases = [_phase_mean(discovery, q) for q in peaks]
         diag['phase_estimates'] = phases
-        diag['phase_windows'] = [_window(q, 2**m) for q in peaks]
-        diag['phase_window_counts'] = [int(discovery[_window(q, 2**m)].sum()) for q in peaks]
-        diag['phase_uncertainty'] = {'local_standard_error': [float(np.sqrt(np.sum(discovery[_window(q, 2**m)] * ((np.array([-1, 0, 1]) / 2**m) - (phases[i] - q / 2**m))**2) / discovery[_window(q, 2**m)].sum()) / np.sqrt(discovery[_window(q, 2**m)].sum())) for i, q in enumerate(peaks)], 'note': 'conditional histogram dispersion only; not a confidence interval or phase-resolution bound'}
+        windows = [_window(peak, bins) for peak in peaks]
+        window_counts = []
+        local_errors = []
+        bin_offsets = np.array([-1, 0, 1]) / bins
+        for peak, phase, window in zip(peaks, phases, windows):
+            counts = discovery[window]
+            window_total = counts.sum()
+            offsets_from_mean = bin_offsets - (phase - peak / bins)
+            local_variance = np.sum(counts * offsets_from_mean**2) / window_total
+            local_errors.append(float(np.sqrt(local_variance) / np.sqrt(window_total)))
+            window_counts.append(int(window_total))
+        diag['phase_windows'] = windows
+        diag['phase_window_counts'] = window_counts
+        diag['phase_uncertainty'] = {
+            'local_standard_error': local_errors,
+            'note': 'conditional histogram dispersion only; not a confidence interval or phase-resolution bound',
+        }
         diag['normalized_eigenvalue_estimates'] = [2*p for p in phases[::-1]]
         if min(phases) < 0 or max(phases) > .5 or abs(2 * sum(phases) - 1) > 12 / 2**m:
             return finish('unresolved spectrum: wrapped or inconsistent peak estimates')
         fit['eigenvalue_estimates'] = [2 * p * trace for p in phases[::-1]]
-        window = _window(peaks[-1], 2**m)
+        window = windows[-1]
         diag['leading_window'] = window
         bloch = []
         for basis in ('X', 'Y', 'Z'):
-            joint = sample(basis); counts = joint[:, window].sum(axis=1)
+            joint = sample(basis)
+            counts = joint[:, window].sum(axis=1)
             accepted = int(counts.sum())
             diag['tomography'][basis] = {'joint_histogram': joint.tolist(), 'accepted': accepted,
                                           'rejected': shots_per_setting - accepted, 'target_counts': counts.tolist()}
             if accepted:
                 b_est = float((counts[0] - counts[1]) / accepted)
                 diag['tomography'][basis]['standard_error'] = float(math.sqrt(max(0, 1 - b_est*b_est) / accepted))
-            if accepted < min_accepted: return finish(f'insufficient accepted {basis} shots')
-            bloch.append(float((counts[0] - counts[1]) / accepted))
+            if accepted < min_accepted:
+                return finish(f'insufficient accepted {basis} shots')
+            bloch.append(b_est)
         t = perf_counter()
         b = np.array(bloch); norm = float(np.linalg.norm(b))
         delta = math.sqrt(sum(2*math.log(6/.05)/diag['tomography'][basis]['accepted'] for basis in ('X','Y','Z')))

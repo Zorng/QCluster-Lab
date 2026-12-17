@@ -10,7 +10,8 @@ import numpy as np
 from .data import FeatureData
 
 
-def _validate(data: FeatureData) -> np.ndarray:
+def _validate(data: FeatureData, *, copy: bool = True) -> np.ndarray:
+    """Check the feature matrix and IDs. With copy=False, treat the result as read-only."""
     x = np.asarray(data.X)
     if x.ndim != 2 or x.shape != (len(data.sample_ids), len(data.feature_names)) or not x.size:
         raise ValueError("X must be nonempty and match sample IDs and feature names")
@@ -21,7 +22,7 @@ def _validate(data: FeatureData) -> np.ndarray:
     if x.dtype.kind not in 'iuf':
         raise ValueError("features must be numeric values, not strings or objects")
     with np.errstate(over='ignore', invalid='ignore'):
-        x = x.astype(np.float64, copy=True)
+        x = x.astype(np.float64, copy=copy)
     if not np.isfinite(x).all():
         raise ValueError("features must be finite and nonmissing")
     return x
@@ -57,14 +58,22 @@ class FittedScaler:
         except (KeyError, TypeError) as exc:
             raise ValueError('invalid preprocessing metadata') from exc
 
-    def _check(self) -> None:
+    def _check(self) -> list[int]:
         if self.method not in ('zscore', 'range'):
             raise ValueError('unsupported scaling method')
         for values in (self.fit_sample_ids, self.feature_names, self.kept_features):
             if not values or any(not isinstance(v, str) or not v for v in values) or len(set(values)) != len(values):
                 raise ValueError('invalid fit IDs or feature names')
-        if (tuple(n for n in self.feature_names if n in self.kept_features) != self.kept_features or
-            tuple(n for n in self.feature_names if n not in self.kept_features) != self.dropped_features):
+        kept_names = set(self.kept_features)
+        kept_indices = []
+        dropped_names = []
+        for index, name in enumerate(self.feature_names):
+            if name in kept_names:
+                kept_indices.append(index)
+            else:
+                dropped_names.append(name)
+        if (tuple(self.feature_names[i] for i in kept_indices) != self.kept_features or
+                tuple(dropped_names) != self.dropped_features):
             raise ValueError('invalid kept/dropped feature mapping')
         if len(self.center) != len(self.kept_features) or len(self.scale) != len(self.kept_features):
             raise ValueError('invalid fit parameter lengths')
@@ -78,15 +87,15 @@ class FittedScaler:
             raise ValueError('invalid fit parameters') from exc
         if not np.isfinite(c).all() or not np.isfinite(s).all() or np.any(s <= 0):
             raise ValueError('fit parameters must be finite with positive scales')
+        return kept_indices
 
     def transform(self, data: FeatureData) -> FeatureData:
-        self._check()
-        x = _validate(data)
+        kept_indices = self._check()
+        x = _validate(data, copy=False)
         if tuple(data.feature_names) != self.feature_names:
             raise ValueError('feature schema or order differs from fitted schema')
-        indices = [i for i, name in enumerate(self.feature_names) if name in self.kept_features]
         with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
-            result = (x[:, indices] - np.asarray(self.center)) / np.asarray(self.scale)
+            result = (x[:, kept_indices] - np.asarray(self.center)) / np.asarray(self.scale)
         if not np.isfinite(result).all():
             raise ValueError('nonfinite transformed values')
         return FeatureData(tuple(data.sample_ids), self.kept_features, result)
@@ -94,7 +103,7 @@ class FittedScaler:
 
 def fit_scaler(data: FeatureData, method: str = 'zscore') -> FittedScaler:
     """Fit z-score (population std) or centered range scaling; drop constant columns."""
-    x = _validate(data)
+    x = _validate(data, copy=False)
     if method not in ('zscore', 'range'):
         raise ValueError('method must be zscore or range')
     with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
@@ -109,9 +118,12 @@ def fit_scaler(data: FeatureData, method: str = 'zscore') -> FittedScaler:
     if np.any(scales[keep] <= 0):
         raise ValueError('nonconstant feature has unusable scale')
     names = tuple(data.feature_names)
-    fitted = FittedScaler(method, tuple(data.sample_ids), names,
-                          tuple(n for n, k in zip(names, keep) if k),
-                          tuple(n for n, k in zip(names, keep) if not k),
-                          tuple(center[keep].tolist()), tuple(scales[keep].tolist()))
-    fitted._check()
-    return fitted
+    return FittedScaler(
+        method=method,
+        fit_sample_ids=tuple(data.sample_ids),
+        feature_names=names,
+        kept_features=tuple(name for name, keep_column in zip(names, keep) if keep_column),
+        dropped_features=tuple(name for name, keep_column in zip(names, keep) if not keep_column),
+        center=tuple(center[keep].tolist()),
+        scale=tuple(scales[keep].tolist()),
+    )

@@ -51,17 +51,17 @@ class SharedAngleQAOAFixture:
                                            ("zz_01", "zz_12", "x_0", "x_1", "x_2"), "maximize")
         self.parameter_map = np.array([[-.7, 0.], [-1.3, 0.], [0., 2.], [0., 2.], [0., 2.]])
         self.usage = ResourceUsage(objective_evaluations=1, circuit_executions=1, shots=self.shots)
-        basis = np.arange(8)
-        self.z = tuple(1 - 2 * ((basis >> wire) & 1) for wire in range(3))
+        self._basis = np.arange(8)
+        self.z = tuple(1 - 2 * ((self._basis >> wire) & 1) for wire in range(3))
         self.costs = .7 * (1 - self.z[0] * self.z[1]) / 2 + 1.3 * (1 - self.z[1] * self.z[2]) / 2
 
     def probabilities(self, gate_angles: np.ndarray) -> np.ndarray:
         angles = self.expanded_spec.validate_parameters(gate_angles)
         state = np.ones(8, dtype=complex) / np.sqrt(8)
         state *= np.exp(-.5j * (angles[0] * self.z[0] * self.z[1] + angles[1] * self.z[1] * self.z[2]))
-        basis = np.arange(8)
         for wire, angle in enumerate(angles[2:]):
-            state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * state[basis ^ (1 << wire)]
+            flipped = self._basis ^ (1 << wire)
+            state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * state[flipped]
         probabilities = np.abs(state)**2
         return probabilities / probabilities.sum()
 

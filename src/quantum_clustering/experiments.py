@@ -24,7 +24,7 @@ from .interfaces import (
 from .pca import fit_pca
 from .preprocessing import fit_scaler
 from .run_records import (
-    RESOURCE_FIELDS, RESOURCE_PHASES, code_provenance, feature_identity, save_run,
+    RESOURCE_FIELDS, RESOURCE_PHASES, _feature_identity, _save_validated_run, code_provenance,
     software_versions, validate_run_record,
 )
 
@@ -109,7 +109,7 @@ class RunTracker:
 
     def record_representation(self, data: FeatureData, *, fit: dict[str, Any] | None = None) -> None:
         checked = validate_representation(data, expected_ids=self.sample_ids)
-        self.outputs["representation"] = {**feature_identity(checked), "fit": None if fit is None else _json_copy(fit)}
+        self.outputs["representation"] = {**_feature_identity(checked), "fit": None if fit is None else _json_copy(fit)}
 
     def record_graph(self, graph: WeightedGraph) -> None:
         checked = validate_graph_output(graph, self.sample_ids)
@@ -150,6 +150,27 @@ def prepare_representation(
     return representation, fit
 
 
+def _representation_config(scaling, pca_components, input_metadata):
+    """Validate and describe the preprocessing options shared by the three solvers."""
+    if scaling not in (None, "zscore", "range"):
+        raise ValueError("scaling must be None, zscore, or range")
+    if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
+        raise ValueError("pca_components must be a positive integer or None")
+    return {"scaling": scaling, "pca_components": pca_components,
+            "fit_population": "selected_unlabeled_rows" if scaling is not None or pca_components is not None else "no_new_fit",
+            "input_metadata": None if input_metadata is None else _json_copy(input_metadata)}
+
+
+def _experiment_runner(evaluation_space, evaluation_labels):
+    if evaluation_space is not None:
+        from .evaluation import run_evaluated_experiment
+
+        return run_evaluated_experiment, {"evaluation_space": evaluation_space, "evaluation_labels": evaluation_labels}
+    if evaluation_labels is not None:
+        raise ValueError("evaluation_labels require a shared evaluation_space")
+    return run_experiment, {}
+
+
 def _seconds(value: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value) or value < 0:
         raise ValueError("shared_setup_seconds must be finite and nonnegative")
@@ -182,7 +203,7 @@ def run_experiment(
     if kind not in ("fixture", "experiment") or not callable(pipeline):
         raise ValueError("a supported run kind and callable pipeline are required")
     original = validate_representation(features)
-    identity = feature_identity(original)
+    identity = _feature_identity(original)
     data_info = _json_copy(dataset)
     if not isinstance(data_info.get("id"), str) or not data_info["id"]:
         raise ValueError("dataset.id must identify the source dataset")
@@ -216,10 +237,15 @@ def run_experiment(
     begin = perf_counter()
     solver = None
     try:
-        candidate = pipeline(validate_representation(original), tracker)
-        if isinstance(candidate, SolverResult):
-            tracker.outputs["rejected_solver"] = candidate.to_dict()
-        solver = validate_solver_output(candidate, original.sample_ids, n_clusters=n_clusters)
+        # Callbacks may mutate their input. Keep the recorded source array private.
+        working = FeatureData(original.sample_ids, original.feature_names, original.X.copy())
+        candidate = pipeline(working, tracker)
+        try:
+            solver = validate_solver_output(candidate, original.sample_ids, n_clusters=n_clusters)
+        except ValueError:
+            if isinstance(candidate, SolverResult):
+                tracker.outputs["rejected_solver"] = candidate.to_dict()
+            raise
         tracker.outputs["solver"] = solver.to_dict()
         tracker.outputs.pop("rejected_solver", None)
         record["status"] = solver.status
@@ -244,9 +270,21 @@ def run_experiment(
                          "components_seconds": tracker.components_seconds,
                          "metrics_seconds": None, "diagnostic_seconds": None}
     metric_begin = perf_counter()
+    _score_run(record, solver, original, callbacks, evaluation_features, evaluation_labels, scoring_metadata)
+    record["timing"]["metrics_seconds"] = perf_counter() - metric_begin
+    record["outputs"]["artifacts"] = {"directory": str(output / identifier),
+                                       "files": ["input_features.csv", "record.csv", "summary.csv", "record.json"]}
+    validated = validate_run_record(record)
+    _save_validated_run(validated, original, output)
+    return validated
+
+
+def _score_run(record, solver, original, callbacks, evaluation_features, evaluation_labels, scoring_metadata):
+    """Align evaluation inputs after clustering and keep reasons for missing scores."""
     from .evaluation import align_features, align_reference_labels, partition_diagnostics
 
-    tracker.outputs["partition"] = partition_diagnostics(solver)
+    outputs = record["outputs"]
+    outputs["partition"] = partition_diagnostics(solver)
     scoring = None
     aligned_labels = None
     evaluation_error = None
@@ -255,10 +293,10 @@ def run_experiment(
     if evaluation_features is not None:
         try:
             scoring = align_features(evaluation_features, original.sample_ids)
-            evaluation_output.update({**feature_identity(scoring), "X": scoring.X.tolist()})
+            evaluation_output.update({**_feature_identity(scoring), "X": scoring.X.tolist()})
         except Exception as exc:
             evaluation_error = f"{type(exc).__name__}: {exc}"
-            tracker.outputs["evaluation_error"] = evaluation_error
+            outputs["evaluation_error"] = evaluation_error
     if evaluation_labels is not None:
         try:
             aligned_labels = align_reference_labels(evaluation_labels, original.sample_ids)
@@ -266,9 +304,9 @@ def run_experiment(
                 "sample_ids": list(aligned_labels.sample_ids), "diagnosis": list(aligned_labels.diagnosis)}
         except Exception as exc:
             reference_error = f"{type(exc).__name__}: {exc}"
-            tracker.outputs["evaluation_reference_error"] = reference_error
+            outputs["evaluation_reference_error"] = reference_error
     if evaluation_features is not None or evaluation_labels is not None:
-        tracker.outputs["evaluation"] = evaluation_output
+        outputs["evaluation"] = evaluation_output
     metric_names = sorted({"silhouette", "ari", *callbacks})
     for name in metric_names:
         result = {"value": None, "reason": "not_configured"}
@@ -285,7 +323,9 @@ def run_experiment(
                 try:
                     # ARI only consumes labels and remains independent of geometry.
                     callback_features = original if name == "ari" and scoring is None else scoring
-                    score = callbacks[name](validate_representation(callback_features), solver, aligned_labels)
+                    independent = FeatureData(callback_features.sample_ids, callback_features.feature_names,
+                                              callback_features.X.copy())
+                    score = callbacks[name](independent, solver, aligned_labels)
                     if isinstance(score, (bool, np.bool_)) or not isinstance(score, Real) or not np.isfinite(score):
                         raise ValueError("metric returned a nonfinite or nonnumeric score")
                     result = {"value": float(score), "reason": None}
@@ -294,12 +334,6 @@ def run_experiment(
                 except Exception as exc:
                     result["reason"] = f"{type(exc).__name__}: {exc}"
         record["metrics"][name] = result
-    record["timing"]["metrics_seconds"] = perf_counter() - metric_begin
-    record["outputs"]["artifacts"] = {"directory": str(output / identifier),
-                                       "files": ["input_features.csv", "record.csv", "summary.csv", "record.json"]}
-    validated = validate_run_record(record)
-    save_run(validated, original, output)
-    return validated
 
 
 def load_configuration(path: str | Path) -> dict[str, Any]:

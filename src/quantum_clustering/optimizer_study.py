@@ -56,7 +56,9 @@ def _prepare_cases(root, config, phase, graph_config, angles):
     assert config["evaluation"]["fit_population"] == "full_unlabeled_dataset"
 
     active = {seed: subsets[seed] for seed in subset_settings[f"{phase}_seeds"]}
-    graphs, scoring_spaces, budgets = {}, {}, {}
+    graphs, scoring_spaces = {}, {}
+    condition_budgets = [(condition, OptimizationBudget(condition["max_objective_evaluations"], condition["max_shots"]))
+                         for condition in conditions]
     budget_checks = []
     for seed, subset in active.items():
         coordinates, fit = prepare_representation(subset, **representation, input_metadata=None)
@@ -68,16 +70,15 @@ def _prepare_cases(root, config, phase, graph_config, angles):
         problem = QAOAObjective(graph, penalty=qaoa_settings["penalty"], p=qaoa_settings["p"]).problem()
         shifts = problem.gradient_factory(angles, problem.spec).bound.objective_evaluations
         required_evaluations = 1 + config["minimum_adam_updates"] * (shifts + 1)
-        for condition in conditions:
-            budget = OptimizationBudget(condition["max_objective_evaluations"], condition["max_shots"])
+        for condition, budget in condition_budgets:
             required_shots = required_evaluations * condition["optimization_shots"]
             if required_evaluations > budget.max_objective_evaluations or required_shots > budget.max_shots:
                 raise ValueError(f"Subset {seed}, {condition['name']}: the cap cannot cover the planned Adam updates.")
-            budgets[condition["name"]] = budget
             budget_checks.append({
                 "subset_seed": seed, "condition": condition["name"], "shifts_per_gradient": shifts,
                 "evaluations_for_planned_updates": required_evaluations, "shots_for_planned_updates": required_shots,
             })
+    budgets = {condition["name"]: budget for condition, budget in condition_budgets}
     return _OptimizerCases(checksum, diagnoses, active, graphs, scoring_spaces, budgets, budget_checks)
 
 

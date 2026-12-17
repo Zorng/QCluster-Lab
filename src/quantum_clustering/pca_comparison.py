@@ -13,7 +13,10 @@ from .quantum_pca import fit_quantum_pca
 
 def compare_axes(data: FeatureData, classical, quantum) -> dict:
     """Evaluate measured axis against the classical fit without sign dependence."""
-    data = validate_representation(data)
+    return _compare_axes(validate_representation(data), classical, quantum)
+
+
+def _compare_axes(data, classical, quantum, scores=None):
     if data.X.shape[1] != 2 or classical.n_components != 1:
         raise ValueError('comparison requires exactly two features and one classical component')
     if tuple(data.sample_ids) != tuple(classical.fit_sample_ids) or tuple(data.sample_ids) != tuple(quantum.fit['fit_sample_ids']):
@@ -24,20 +27,27 @@ def compare_axes(data: FeatureData, classical, quantum) -> dict:
         return {'status': 'failed', 'reason': quantum.reason}
     if classical.boundary_ambiguous:
         return {'status': 'unresolved', 'reason': 'classical leading subspace is not unique'}
-    c = np.asarray(classical.components[0]); q = np.asarray(quantum.fit['axis'])
-    dot = float(np.clip(abs(np.dot(c, q)), 0, 1))
-    pc = classical.transform(data).X[:, 0]; pq = quantum.transform(data).X[:, 0]
+    classical_axis = np.asarray(classical.components[0])
+    measured_axis = np.asarray(quantum.fit['axis'])
+    cosine = float(np.clip(abs(np.dot(classical_axis, measured_axis)), 0, 1))
+    if scores is None:
+        scores = classical.transform(data), quantum.transform(data)
+    classical_scores, measured_scores = scores
+    pc = classical_scores.X[:, 0]
+    pq = measured_scores.X[:, 0]
     centered = data.X - data.X.mean(axis=0)
     covariance = centered.T @ centered / (len(data.sample_ids)-1)
-    pairs = np.triu_indices(len(data.sample_ids), k=1)
-    distance_error = np.abs(np.abs(pc[:,None]-pc[None,:]) - np.abs(pq[:,None]-pq[None,:]))
-    captured = float(q @ covariance @ q / np.trace(covariance))
+    first, second = np.triu_indices(len(data.sample_ids), k=1)
+    classical_distances = np.abs(pc[first] - pc[second])
+    measured_distances = np.abs(pq[first] - pq[second])
+    captured = float(measured_axis @ covariance @ measured_axis / np.trace(covariance))
     optimal = float(classical.explained_variance_ratio[0])
     return {'status': 'completed', 'reason': None,
-            'projector_distance': float(np.linalg.norm(np.outer(c,c)-np.outer(q,q))),
-            'principal_angle_radians': float(np.arccos(dot)),
+            'projector_distance': float(np.linalg.norm(np.outer(classical_axis, classical_axis)
+                                                       - np.outer(measured_axis, measured_axis))),
+            'principal_angle_radians': float(np.arccos(cosine)),
             'eigenvalue_absolute_error': float(abs(quantum.fit['eigenvalue_estimates'][0] - classical.eigenvalues[0])),
-            'pair_distance_mean_absolute_error': float(distance_error[pairs].mean()),
+            'pair_distance_mean_absolute_error': float(np.abs(classical_distances - measured_distances).mean()),
             'quantum_captured_variance_ratio': captured, 'classical_optimal_variance_ratio': optimal,
             'captured_variance_gap': optimal - captured}
 
@@ -69,27 +79,41 @@ def _compare_pca(data: FeatureData, *, scaling: str, seeds: list[int], m: int,
     if not seeds or any(type(s) is not int or s < 0 for s in seeds):
         raise ValueError('seeds must be nonempty nonnegative integers')
     raw = validate_representation(data)
-    if raw.X.shape[1] != 2 or len(raw.sample_ids) < 2: raise ValueError('comparison requires at least two rows and exactly two features')
-    start = perf_counter(); scaler = fit_scaler(raw, scaling); scaled = scaler.transform(raw)
+    if raw.X.shape[1] != 2 or len(raw.sample_ids) < 2:
+        raise ValueError('comparison requires at least two rows and exactly two features')
+    start = perf_counter()
+    scaler = fit_scaler(raw, scaling)
+    scaled = scaler.transform(raw)
     preparation_seconds = perf_counter() - start
-    if scaled.X.shape[1] != 2: raise ValueError('both selected features must survive scaling')
-    start = perf_counter(); classical = fit_pca(scaled, 1); classical_fit_seconds = perf_counter() - start
-    start = perf_counter(); classical_scores = classical.transform(scaled); classical_transform_seconds = perf_counter() - start
-    rows = []; runs = []
+    if scaled.X.shape[1] != 2:
+        raise ValueError('both selected features must survive scaling')
+    start = perf_counter()
+    classical = fit_pca(scaled, 1)
+    classical_fit_seconds = perf_counter() - start
+    start = perf_counter()
+    classical_scores = classical.transform(scaled)
+    classical_transform_seconds = perf_counter() - start
+    rows = []
+    runs = []
     for seed in seeds:
         quantum = fit_quantum_pca(scaled, m=m, shots_per_setting=shots_per_setting, seed=seed)
         transform_seconds = None
         score_output = None
+        scores = None
         if quantum.status == 'completed':
-            start = perf_counter(); projected = quantum.transform(scaled); transform_seconds = perf_counter() - start
+            start = perf_counter()
+            projected = quantum.transform(scaled)
+            transform_seconds = perf_counter() - start
             score_output = {'sample_ids': list(projected.sample_ids), 'feature_names': list(projected.feature_names), 'values': projected.X[:, 0].tolist()}
-        metric = compare_axes(scaled, classical, quantum)
+            scores = classical_scores, projected
+        metric = _compare_axes(scaled, classical, quantum, scores)
         row = {'seed': seed, **metric, 'shots': quantum.resources['shots'],
                'circuit_executions': quantum.resources['circuit_executions'],
                'quantum_fit_seconds': quantum.timing['total_seconds'], 'quantum_transform_seconds': transform_seconds,
                'quantum_pipeline_seconds': preparation_seconds + quantum.timing['total_seconds'] + transform_seconds if transform_seconds is not None else None,
                'scores': score_output}
-        rows.append(row); runs.append(quantum.to_dict())
+        rows.append(row)
+        runs.append(quantum.to_dict())
     result = {'sample_ids': list(raw.sample_ids), 'feature_names': list(raw.feature_names),
             'scaler': scaler.to_dict(), 'classical_fit': classical.to_dict(),
             'classical_scores': {'sample_ids': list(classical_scores.sample_ids), 'feature_names': list(classical_scores.feature_names), 'values': classical_scores.X[:, 0].tolist()},

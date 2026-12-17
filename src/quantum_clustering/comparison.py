@@ -20,7 +20,8 @@ from typing import Any, Iterable, Mapping
 import numpy as np
 
 from .data import EvaluationLabels, FeatureData, select_subset
-from .evaluation import prepare_evaluation_space
+from .evaluation import EvaluationSpace
+from .preprocessing import fit_scaler
 from .graphs import GraphConfig
 from .interfaces import OptimizationBudget, RunRecord, WeightedGraph
 from .kmeans import KMeansConfig, run_kmeans_experiment
@@ -111,10 +112,11 @@ def run_comparison(features: FeatureData, labels: EvaluationLabels | None, setti
     expected = settings.dataset.get("sha256")
     if expected is not None and source_sha256 != expected:
         raise ValueError("dataset checksum differs from the configured one; record it as a different dataset")
+    scaler = fit_scaler(features, settings.evaluation_method)
     records: list[RunRecord] = []
     for seed in settings.subset_seeds:
         subset = select_subset(features, settings.n_samples, seed)
-        space = prepare_evaluation_space(features, method=settings.evaluation_method, evaluation_features=subset)
+        space = EvaluationSpace(scaler.transform(subset), scaler)
         dataset = {**{k: v for k, v in settings.dataset.items() if k != "path"}, "sha256": source_sha256,
                    "selection": {"method": "select_subset", "n_samples": settings.n_samples, "seed": seed,
                                  "labels_used": False},

@@ -22,7 +22,7 @@ from .noise import MAX_GATE_NOISE_QUBITS, ZNE_SCALES
 from .objective import objective_configuration, to_ising
 from .qaoa import QAOACircuit
 from .run_records import validate_run_record
-from .zne import ZNEConfig
+from .zne import ZNEConfig, _base_gate_count
 
 CONFIG = "configs/zne_experiments.json"
 # The saved record's exact ideal expectation must be reproduced by the rebuilt circuit to this precision.
@@ -84,7 +84,8 @@ def frozen_source(record: dict[str, Any], *, origin: dict[str, Any]) -> FrozenSo
         raise SourceError("objective_mismatch", "the source's objective constants differ from this code's "
                           "similarity-cut + balance objective; its cost cannot be reproduced")
     parameters = outputs["qaoa"].get("parameters")
-    if not isinstance(parameters, list) or len(parameters) != 2 * p or not np.isfinite(np.asarray(parameters, dtype=float)).all():
+    angles = np.asarray(parameters, dtype=float) if isinstance(parameters, list) and len(parameters) == 2 * p else None
+    if angles is None or not np.isfinite(angles).all():
         raise SourceError("frozen_angles_missing", f"the source has no {2 * p} finite final angles to freeze")
     graph_out = outputs.get("graph") or {}
     ids = record.get("sample_ids") or []
@@ -103,14 +104,14 @@ def frozen_source(record: dict[str, Any], *, origin: dict[str, Any]) -> FrozenSo
                   "source_condition": "ideal" if not noise else "noisy (angles reused; noise in the diagnostic is its own)",
                   "optimizer": (config.get("optimizer") or {}).get("method"), "code": record.get("code")}
     dataset = {**(record.get("dataset") or {}), "sample_ids": list(ids)}
-    return FrozenSource(graph, np.asarray(parameters, dtype=float), p, float(penalty), dataset, provenance,
+    return FrozenSource(graph, angles, p, float(penalty), dataset, provenance,
                         None if ideal is None else float(ideal))
 
 
 def check_feasibility(source: FrozenSource, config: ZNEConfig) -> dict[str, Any]:
     """Qubits and folded gate counts against the simulator limits; raises SourceError when over."""
     circuit = QAOACircuit(to_ising(source.graph, source.penalty), source.p)
-    base = circuit.n + sum(3 if kind == "RZZ" else 1 for kind in circuit.gate_types)
+    base = _base_gate_count(circuit)
     counts = {"qubits": circuit.n, "gates_per_scale": {str(scale): base * scale for scale in ZNE_SCALES},
               "max_qubits": MAX_GATE_NOISE_QUBITS, "max_gates_per_circuit": config.max_gates_per_circuit}
     if circuit.n > MAX_GATE_NOISE_QUBITS:
