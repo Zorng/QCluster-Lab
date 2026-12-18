@@ -84,7 +84,7 @@ export function PairedComparison({ runs, comparison, onOpen }: {
             </tbody>
           </table>
         </div>
-        <div className="mt-4 rounded-lg bg-muted/50 p-3 text-sm" aria-label="Subspace agreement">
+        <div className="mt-4 border-t pt-4 text-sm" aria-label="Subspace agreement">
           {a ? (
             <dl className="grid gap-2 sm:grid-cols-3">
               <div><dt className="text-xs text-muted-foreground">Subspace agreement (mean cos², 1 = same subspace)</dt><dd className="tabular font-medium">{a.subspace_agreement.toFixed(3)}</dd></div>
@@ -96,17 +96,15 @@ export function PairedComparison({ runs, comparison, onOpen }: {
         </div>
       </Section>
 
-      <RunCharts runs={[...runs].sort((x, y) => variantOf(x).localeCompare(variantOf(y)) || (branchOf(x) === "classical" ? -1 : 1))}
-        series={(run) => (branchOf(run) === "quantum" ? 1 : 0)} legend={["Classical PCA", "Quantum-assisted PCA"]} />
-
       <Section title="Clustering on each representation" id="paired-runs-title"
         description="Same samples, seeds and settings on both: only the representation differs.">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="border-b">
               <th scope="col" className={th}>Method</th><th scope="col" className={th}>Representation</th>
               <th scope="col" className={th}>Status</th><th scope="col" className={th}>Silhouette</th><th scope="col" className={th}>ARI</th>
-              <th scope="col" className={th}>Time to partition</th><th scope="col" className={th}><span className="sr-only">Run</span></th>
+              <th scope="col" className={th}>Cluster sizes</th><th scope="col" className={th}>Time to partition</th>
+              <th scope="col" className={th}><span className="sr-only">Run</span></th>
             </tr></thead>
             <tbody>
               {variants.flatMap((variant) => BRANCHES.map(([b, label], i) => {
@@ -138,6 +136,8 @@ export function PairedComparison({ runs, comparison, onOpen }: {
         </div>
         <p className="mt-3 text-sm text-muted-foreground">Fit costs are counted once, above. Method-specific costs are in each run's details.</p>
       </Section>
+      <RunCharts runs={[...runs].sort((x, y) => variantOf(x).localeCompare(variantOf(y)) || (branchOf(x) === "classical" ? -1 : 1))}
+        series={(run) => (branchOf(run) === "quantum" ? 1 : 0)} legend={["Classical PCA", "Quantum-assisted PCA"]} />
     </>
   );
 }

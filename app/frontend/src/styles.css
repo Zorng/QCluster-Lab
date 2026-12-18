@@ -1,72 +1,62 @@
 @import "tailwindcss";
-@import "@fontsource/fira-sans/400.css";
-@import "@fontsource/fira-sans/500.css";
-@import "@fontsource/fira-sans/600.css";
-@import "@fontsource/fira-sans/700.css";
-@import "@fontsource/fira-code/400.css";
-@import "@fontsource/fira-code/500.css";
-
-/* Design tokens from the ui-ux-pro-max design system for this product
-   ("data analytics dashboard internal research tool"): Minimalism & Swiss style,
-   blue for data, amber for highlights, Fira Sans / Fira Code. */
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.5rem;
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --radius: 0.375rem;
+  --background: #f6f7f9;
+  --foreground: #20242a;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #20242a;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --primary: #1e40af;
+  --popover-foreground: #20242a;
+  --primary: #2458a6;
   --primary-foreground: #ffffff;
-  --secondary: #e9eef6;
-  --secondary-foreground: #1e3a8a;
-  --muted: #eef2f7;
-  --muted-foreground: #475569;
+  --secondary: #eaf0f8;
+  --secondary-foreground: #244c83;
+  --muted: #f0f2f4;
+  --muted-foreground: #59616b;
   --accent: #fef3c7;
   --accent-foreground: #78350f;
   --highlight: #d97706;
   --destructive: #dc2626;
   --success: #15803d;
   --warning: #a16207;
-  --border: #dbe3ee;
-  --input: #cbd5e1;
-  --ring: #1e40af;
+  --border: #dfe3e8;
+  --input: #c8cdd4;
+  --ring: #2458a6;
   --cluster-0: #257de0;
   --cluster-1: #f47230;
 }
 
 .dark {
-  --background: #0b1120;
-  --foreground: #e2e8f0;
-  --card: #111a2e;
-  --card-foreground: #e2e8f0;
-  --popover: #111a2e;
-  --popover-foreground: #e2e8f0;
-  --primary: #60a5fa;
-  --primary-foreground: #0b1120;
-  --secondary: #1b2740;
-  --secondary-foreground: #cbd5e1;
-  --muted: #16213a;
-  --muted-foreground: #94a3b8;
+  --background: #17191d;
+  --foreground: #e7e9ed;
+  --card: #202328;
+  --card-foreground: #e7e9ed;
+  --popover: #202328;
+  --popover-foreground: #e7e9ed;
+  --primary: #83b0f0;
+  --primary-foreground: #17191d;
+  --secondary: #293749;
+  --secondary-foreground: #d5e4fa;
+  --muted: #292d33;
+  --muted-foreground: #abb2bd;
   --accent: #3b2a0b;
   --accent-foreground: #fcd34d;
   --highlight: #fbbf24;
   --destructive: #f87171;
   --success: #4ade80;
   --warning: #facc15;
-  --border: #22304d;
-  --input: #2c3b5c;
-  --ring: #60a5fa;
+  --border: #383e47;
+  --input: #4c535d;
+  --ring: #83b0f0;
   --cluster-0: #338ced;
   --cluster-1: #e76624;
 }
 
 @theme inline {
-  --font-sans: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Fira Code", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -102,7 +92,6 @@
   .tabular { font-variant-numeric: tabular-nums; }
 }
 
-/* ---- App-level rules kept from the break-ui / ui-ux-pro-max / mobile-native passes ---------- */
 @layer base {
   html { -webkit-tap-highlight-color: transparent; }
   /* Fieldsets default to min-width: min-content, which lets long content push past narrow screens. */
@@ -126,6 +115,16 @@
     button, input[type="number"], input[type="text"], select, summary { min-height: 44px; }
     .point-hit { r: 22px; }
   }
+}
+
+/* Sections inside a configuration stage share one panel. */
+.stage-settings .section-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.stage-settings .section-panel + .section-panel {
+  border-top: 1px solid var(--border);
 }
 
 /* Narrow screens: list tables become labelled stacked cards. */

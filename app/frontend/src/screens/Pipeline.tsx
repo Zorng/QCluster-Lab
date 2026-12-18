@@ -1,7 +1,7 @@
 // The guided experiment pipeline's frame: the stepper, each stage's inputs → settings → expected
 // output, the compact experiment summary, the configuration review and the grouped results.
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Check, CircleDot, Pencil, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, Check, Pencil, RotateCcw, TriangleAlert, X } from "lucide-react";
 import type { ApiClient, DatasetValidation, SubmitRequest } from "../api/types";
 import { Section } from "../components/common";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ const STATUS_TEXT: Record<StageStatus, string> = {
 };
 
 function StatusIcon({ status, index }: { status: StageStatus; index: number }) {
-  const base = "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold";
+  const base = "grid size-5 shrink-0 place-items-center rounded-full text-xs font-semibold";
   if (status === "complete") return <span className={cn(base, "bg-success text-white")}><Check className="size-3.5" aria-hidden="true" /></span>;
   if (status === "needs_review") return <span className={cn(base, "bg-warning/15 text-warning ring-1 ring-warning/50")}><TriangleAlert className="size-3.5" aria-hidden="true" /></span>;
   if (status === "error") return <span className={cn(base, "bg-destructive/10 text-destructive ring-1 ring-destructive/50")}><X className="size-3.5" aria-hidden="true" /></span>;
@@ -33,18 +33,27 @@ function StatusIcon({ status, index }: { status: StageStatus; index: number }) {
 export function Stepper({ form, errors, wizard, finished, onOpen }: {
   form: FormState | null; errors: FieldErrors; wizard: WizardState; finished: boolean; onOpen: (stage: Stage) => void;
 }) {
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLButtonElement>('[aria-current="step"]');
+    if (nav && active && nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [wizard.current]);
+
   return (
-    <nav aria-label="Experiment pipeline" className="relative overflow-x-auto rounded-xl border bg-card px-2 py-2 shadow-xs">
+    <nav ref={navRef} aria-label="Experiment pipeline" className="relative overflow-x-auto border-b">
       <ol className="flex min-w-max items-center gap-1">
         {STAGES.map((stage, i) => {
           const status = stageStatus(stage, form, errors, wizard, finished);
           const open = canOpen(stage, form, wizard);
           return (
             <li key={stage} className="flex items-center gap-1">
-              {i > 0 && <span className={cn("h-px w-4 lg:w-6", status === "upcoming" ? "bg-border" : "bg-primary/40")} aria-hidden="true" />}
               <button type="button" disabled={!open} onClick={() => onOpen(stage)} aria-current={status === "current" ? "step" : undefined}
-                className={cn("press flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50",
-                  status === "current" ? "bg-secondary font-medium text-secondary-foreground" : "enabled:hover:bg-muted")}>
+                className={cn("flex items-center gap-2 border-b-2 px-3 py-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+                  status === "current" ? "border-primary font-medium text-primary" : "border-transparent enabled:hover:bg-muted")}>
                 <StatusIcon status={status} index={i} />
                 <span>{STAGE_LABELS[stage]}</span>
                 <span className="sr-only">({STATUS_TEXT[status]})</span>
@@ -80,16 +89,15 @@ export function StageFrame({ stage, form, validation, wizard, errors, children, 
   const stageErrors = errorsFor(stage, errors);
   return (
     <div className="space-y-5">
-      <section aria-labelledby="stage-title" className="rounded-xl border bg-card p-5 shadow-xs">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step {index + 1} of {STAGES.length}</p>
-        <h2 id="stage-title" className="text-lg font-semibold tracking-tight">{STAGE_LABELS[stage]}</h2>
-        <dl className="mt-3 grid gap-2 text-sm md:grid-cols-[auto_1fr] md:gap-x-4">
+      <section aria-labelledby="stage-title" className="space-y-2">
+        <h2 id="stage-title" className="text-2xl font-semibold tracking-tight">{STAGE_LABELS[stage]}</h2>
+        <dl className="grid gap-x-4 gap-y-1 text-sm text-muted-foreground sm:grid-cols-[auto_1fr]">
           <dt className="font-medium text-muted-foreground">Input</dt>
           <dd>{input}</dd>
           <dt className="font-medium text-muted-foreground">Expected output</dt>
           <dd>
-            <span className="mr-2 rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground">expected · not computed yet</span>
-            <span data-testid="expected-output"><Expected stage={stage} form={form} validation={validation} /></span>
+            <div data-testid="expected-output" className="text-foreground"><Expected stage={stage} form={form} validation={validation} /></div>
+            <span className="text-xs">expected · not computed yet</span>
           </dd>
         </dl>
         {review && (
@@ -104,7 +112,7 @@ export function StageFrame({ stage, form, validation, wizard, errors, children, 
           </ul>
         )}
       </section>
-      {children}
+      <div className="stage-settings rounded-lg border bg-card">{children}</div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         {onBack ? <Button variant="outline" className="press" onClick={onBack}><ArrowLeft className="size-4" aria-hidden="true" />Back</Button> : <span />}
         {onContinue && (
@@ -131,8 +139,8 @@ export function ExperimentSummary({ form, validation, errors, wizard, onOpen, on
   const [open, setOpen] = useState(false);
   const runs = summaryItems(form, validation).find(([s]) => s === "review")?.[2];
   return (
-    <section aria-labelledby="summary-title" className={cn("rounded-xl border bg-card p-4 text-sm shadow-xs", className)}>
-      <div className="flex items-center justify-between gap-2 xl:mb-2">
+    <section aria-labelledby="summary-title" className={cn("rounded-lg border bg-card p-4 text-sm", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 xl:mb-2">
         <h2 id="summary-title" className="font-semibold">Experiment summary</h2>
         <span className="flex items-center gap-1">
           <Button variant="ghost" size="sm" className="press h-7 text-xs xl:hidden" aria-expanded={open} aria-controls="summary-list"
@@ -144,7 +152,7 @@ export function ExperimentSummary({ form, validation, errors, wizard, onOpen, on
           </Button>
         </span>
       </div>
-      <dl id="summary-list" className={cn("space-y-2", open ? "mt-2" : "hidden xl:block")}>
+      <dl id="summary-list" className={cn("space-y-3", open ? "mt-2" : "hidden xl:block")}>
         {summaryItems(form, validation).map(([stage, label, value]) => {
           const status = stageStatus(stage, form, errors, wizard, false);
           return (
@@ -201,8 +209,8 @@ export function ReviewStage({ form, validation, errors, wizard, request, capabil
   const runs = request ? plannedRuns(request) : [];
   const items = summaryItems(form, validation);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (request && valid && !submitting) onSubmit(); }} className="space-y-5">
-      <Section title="Configuration" id="review-config-title" description="Everything this experiment will run with. Edit any stage; the review updates.">
+    <form onSubmit={(e) => { e.preventDefault(); if (request && valid && !submitting) onSubmit(); }}>
+      <Section title="Configuration" id="review-config-title">
         <ol className="divide-y">
           {stages.map((stage, i) => {
             const status = stageStatus(stage, form, errors, wizard, false);
@@ -225,11 +233,9 @@ export function ReviewStage({ form, validation, errors, wizard, request, capabil
         </ol>
       </Section>
       <Section title={`Runs to queue (${runs.length})`} id="review-runs-title">
-        <ol className="grid gap-1.5 sm:grid-cols-2">
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
           {runs.map((label, i) => (
-            <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm">
-              <CircleDot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{label}
-            </li>
+            <li key={i}>{label}</li>
           ))}
         </ol>
       </Section>

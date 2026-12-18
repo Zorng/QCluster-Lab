@@ -1,6 +1,6 @@
 import { CircleCheck, CircleX, Loader } from "lucide-react";
 import type { Capabilities, DatasetSummary, DatasetValidation } from "../api/types";
-import { Section } from "../components/common";
+import { Section, choiceClass } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Loadable } from "../state/loadable";
@@ -16,20 +16,18 @@ interface Props {
   onContinue?: () => void;
 }
 
-const optionClass = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60";
-
 export function DatasetScreen({ datasets, capabilities, selected, validation, onSelect, onRetry, onContinue }: Props) {
   const upload = capabilities?.options.find((o) => o.id === "csv_upload");
   return (
     <>
-      <Section title="Choose data" id="dataset-title" description="Clustering never sees the diagnoses; they are kept for evaluation only.">
+      <Section title="Choose data" id="dataset-title">
         {datasets.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading datasets…</p>}
         {datasets.status === "error" && <p role="alert" className="reason text-sm text-destructive">Could not load datasets: {datasets.message}</p>}
         {datasets.status === "ready" && (
           <fieldset className="space-y-2">
             <legend className="sr-only">Dataset</legend>
             {datasets.data.map((d) => (
-              <label key={d.dataset_id} className={optionClass}>
+              <label key={d.dataset_id} className={choiceClass}>
                 <input type="radio" name="dataset" value={d.dataset_id} checked={selected === d.dataset_id}
                   onChange={() => onSelect(d.dataset_id)} className="mt-1 size-4 accent-primary" />
                 <span className="min-w-0">
@@ -38,11 +36,11 @@ export function DatasetScreen({ datasets, capabilities, selected, validation, on
                 </span>
               </label>
             ))}
-            <label className={cn(optionClass, "cursor-not-allowed opacity-60 hover:bg-transparent")}>
+            <label className={cn(choiceClass, "cursor-not-allowed opacity-60 hover:bg-transparent")}>
               <input type="radio" name="dataset" disabled aria-describedby="upload-reason" className="mt-1 size-4" />
               <span>
                 <span className="flex items-center gap-2 font-medium">Upload CSV
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">planned</span></span>
+                  <span className="text-xs font-normal text-muted-foreground">(planned)</span></span>
                 <span className="block text-sm text-muted-foreground" id="upload-reason">{upload?.reason ?? "Not available yet"}</span>
               </span>
             </label>
@@ -121,21 +119,21 @@ function ValidationResult({ v }: { v: DatasetValidation }) {
   return (
     <div className="space-y-4">
       <p className="flex items-center gap-2 text-sm font-semibold text-success"><CircleCheck className="size-4" aria-hidden="true" />Validation passed.</p>
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         {facts.map(([k, val, hint]) => (
-          <div key={k} className="rounded-lg bg-muted/60 px-3 py-2">
+          <div key={k}>
             <dt className="text-xs text-muted-foreground">{k}</dt>
             <dd className="tabular text-sm font-medium">{val}</dd>
             {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
           </div>
         ))}
         {v.reference && (
-          <div className="rounded-lg border border-highlight/30 bg-accent px-3 py-2">
-            <dt className="text-xs text-accent-foreground">Diagnosis (answer key)</dt>
-            <dd className="tabular text-sm font-medium text-accent-foreground">
+          <div>
+            <dt className="text-xs text-muted-foreground">Diagnosis (answer key)</dt>
+            <dd className="tabular text-sm font-medium">
               {Object.entries(v.reference.counts).map(([k, n]) => `${DIAGNOSIS[k] ?? k} ${n}`).join(" · ")}
             </dd>
-            <dd className="text-xs text-accent-foreground">Only used to score results afterwards; the methods never see it.</dd>
+            <dd className="text-xs text-muted-foreground">Only used to score results afterwards; the methods never see it.</dd>
           </div>
         )}
       </dl>

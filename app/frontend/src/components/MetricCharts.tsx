@@ -34,7 +34,7 @@ export function MetricChart({ title, note, kind, bars }: { title: string; note?:
   const span = hi - lo;
   const zero = ((0 - lo) / span) * 100;
   return (
-    <figure className="min-w-0 rounded-lg border p-3">
+    <figure className="min-w-0 border-t pt-3">
       <figcaption className="mb-2">
         <span className="text-sm font-medium">{title}</span>
         {note && <span className="block text-xs text-muted-foreground">{note}</span>}
