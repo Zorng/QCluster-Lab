@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from hashlib import sha256
 from importlib import metadata
 from pathlib import Path
@@ -27,7 +26,10 @@ RESOURCE_PHASES = ("training", "final", "diagnostic")
 
 def feature_identity(data: FeatureData) -> dict[str, Any]:
     """Hash ordered IDs, ordered columns, shape, and canonical little-endian values."""
-    checked = validate_representation(data)
+    return _feature_identity(validate_representation(data))
+
+
+def _feature_identity(checked: FeatureData) -> dict[str, Any]:
     description = {"sample_ids": list(checked.sample_ids), "feature_names": list(checked.feature_names),
                    "shape": list(checked.X.shape), "dtype": "float64-little-endian"}
     digest = sha256(json.dumps(description, sort_keys=True, separators=(",", ":")).encode("utf-8"))
@@ -201,13 +203,14 @@ def method_of(record: Mapping[str, Any]) -> str:
 
 def summary_rows(records: Iterable[RunRecord]) -> list[dict[str, Any]]:
     """One row per attempt, including invalid, failed, and unavailable scores."""
-    rows = []
-    for original in records:
-        record = validate_run_record(original)
-        optimizer = record["outputs"].get("optimizer") or {}
-        solver = record["outputs"].get("solver") or {}
-        partition = record["outputs"].get("partition") or {}
-        row = {"run_id": record["run_id"], "kind": record["kind"], "method": method_of(record),
+    return [_summary_row(validate_run_record(record)) for record in records]
+
+
+def _summary_row(record: RunRecord) -> dict[str, Any]:
+    optimizer = record["outputs"].get("optimizer") or {}
+    solver = record["outputs"].get("solver") or {}
+    partition = record["outputs"].get("partition") or {}
+    row = {"run_id": record["run_id"], "kind": record["kind"], "method": method_of(record),
                "dataset": record["dataset"]["id"],
                "status": record["status"], "valid": record["validity"].get("valid"),
                "reason": record["failure_reason"] or record["validity"].get("reason"),
@@ -221,11 +224,10 @@ def summary_rows(records: Iterable[RunRecord]) -> list[dict[str, Any]]:
                "code_commit": record["code"].get("commit"), "code_dirty": record["code"].get("dirty"),
                "resource_notes": json.dumps(record["resources"].get("unavailable", {}), sort_keys=True),
                **record["resources"]["total"]}
-        for name, metric in record["metrics"].items():
-            row[f"metric_{name}"] = metric["value"]
-            row[f"metric_{name}_reason"] = metric["reason"]
-        rows.append(row)
-    return rows
+    for name, metric in record["metrics"].items():
+        row[f"metric_{name}"] = metric["value"]
+        row[f"metric_{name}_reason"] = metric["reason"]
+    return row
 
 
 def _csv(path: Path, rows: list[dict[str, Any]], fields: list[str]) -> None:
@@ -237,12 +239,15 @@ def _csv(path: Path, rows: list[dict[str, Any]], fields: list[str]) -> None:
 
 def export_records_csv(records: Iterable[RunRecord], path: str | Path) -> Path:
     """Full v1 records: nested objects/lists are JSON inside individual CSV cells."""
-    records = [validate_run_record(record) for record in records]
-    rows = [{key: json.dumps(value, allow_nan=False) if isinstance(value, (dict, list)) else value
-             for key, value in record.items()} for record in records]
+    rows = [_record_csv_row(validate_run_record(record)) for record in records]
     target = Path(path)
     _csv(target, rows, list(RunRecord.__annotations__))
     return target
+
+
+def _record_csv_row(record: RunRecord) -> dict[str, Any]:
+    return {key: json.dumps(value, allow_nan=False) if isinstance(value, (dict, list)) else value
+            for key, value in record.items()}
 
 
 def export_summary_csv(records: Iterable[RunRecord], path: str | Path) -> Path:
@@ -257,16 +262,22 @@ def save_run(record: RunRecord, features: FeatureData, output_dir: str | Path) -
     """Create a fresh run directory; record.json is the final completion marker."""
     value = validate_run_record(record)
     checked = validate_representation(features, expected_ids=tuple(value["sample_ids"]))
-    if value["dataset"].get("input_sha256") != feature_identity(checked)["input_sha256"]:
+    if value["dataset"].get("input_sha256") != _feature_identity(checked)["input_sha256"]:
         raise ValueError("saved input data does not match the recorded identity")
+    return _save_validated_run(value, checked, output_dir)
+
+
+def _save_validated_run(value: RunRecord, checked: FeatureData, output_dir: str | Path) -> Path:
+    """Write a validated record and its already matched feature matrix."""
     directory = Path(output_dir) / value["run_id"]
     directory.mkdir(parents=True, exist_ok=False)
     with (directory / "input_features.csv").open("x", newline="", encoding="utf-8") as target:
         writer = csv.writer(target)
         writer.writerow(["sample_id", *checked.feature_names])
         writer.writerows((sample_id, *row) for sample_id, row in zip(checked.sample_ids, checked.X))
-    export_records_csv([value], directory / "record.csv")
-    export_summary_csv([value], directory / "summary.csv")
+    _csv(directory / "record.csv", [_record_csv_row(value)], list(RunRecord.__annotations__))
+    summary = _summary_row(value)
+    _csv(directory / "summary.csv", [summary], list(summary))
     with (directory / "record.json").open("x", encoding="utf-8") as target:
         json.dump(value, target, indent=2, allow_nan=False)
         target.write("\n")

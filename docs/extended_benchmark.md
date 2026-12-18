@@ -11,9 +11,12 @@ The grid uses two scaling options, three representations, three subset sizes, th
 
 ## Run and inspect
 
-Open [Notebook 23](../notebooks/23_extended_benchmark.ipynb) with the project Python kernel and select **Run All**. The notebook runs all 432 attempts from the raw data and displays the resulting table preview. Each execution saves its records to a new study folder.
+Open [Notebook 23](../notebooks/23_extended_benchmark.ipynb) with the project Python kernel. **Run All** starts in `preview` mode and displays the planned case and attempt counts. The full configured grid plans 432 attempts. Preview does not run the solvers.
 
-The same runner is available from the QCluster-Lab root. `--data` supplies the WDBC file when it lives outside this checkout. The runner verifies its checksum and requires the selected PennyLane device to be installed.
+- Set `mode = "fresh"` to execute the experiment. Leave `pilot = False` for the full grid or set `pilot = True` for the two preset pilot cases. Each execution writes to a new study folder under `results/extended_benchmark/`.
+- Set `mode = "saved"` and `saved_study` to a completed study directory to read its recorded `study.json` and `runs.csv`. Any pilot setting shown with the replay comes from that saved study.
+
+The same runner is available from the QCluster-Lab root. `--data` supplies the WDBC file path. The runner verifies its checksum and requires the selected PennyLane device to be installed. Use the project Python environment. The first command below runs the pilot. The second runs the full grid.
 
 ```powershell
 $env:OMP_NUM_THREADS = '1'

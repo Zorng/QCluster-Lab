@@ -42,9 +42,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .data import EvaluationLabels, FeatureData
-from .experiments import RunTracker, prepare_representation, run_experiment
+from .experiments import RunTracker, _experiment_runner, _representation_config, prepare_representation
 from .graphs import GraphConfig, build_similarity_graph, connected_components
-from .interfaces import ResourceUsage, RunRecord, SolverResult, WeightedGraph, _json_copy
+from .interfaces import ResourceUsage, RunRecord, SolverResult, WeightedGraph
 from .kmeans import KMeansConfig, KMeansFit, fit_kmeans
 
 if TYPE_CHECKING:
@@ -234,13 +234,16 @@ def fit_spectral(graph: WeightedGraph, *, config: SpectralConfig | None = None) 
         return SpectralFit(result, config, embedding, None, n_parts, isolated, zero, None,
                            termination, perf_counter() - begin)
 
-    isolated = tuple(ids[i] for i in np.flatnonzero(w.sum(axis=1) == 0))
-    if isolated:
+    try:
+        embedding = spectral_embedding(w, r)
+    except SpectralInputError:
+        isolated = tuple(ids[i] for i in np.flatnonzero(w.sum(axis=1) == 0))
+        if not isolated:
+            raise
         if config.on_isolated == "error":
             raise SpectralInputError(f"isolated vertices have zero degree: {list(isolated)}")
         return unlabeled("isolated_vertices_degree_zero", "not_fitted_isolated_vertices", isolated=isolated)
 
-    embedding = spectral_embedding(w, r)
     rows, zero_mask = normalize_rows(embedding.eigenvectors)
     zero = tuple(ids[i] for i in np.flatnonzero(zero_mask))
     if zero:
@@ -279,28 +282,14 @@ def run_spectral_experiment(
     config = SpectralConfig() if config is None else config
     if not isinstance(graph_config, GraphConfig) or not isinstance(config, SpectralConfig):
         raise ValueError("graph_config must be GraphConfig and config SpectralConfig")
-    runner = run_experiment
-    evaluation_options = {}
-    if evaluation_space is not None:
-        from .evaluation import run_evaluated_experiment
-
-        runner = run_evaluated_experiment
-        evaluation_options = {"evaluation_space": evaluation_space, "evaluation_labels": evaluation_labels}
-    elif evaluation_labels is not None:
-        raise ValueError("evaluation_labels require a shared evaluation_space")
-    if scaling not in (None, "zscore", "range"):
-        raise ValueError("scaling must be None, zscore, or range")
-    if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
-        raise ValueError("pca_components must be a positive integer or None")
-    metadata = None if representation_metadata is None else _json_copy(representation_metadata)
+    runner, evaluation_options = _experiment_runner(evaluation_space, evaluation_labels)
+    representation_config = _representation_config(scaling, pca_components, representation_metadata)
+    metadata = representation_config["input_metadata"]
     configuration = {
         "method": "spectral_clustering_njw",
         "solver": {"name": "spectral", "n_clusters": config.n_clusters},
         "spectral": config.to_dict(),
-        "representation": {"scaling": scaling, "pca_components": pca_components,
-                           "fit_population": ("selected_unlabeled_rows" if scaling is not None or pca_components is not None
-                                              else "no_new_fit"),
-                           "input_metadata": metadata},
+        "representation": representation_config,
         "graph": graph_config.to_dict(),
         "objective": {"name": "within_cluster_squared_euclidean_distance", "direction": "minimize",
                       "space": "row_normalized_spectral_embedding", "optimizes_qaoa_objective": False},

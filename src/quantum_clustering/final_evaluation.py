@@ -11,7 +11,7 @@ import pandas as pd
 
 from .comparison import file_sha256
 from .data import EvaluationLabels, FeatureData, load_wdbc, select_subset
-from .evaluation import evaluate_ari, evaluate_silhouette, prepare_evaluation_space
+from .evaluation import EvaluationSpace, evaluate_ari, evaluate_silhouette
 from .final_evaluation_figures import (
     plot_example_circuit, plot_five_method_summary, plot_fixed_angle_measurements, plot_frozen_noise,
     plot_matched_subsets, plot_optimizer_measurements, plot_optimizer_summary, plot_readout_pairs,
@@ -23,7 +23,7 @@ from .noise import QAOANoise, ReadoutError
 from .optimizer_study import optimizer_run_seed
 from .optimizers import OptimizerConfig
 from .pca import FittedPCA
-from .preprocessing import FittedScaler
+from .preprocessing import FittedScaler, fit_scaler
 from .qaoa import QAOAConfig, QAOAObjective, canonical_partition, run_qaoa_experiment
 from .run_records import code_provenance, feature_identity, load_run, software_versions, summary_rows
 from .spectral import SpectralConfig, run_spectral_experiment
@@ -210,6 +210,7 @@ def _run_matched_comparison(root, optimizer_config, output):
     evaluation = optimizer_config["evaluation"]
     if evaluation["fit_population"] != "full_unlabeled_dataset":
         raise ValueError("The five-method study requires the common full-dataset scoring fit.")
+    evaluation_scaler = fit_scaler(features, evaluation["method"])
     graph_config = GraphConfig(**optimizer_config["graph"])
     classical_settings = read_json(root / "configs/end_to_end_comparison.json")
     kmeans = KMeansConfig(**classical_settings["kmeans"])
@@ -230,7 +231,7 @@ def _run_matched_comparison(root, optimizer_config, output):
 
     comparison_records = []
     for seed, subset in subsets.items():
-        scoring = prepare_evaluation_space(features, method=evaluation["method"], evaluation_features=subset)
+        scoring = EvaluationSpace(evaluation_scaler.transform(subset), evaluation_scaler)
         dataset = {
             "id": dataset_config["id"], "sha256": dataset_config["sha256"],
             "selection": {"seed": seed, "n_samples": len(subset.sample_ids), "labels_used": False},
@@ -357,6 +358,7 @@ def _load_readout_training(root, optimizer_dir, noise_dir, optimizer_config, pai
         if file_sha256(wdbc_path) != optimizer_config["dataset"]["sha256"]:
             raise ValueError("WDBC checksum differs from the paired optimizer study.")
         features, diagnoses = load_wdbc(wdbc_path)
+        scaler = fit_scaler(features, optimizer_config["evaluation"]["method"])
         subsets, scoring_spaces = {}, {}
         batch = readout_study / f"batch-{uuid4().hex}"
         batch.mkdir(parents=True)
@@ -368,9 +370,7 @@ def _load_readout_training(root, optimizer_dir, noise_dir, optimizer_config, pai
             count = len(ideal_record["sample_ids"])
             if seed not in subsets:
                 subsets[seed] = select_subset(features, count, seed)
-                scoring_spaces[seed] = prepare_evaluation_space(
-                    features, method=optimizer_config["evaluation"]["method"], evaluation_features=subsets[seed],
-                )
+                scoring_spaces[seed] = EvaluationSpace(scaler.transform(subsets[seed]), scaler)
             subset, scoring = subsets[seed], scoring_spaces[seed]
             if (list(subset.sample_ids) != ideal_record["sample_ids"]
                     or feature_identity(subset)["input_sha256"] != ideal_record["dataset"]["input_sha256"]

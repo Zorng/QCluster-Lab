@@ -16,8 +16,8 @@ from sklearn.cluster import KMeans
 from threadpoolctl import threadpool_limits
 
 from .data import EvaluationLabels, FeatureData
-from .experiments import RunTracker, prepare_representation, run_experiment
-from .interfaces import ResourceUsage, RunRecord, SolverResult, _json_copy, validate_representation
+from .experiments import RunTracker, _experiment_runner, _representation_config, prepare_representation
+from .interfaces import ResourceUsage, RunRecord, SolverResult, validate_representation
 
 if TYPE_CHECKING:
     from .evaluation import EvaluationSpace
@@ -131,9 +131,8 @@ def fit_kmeans(data: FeatureData, *, config: KMeansConfig | None = None) -> KMea
             raise ValueError("nonfinite or negative within-cluster cost")
         if not np.isclose(cost, backend_cost, rtol=1e-8, atol=1e-10):
             raise ValueError("backend inertia disagrees with labels/centers squared-distance cost")
-        sizes = tuple(int(value) for value in np.bincount(labels.astype(int), minlength=config.n_clusters))
-        observed = sum(size > 0 for size in sizes)
-        reason = None if observed == config.n_clusters else "fewer_clusters_than_requested"
+        sizes = tuple(np.bincount(labels.astype(int, copy=False), minlength=config.n_clusters).tolist())
+        reason = None if all(sizes) else "fewer_clusters_than_requested"
         solver = SolverResult(checked.sample_ids, tuple(int(value) for value in labels), "completed",
                               config.n_clusters, reason=reason, objective_value=cost)
         iterations = int(model.n_iter_)
@@ -173,26 +172,12 @@ def run_kmeans_experiment(
     config = KMeansConfig() if config is None else config
     if not isinstance(config, KMeansConfig):
         raise ValueError("config must be KMeansConfig")
-    runner = run_experiment
-    evaluation_options = {}
-    if evaluation_space is not None:
-        from .evaluation import run_evaluated_experiment
-
-        runner = run_evaluated_experiment
-        evaluation_options = {"evaluation_space": evaluation_space, "evaluation_labels": evaluation_labels}
-    elif evaluation_labels is not None:
-        raise ValueError("evaluation_labels require a shared evaluation_space")
-    if scaling not in (None, "zscore", "range"):
-        raise ValueError("scaling must be None, zscore, or range")
-    if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
-        raise ValueError("pca_components must be a positive integer or None")
-    metadata = None if representation_metadata is None else _json_copy(representation_metadata)
+    runner, evaluation_options = _experiment_runner(evaluation_space, evaluation_labels)
+    representation_config = _representation_config(scaling, pca_components, representation_metadata)
+    metadata = representation_config["input_metadata"]
     configuration = {
         "method": "direct_kmeans", "solver": {"name": "kmeans", "n_clusters": config.n_clusters},
-        "kmeans": config.to_dict(), "representation": {"scaling": scaling, "pca_components": pca_components,
-                                                       "fit_population": ("selected_unlabeled_rows" if scaling is not None or pca_components is not None
-                                                                          else "no_new_fit"),
-                                                       "input_metadata": metadata},
+        "kmeans": config.to_dict(), "representation": representation_config,
         "graph": None, "objective": {"name": "within_cluster_squared_euclidean_distance", "direction": "minimize"},
         "optimizer": None, "budget": None,
         "execution": {"mode": "classical", "backend": "scikit-learn", "noise": None, "n_threads": config.n_threads},

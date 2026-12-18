@@ -18,6 +18,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from quantum_clustering.data import FeatureData, load_wdbc  # noqa: E402
+from quantum_clustering.full_pca_experiment import prepare_full_pca  # noqa: E402
+from quantum_clustering.run_records import feature_identity  # noqa: E402
+from qcluster_api.contract import QUANTUM_PCA_SELECTED_PRESET  # noqa: E402
 from qcluster_api.app import Settings, create_app  # noqa: E402
 from qcluster_api.jobs import DatasetSource  # noqa: E402
 
@@ -106,6 +110,55 @@ class QuantumPcaApi(unittest.TestCase):
         self.error(self.submit(classical), 422, "invalid_field", "preprocessing.quantum_pca")
         self.assertEqual(self.fits(), [])                                        # nothing was fitted
 
+    def test_named_two_feature_fit_keeps_original_scoring_space(self):
+        body = quantum_body(k=1, quantum_pca={"preset": QUANTUM_PCA_SELECTED_PRESET, "seed": 7})
+        body["features"] = ["mean_texture", "mean_radius"]
+        queued = self.run_to_end(body)
+        run_id = queued["runs"][0]["run_id"]
+        envelope = self.client.get(f"/api/v1/runs/{run_id}").json()
+        record = envelope["record"]
+        self.assertEqual(record["status"], "completed", record["failure_reason"])
+        fit = envelope["representation_fit"]
+        self.assertEqual(fit["feature_order"], ["mean_radius", "mean_texture"])
+        self.assertEqual(fit["fit_population"]["n_samples"], N)
+        self.assertEqual(fit["components"], 1)
+        self.assertEqual(fit["feature_panel"]["planned_tomography_settings"], 3)
+        self.assertEqual(fit["resources"]["tomography_settings"], 3)
+        self.assertEqual(len(record["outputs"]["evaluation"]["feature_names"]), 30)
+        self.assertEqual(record["configuration"]["representation"]["input_metadata"]["evaluation_policy"], "full_original_zscore")
+
+    def test_named_preset_rejects_dimensions_after_constant_column_removal(self):
+        path = self.dir / "wdbc.data"
+        rows = [line.split(",") for line in path.read_text().splitlines()]
+        for row in rows:
+            row[4] = "0.1"  # A rounded standard deviation can be nonzero even when the column is constant.
+        path.write_text("\n".join(",".join(row) for row in rows))
+        validation = self.client.post("/api/v1/datasets/validate", json={"dataset_id": "wdbc"}).json()
+        self.assertIn("mean_perimeter", validation["checks"]["zero_variance_features"])
+        body = quantum_body(k=2, quantum_pca={"preset": QUANTUM_PCA_SELECTED_PRESET, "seed": 7})
+        body["features"] = ["mean_radius", "mean_texture", "mean_perimeter"]
+        self.error(self.submit(body), 422, "limit_exceeded", "preprocessing.pca_components")
+        body["features"] = ["mean_radius", "mean_perimeter"]
+        self.error(self.submit(body), 422, "limit_exceeded", "features")
+        self.assertEqual(self.fits(), [])
+
+    def test_named_paired_fit_matches_subset_and_original_space_bandwidth(self):
+        methods = [{"method": "spectral", "graph": {"kind": "full_rbf", "sigma": "median_pairwise_distance"}}]
+        body = quantum_body(k=1, methods=methods, pca_method="compare",
+                            quantum_pca={"preset": QUANTUM_PCA_SELECTED_PRESET, "seed": 7})
+        body["features"] = ["mean_texture", "mean_radius"]
+        queued = self.run_to_end(body)
+        left, right = [self.client.get(f"/api/v1/runs/{run['run_id']}").json() for run in queued["runs"]]
+        self.assertEqual([left["representation_fit"]["branch"], right["representation_fit"]["branch"]],
+                         ["classical", "quantum"])
+        self.assertEqual(left["representation_fit"]["fit_input_sha256"], right["representation_fit"]["fit_input_sha256"])
+        a, b = left["record"], right["record"]
+        self.assertEqual(a["sample_ids"], b["sample_ids"])
+        scoring = a["configuration"]["evaluation"]["identity"]
+        self.assertEqual(scoring, b["configuration"]["evaluation"]["identity"])
+        self.assertEqual(len(scoring["feature_names"]), 30)
+        self.assertEqual(a["configuration"]["graph"]["sigma"], b["configuration"]["graph"]["sigma"])
+
     def test_one_fit_per_submission_reused_by_every_run_with_costs_kept_separate(self):
         methods = [{"method": "kmeans", "config": {"n_init": 4, "random_state": 0}},
                    {"method": "spectral", "graph": {"kind": "full_rbf", "sigma": "median_pairwise_distance"}},
@@ -117,6 +170,10 @@ class QuantumPcaApi(unittest.TestCase):
         self.assertEqual(len(self.fits()), 1)                                    # fitted once
         fit = json.loads(self.fits()[0].read_text())
         self.assertEqual((fit["status"], fit["branch"], fit["components"], fit["quantum_seed"]), ("completed", "quantum", 2, 7))
+        raw, _ = load_wdbc(self.dir / "wdbc.data")
+        legacy_input = FeatureData(raw.sample_ids, raw.feature_names, raw.X[:, list(range(30))])
+        legacy_scaled, _, _ = prepare_full_pca(legacy_input, "zscore")
+        self.assertEqual(fit["fit_input"], feature_identity(legacy_scaled))
         self.assertEqual(fit["fit_population"]["n_samples"], N)                  # all rows, not the subset
         self.assertEqual(len(fit["fit_population"]["feature_names"]), 30)
         self.assertEqual(fit["resources"]["discovery_shots"], 1048576)

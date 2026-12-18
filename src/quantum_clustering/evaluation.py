@@ -84,10 +84,12 @@ def align_features(features: FeatureData, sample_ids: tuple[str, ...]) -> Featur
     """Reorder a complete scoring subset; never silently intersect populations."""
     checked = validate_representation(features)
     ids = _ids(sample_ids)
+    if ids == checked.sample_ids:
+        return checked
     if set(ids) != set(checked.sample_ids):
         raise ValueError("evaluation_sample_ids_mismatch")
     positions = {sample_id: i for i, sample_id in enumerate(checked.sample_ids)}
-    return FeatureData(ids, checked.feature_names, checked.X[[positions[sample_id] for sample_id in ids]].copy())
+    return FeatureData(ids, checked.feature_names, checked.X[[positions[sample_id] for sample_id in ids]])
 
 
 def align_reference_labels(labels: EvaluationLabels, sample_ids: tuple[str, ...]) -> EvaluationLabels:
@@ -157,9 +159,10 @@ def evaluate_ari(result: SolverResult, reference_labels: EvaluationLabels | None
     try:
         aligned = align_reference_labels(reference_labels, result.sample_ids)
         # Degenerate reference conventions are explicit, not evidence of recovered classes.
-        if len(set(aligned.diagnosis)) < 2:
+        reference_groups = len(set(aligned.diagnosis))
+        if reference_groups < 2:
             return MetricResult(None, "single_class_reference_not_scored")
-        if len(set(aligned.diagnosis)) == len(aligned.diagnosis):
+        if reference_groups == len(aligned.diagnosis):
             return MetricResult(None, "all_singleton_reference_not_scored")
         return MetricResult(float(adjusted_rand_score(aligned.diagnosis, result.labels)))
     except (ValueError, TypeError, FloatingPointError) as exc:

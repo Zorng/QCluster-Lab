@@ -22,7 +22,7 @@ from quantum_clustering.optimizers import OptimizerConfig
 from quantum_clustering.qaoa import QAOAConfig
 from quantum_clustering.spectral import SpectralConfig
 
-from .contract import OPTIMIZERS, QUANTUM_PCA_PRESET, REFERENCE_COLUMN, STUDY_ONLY
+from .contract import OPTIMIZERS, QUANTUM_PCA_PRESET, QUANTUM_PCA_SELECTED_PRESET, REFERENCE_COLUMN, STUDY_ONLY
 
 MAX_SEED = 2**32 - 1
 MAX_COMPARE_RUNS = 12              # #78: methods x 2 representations, bounded so one submission stays small
@@ -56,7 +56,7 @@ class Subset(_Strict):
 
 class QuantumPca(_Strict):
     """The bounded live preset (#71). The measurement budget is the server's, not a request field."""
-    preset: Literal["wdbc_full_feature_v1"]
+    preset: Literal["wdbc_full_feature_v1", "wdbc_selected_features_v1"]
     seed: int = Field(ge=0, le=MAX_SEED)
 
 
@@ -114,7 +114,7 @@ class MethodEntry(_Strict):
     parameters: list[float] | None = None
     noise: NoiseChoice | None = None
     parameter_source_run_id: str | None = None
-    # "zne" names a notebook-only study: refused with 501 (#65).
+    # ZNE is submitted through the diagnostic route, not a clustering method.
     mitigation: Literal["none", "zne"] | None = None
 
 
@@ -283,8 +283,9 @@ def refuse_study_only(body: SubmitRequest) -> None:
             raise ApiError(501, "capability_study_only", STUDY_ONLY["zne"], field=f"methods[{index}].mitigation")
 
 
-def _quantum_pca(body: SubmitRequest, dataset_features: list[str], preset: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Check a quantum-assisted PCA request against the one bounded preset, before any work starts."""
+def _quantum_pca(body: SubmitRequest, features: list[str], *, n_rows: int, total_features: int,
+                 constant_features: tuple[str, ...], preset: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Validate the requested preset before reserving any jobs."""
     p = body.preprocessing
     if p.pca_method not in ("quantum", "compare"):
         if p.quantum_pca is not None:
@@ -297,24 +298,34 @@ def _quantum_pca(body: SubmitRequest, dataset_features: list[str], preset: dict[
     if p.quantum_pca is None:
         raise ApiError(422, "invalid_field", f"Quantum-assisted PCA needs quantum_pca: {{\"preset\": \"{QUANTUM_PCA_PRESET}\", \"seed\": …}}",
                        field="preprocessing.quantum_pca")
+    preset_id = p.quantum_pca.preset
     if body.dataset_id != preset["dataset"]:
-        raise ApiError(422, "invalid_field", f"The {QUANTUM_PCA_PRESET} preset runs on {preset['dataset']} only",
+        raise ApiError(422, "invalid_field", f"The {preset_id} preset runs on {preset['dataset']} only",
                        field="dataset_id", value=body.dataset_id)
-    if body.features is not None and sorted(body.features) != sorted(dataset_features):
-        raise ApiError(422, "invalid_field", f"The {QUANTUM_PCA_PRESET} preset fits all {len(dataset_features)} features; "
-                       "omit features or select them all", field="features", value=len(body.features))
+    if preset_id == QUANTUM_PCA_PRESET and len(features) != total_features:
+        raise ApiError(422, "invalid_field", f"The {preset_id} preset fits all {total_features} features; "
+                       "omit features or select them all", field="features", value=len(features))
     if p.scaling != preset["scaling"]:
-        raise ApiError(422, "invalid_field", f"The {QUANTUM_PCA_PRESET} preset uses {preset['scaling']} scaling",
+        raise ApiError(422, "invalid_field", f"The {preset_id} preset uses {preset['scaling']} scaling",
                        field="preprocessing.scaling", value=p.scaling)
-    if p.pca_components not in preset["components"]:
-        raise ApiError(422, "limit_exceeded", f"Quantum-assisted PCA keeps {' or '.join(map(str, preset['components']))} "
+    allowed = preset["components"]
+    if preset_id == QUANTUM_PCA_SELECTED_PRESET:
+        effective = len(set(features).difference(constant_features))
+        _limit(effective < 2, "Select at least 2 nonconstant features for measured PCA", "features", {"min": 2}, effective)
+        allowed = list(range(1, min(max(allowed), effective - 1, n_rows - 1) + 1))
+        _limit(p.pca_components not in allowed,
+               f"Retained components must be fewer than the {effective} nonconstant features and within {allowed}",
+               "preprocessing.pca_components", allowed, p.pca_components)
+    elif p.pca_components not in allowed:
+        raise ApiError(422, "limit_exceeded", f"Quantum-assisted PCA keeps {' or '.join(map(str, allowed))} "
                        f"components. You selected {p.pca_components}.", field="preprocessing.pca_components",
-                       limit=preset["components"], value=p.pca_components)
-    return {**preset, "seed": p.quantum_pca.seed}
+                       limit=allowed, value=p.pca_components)
+    return {**preset, "preset": preset_id, "seed": p.quantum_pca.seed}
 
 
 def plan_runs(body: SubmitRequest, *, dataset_features: list[str], n_rows: int,
-              noise_models: dict[str, Any], quantum_pca_preset: dict[str, Any] | None = None) -> RunPlan:
+              noise_models: dict[str, Any], quantum_pca_preset: dict[str, Any] | None = None,
+              constant_features: tuple[str, ...] = ()) -> RunPlan:
     """Check a validated body against the dataset and the contract's limits; return the runs to queue."""
     refuse_study_only(body)
     n = body.subset.n_samples
@@ -329,7 +340,8 @@ def plan_runs(body: SubmitRequest, *, dataset_features: list[str], n_rows: int,
     if not features or len(set(features)) != len(features):
         raise ApiError(422, "invalid_field", "Select at least one feature, each once", field="features")
     features = [f for f in dataset_features if f in features]        # source order, as the loader gives it
-    quantum = _quantum_pca(body, dataset_features, quantum_pca_preset)
+    quantum = _quantum_pca(body, features, n_rows=n_rows, total_features=len(dataset_features),
+                           constant_features=constant_features, preset=quantum_pca_preset)
     k = body.preprocessing.pca_components
     if k is not None and quantum is None:     # a quantum fit uses every row, not the subset, so k ≤ n−1 is moot
         limit = min(n - 1, len(features))

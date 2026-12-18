@@ -55,10 +55,10 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Dataset | Upload your own CSV | **planned** | No general CSV loader exists; `load_wdbc` reads only the WDBC format |
 | Dataset | Missing values | **rejected** | Current policy: the loader and scaler reject missing or nonnumeric values; there is no imputation |
 | Subset | Seeded random subset of *n* rows, label-free | supported | `select_subset(features, n, seed)` |
-| Features | Choose any of the 30 numeric features | supported (thin backend helper needed) | Column selection on `FeatureData`; no dedicated function yet |
+| Features | Choose any of the 30 numeric features | supported | `select_features` keeps columns in dataset order. Diagnosis remains separate. |
 | Preprocessing | `zscore` or `range` scaling | supported | `fit_scaler` (#2) |
 | Preprocessing | Classical PCA, *k* components | supported | `fit_pca` (#3) |
-| Preprocessing | Quantum-assisted (measured) PCA, full-feature WDBC preset | supported (#71), bounded preset only | Fits the measured subspace on all 569 samples × 30 features (z-score), *k* = 2 or 4, with the server's declared budget; the selected subset is then clustered. Reuses #61 (`fit_full_representation`). Saved studies (Notebooks 05, 20, 22) remain viewable |
+| Preprocessing | Quantum-assisted (measured) and paired PCA | supported | Both the historical full-feature preset and the live selected-feature preset fit on all WDBC rows with z-score scaling and a server-defined budget. |
 | Method | Direct K-Means | supported | `run_kmeans_experiment` (#21) |
 | Method | Spectral clustering on a similarity graph | supported | `run_spectral_experiment` (#13, #14) |
 | Method | QAOA on the graph objective (ideal simulation) | supported | `run_qaoa_experiment` (#16, #37); at most 20 samples |
@@ -68,7 +68,7 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Execution | Ideal simulation | supported | PennyLane `default.qubit` |
 | Execution | Gate noise (independent Pauli depolarization after each executed gate; synthetic rates 0.002 / 0.01) | supported, frozen angles only, ≤ 8 samples | `QAOANoise(gate=…)` (#49), `default.mixed` density matrix |
 | Execution | Readout noise (assignment errors from the IBM `ibm_boston` calibration screenshot, one row per wire) | supported, frozen or optimized angles (applies during training too, #55), ≤ 8 samples | `QAOANoise(readout=…)` (#49) |
-| Execution | Zero-noise extrapolation | **study only** | Frozen-parameter ZNE is a saved notebook study (Notebook 21, #63); viewable under Saved studies; the API does not run it |
+| Execution | Zero-noise extrapolation | supported as a diagnostic | A completed eligible QAOA run can be used with [`POST /api/v1/diagnostics/zne`](#frozen-parameter-zne-diagnostics-83). Notebook 21's historical results are available separately under Saved studies. |
 | Execution | Hardware | **planned** | Not implemented |
 | Mode | Classification | **later, separate mode** | Out of scope for this interface |
 | Export | `record.json`, `record.csv`, `summary.csv`, `input_features.csv` | supported | #11 runner |
@@ -85,7 +85,7 @@ unavailable. `GET /capabilities` returns this table as data (example below).
 | Spectral / graph subset | 2 ≤ *n* ≤ 569; k-NN needs neighbours < *n* | Dense *n*×*n* matrices; fine at WDBC size |
 | K-Means subset | 2 ≤ *n* ≤ 569 | Needs at least *k* distinct rows |
 | PCA components | 1 ≤ *k* ≤ min(*n* − 1, features, rank) | `fit_pca` |
-| Quantum PCA | exactly 2 features, *k* = 1 | Demonstration design |
+| Measured and paired PCA | Historical preset uses 30 features and *k* = 2 or 4. The selected-feature preset requires two effective features and *k* below the effective feature count, up to 4. | [Selected-feature PCA](#selected-feature-pca) |
 | Clusters | *k* = 2 | Current solver contract for all methods |
 
 When a value is outside a limit, the UI disables **Run** and says which limit and why,
@@ -271,13 +271,45 @@ Job stages: `representation_fit` (scaling and measured PCA, first run of the sub
 peaks), every run of the submission ends `failed` with `error` naming the reason and the failed
 fit record is kept; there is **no classical fallback**. A completed run's envelope adds
 `representation_fit` (the fit's ID, status, dimension, seed, fitting population, feature order,
-measurement resources and timing) and a `representation_fit.json` link. Live ZNE remains study-only.
+measurement resources and timing) and a `representation_fit.json` link.
 
 Status values: `supported` (the API runs it), `study_only` (implemented as a notebook study whose
 saved results are readable, never run by the API), `saved_results` (a study kind under
-`area: "study"`), `planned`, `rejected`. A request naming a study-only operation
-(a method entry's `mitigation: "zne"`) is refused with
-`501 capability_study_only` and the reason, before any data is read.
+`area: "study"`), `planned`, `rejected`. A `POST /api/v1/runs` method entry with
+`mitigation: "zne"` is refused with `501 capability_study_only` before any data is read.
+Use the separate diagnostic endpoint for live ZNE.
+
+### Selected-feature PCA
+
+Live clients can discover the `preprocessing/quantum_pca_selected` capability. Send the preset
+`wdbc_selected_features_v1` and the usual top-level `features` list. This fragment shows a paired
+comparison of one retained component from two named inputs.
+
+```json
+{
+  "features": ["mean_radius", "mean_texture"],
+  "preprocessing": {
+    "scaling": "zscore",
+    "pca_components": 1,
+    "pca_method": "compare",
+    "quantum_pca": {"preset": "wdbc_selected_features_v1", "seed": 7}
+  }
+}
+```
+
+Use `pca_method: "quantum"` for the measured fit alone. Each fit uses all WDBC rows and the named
+columns in dataset order. At least two selected features must remain after dropping constant
+columns. The retained dimension must be smaller than both that count and the fitting row count,
+with a maximum of four. The phase and per-setting shot budgets come from the historical server
+configuration. The tomography setting count comes from the effective feature-register size.
+The fit export records the selected and effective features, the register sizes, and measurement work.
+
+For these requests, Silhouette uses all 30 original features, z-scored on the full WDBC dataset.
+Paired runs with median bandwidth use that same scaled space to choose one bandwidth. Each branch
+builds its graph from its own reduced coordinates. ARI uses diagnoses only for evaluation.
+The run metadata records `evaluation_policy: "full_original_zscore"`. Ordinary classical PCA
+continues to fit the selected columns on the clustered subset and uses the existing selected-feature
+scoring space. The historical `wdbc_full_feature_v1` preset keeps its existing rules.
 
 ### Classical versus quantum-assisted PCA (#78)
 
@@ -319,20 +351,24 @@ total variance inside each subspace. When a fit is missing or failed, `available
 
 ### Frozen-parameter ZNE diagnostics (#83)
 
-A **diagnostic** of one completed QAOA run's expected cost, not a clustering run: it never changes the
-source partition, its Silhouette or ARI. Capability `execution/zne` is `supported` with
-`limits: {n_samples: {max: 8}, max_gates_per_circuit: 600, repeats: {min: 1, max: 30, default: 30},
-total_shots_per_repeat: 3072, scales: [1, 3, 5]}` (from `configs/zne_experiments.json`). A
-`mitigation: "zne"` entry in `POST /runs` is still refused (501) and points here.
+The diagnostic estimates expected cost at the frozen angles of one completed QAOA run. It leaves the
+source partition, Silhouette, and ARI unchanged. The `execution/zne` capability is `supported` and
+reports `n_samples: {min: 2, max: 8}`, at most 600 gates at scale 5, and 1–30 repeats with a default
+of 30. The server uses scales 1, 3, and 5 and a matched budget of 3,072 shots per estimate per repeat.
+It applies synthetic gate depolarization with readout noise disabled. [ZNE study configuration](../configs/zne_experiments.json)
 
-**`POST /diagnostics/zne`** (`Idempotency-Key` required) with
-`{"source_run_id": "run-…", "repeats": 30, "source_bundle": {"text": "…", "sha256": "…"}?}`.
+Send **`POST /api/v1/diagnostics/zne`** with an `Idempotency-Key` header and the ID of a completed QAOA run. The optional `repeats` field defaults to 30.
+
+```json
+{"source_run_id": "run-0123456789abcdef0123456789abcdef", "repeats": 30}
+```
 
 - **Source.** The server's own saved record, or, when the server no longer holds it (`410
   source_removed`, `404 run_not_found`), the browser's saved bundle (#76): the exact text and its
   SHA-256, checked, parsed, and required to contain that run's record made on a dataset with the
-  server's checksum. Never a path. The diagnostic records which (`parameter_source.kind`:
-  `server_record` or `browser_bundle`, with the bundle digest).
+  server's checksum. Send it as the optional `source_bundle` object with `text` and `sha256` fields.
+  The API accepts the bundle content directly and records its origin as `server_record` or
+  `browser_bundle` in `parameter_source.kind`. For a browser bundle it also records the digest.
 - **Checked before scheduling** (`422` with a specific `code`): a valid v1 run record
   (`source_record_invalid`), a QAOA run (`source_not_qaoa`) that completed (`source_not_completed`),
   depth and penalty (`source_incomplete`), objective constants identical to this code's
@@ -345,7 +381,7 @@ total_shots_per_repeat: 3072, scales: [1, 3, 5]}` (from `configs/zne_experiments
   own submission, so status, bundle, receipt and retention work as for runs.
 - **Stages:** `reconstruction` → `simulation` (exact ideal reference and gate-noise scales 1, 3, 5,
   then the repeats) → `record`. Terminal states `completed` / `failed` (with `error`).
-- **`GET /diagnostics/{diagnostic_id}`:** the job status plus `source_run_id` and `record` (null until
+- **`GET /api/v1/diagnostics/{diagnostic_id}`** returns the job status plus `source_run_id` and `record` (null until
   written); `410 results_removed` after cleanup.
 
 **The record** (`<results dir>/<diagnostic_id>/diagnostic.json`, kind `qaoa_zne_diagnostic`, schema
@@ -379,8 +415,8 @@ empty); `complete` covers both. Cleanup removes the diagnostic folder with its s
      "limits": {"n_samples": {"min": 2, "max": 20}, "p": {"min": 1},
                 "final_shots": {"min": 1}, "optimization_shots": {"min": 0}},
      "optimizers": ["cobyla", "spsa", "adam"]},
-    {"area": "preprocessing", "id": "quantum_pca", "status": "demonstration_only",
-     "reason": "two original features, k = 1; not a clustering input"},
+    {"area": "preprocessing", "id": "quantum_pca", "status": "supported"},
+    {"area": "preprocessing", "id": "quantum_pca_selected", "status": "supported"},
     {"area": "dataset", "id": "csv_upload", "status": "planned",
      "reason": "no general CSV loader"},
     {"area": "metric", "id": "davies_bouldin", "status": "planned"}
@@ -463,7 +499,10 @@ models (rates and calibration come from `configs/noise_experiments.json`, not fr
 `null` is ideal. Noise needs at most 8 samples, and gate noise needs `parameters`; the API answers
 `422 limit_exceeded` or `422 noise_requires_frozen_angles` otherwise. Since #55, a readout-only
 entry may instead carry `optimizer`, `budget` and `initial_parameters` (readout noise then applies
-during training too); the paired comparison above still uses frozen angles.
+during training too). The comparison displays an exact expected-cost shift only when it can match an
+ideal reference's dataset, ordered samples, graph weights, objective, depth, frozen angles and
+provenance, and final sampling settings. It uses `timing.end_to_end_seconds` for time to partition
+in charts, tables, and run details. Measured PCA fit work remains separately reported.
 `parameter_source_run_id` records which optimized run the angles came from:
 
 ```json

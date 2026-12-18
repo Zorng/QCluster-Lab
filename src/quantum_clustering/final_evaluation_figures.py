@@ -8,6 +8,13 @@ from matplotlib.ticker import FuncFormatter, PercentFormatter
 from pennylane.drawer import MPLDrawer
 
 
+def _save_figure(figure, path, **options):
+    try:
+        figure.savefig(path, dpi=180, **options)
+    finally:
+        plt.close(figure)
+
+
 def plot_matched_subsets(paired_measurements, comparison_summary, method_order, clustering_labels, output):
     method_figure, axes = plt.subplots(1, 3, figsize=(13, 4.6), sharey=True, layout="constrained")
     method_figure.suptitle("Clustering quality and runtime on matched WDBC subsets", fontweight="bold")
@@ -44,8 +51,7 @@ def plot_matched_subsets(paired_measurements, comparison_summary, method_order, 
     ]
     method_figure.legend(handles=legend, loc="outside lower center", ncols=2, frameon=False)
     comparison_figure_path = output / "matched_clustering_comparison.png"
-    method_figure.savefig(comparison_figure_path, dpi=180)
-    plt.close(method_figure)
+    _save_figure(method_figure, comparison_figure_path)
 
 
 def plot_five_method_summary(comparison_summary, method_order, clustering_labels, output):
@@ -105,8 +111,7 @@ def plot_five_method_summary(comparison_summary, method_order, clustering_labels
         ],
         loc="outside lower center", ncols=2, frameon=False,
     )
-    summary_figure.savefig(output / "five_method_final_comparison.png", dpi=180)
-    plt.close(summary_figure)
+    _save_figure(summary_figure, output / "five_method_final_comparison.png")
 
 
 def plot_optimizer_summary(optimizer_summary, methods, conditions, optimizer_labels, training_labels, output):
@@ -144,8 +149,7 @@ def plot_optimizer_summary(optimizer_summary, methods, conditions, optimizer_lab
     work_ax.legend(frameon=False, loc="upper left", ncols=len(conditions), fontsize="small")
 
     figure_path = output / "final_evaluation.png"
-    fig.savefig(figure_path, dpi=180)
-    plt.close(fig)
+    _save_figure(fig, figure_path)
 
 
 def plot_readout_pairs(optimizer_pairs, methods, output):
@@ -190,8 +194,7 @@ def plot_readout_pairs(optimizer_pairs, methods, output):
         axes[0].set_yticks(list(method_rows.values()), [method.upper() if method != "adam" else "Adam" for method in methods])
         axes[0].set_ylim(len(methods) - .5, -.5)
         optimizer_noise_figure.legend(handles=legend, loc="outside lower center", ncols=2, frameon=False)
-        optimizer_noise_figure.savefig(output / "optimizer_readout_noise_pairs.png", dpi=180)
-        plt.close(optimizer_noise_figure)
+        _save_figure(optimizer_noise_figure, output / "optimizer_readout_noise_pairs.png")
 
 
 def plot_optimizer_measurements(final_measurements, methods, conditions, optimizer_labels, readout_condition, output):
@@ -232,8 +235,7 @@ def plot_optimizer_measurements(final_measurements, methods, conditions, optimiz
         ],
         loc="outside lower center", ncols=2, frameon=False,
     )
-    final_figure.savefig(output / "optimizer_final_measurements.png", dpi=180)
-    plt.close(final_figure)
+    _save_figure(final_figure, output / "optimizer_final_measurements.png")
 
 
 def plot_example_circuit(example, optimizer_by_id, output):
@@ -283,8 +285,7 @@ def plot_example_circuit(example, optimizer_by_id, output):
         drawer.ax.text(result_column, -.78, "Selected bit", ha="center", fontsize=10, fontweight="bold")
         measurement_figure = drawer.fig
         print(f"Selected partition {bits} appeared in {selected['count']} of {sampling['shots']} final shots, including swapped group labels.")
-        measurement_figure.savefig(output / "final_measurement.png", dpi=180, bbox_inches="tight")
-        plt.close(measurement_figure)
+        _save_figure(measurement_figure, output / "final_measurement.png", bbox_inches="tight")
 
 
 def plot_frozen_noise(noise, noise_summary, noise_conditions, noise_config, output):
@@ -322,8 +323,7 @@ def plot_frozen_noise(noise, noise_summary, noise_conditions, noise_config, outp
         ],
         loc="outside lower center", ncols=2, frameon=False,
     )
-    frozen_figure.savefig(output / "frozen_wdbc_noise.png", dpi=180)
-    plt.close(frozen_figure)
+    _save_figure(frozen_figure, output / "frozen_wdbc_noise.png")
 
 
 def plot_fixed_angle_measurements(measurement, noise_config, sample_count, output):
@@ -362,8 +362,7 @@ def plot_fixed_angle_measurements(measurement, noise_config, sample_count, outpu
     ax.grid(axis="x", color="#E2E7EC", linewidth=.8)
     ax.spines[["top", "right"]].set_visible(False)
     fig.legend(loc="outside lower center", ncols=2, frameon=False)
-    fig.savefig(output / "fixed_angle_final_measurement.png", dpi=180)
-    plt.close(fig)
+    _save_figure(fig, output / "fixed_angle_final_measurement.png")
     print(f"Exact ideal probability: {exact_share:.2%}. Saved shot counts available for "
           f"{measured['fraction'].notna().sum()} of {len(measured)} batches.")
     print(f"Exact reference work: one additional simulator circuit, zero shots, {reference_seconds:.4f} s.")

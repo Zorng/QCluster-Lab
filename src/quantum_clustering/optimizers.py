@@ -169,6 +169,7 @@ def pauli_rotation_gradient(
             or not np.isfinite(mapping).all() or not np.any(mapping)):
         raise ValueError("supported Pauli rotations and a finite gate-by-shared-parameter map are required")
     bias = np.zeros(len(gates)) if offset is None else expanded_spec.validate_parameters(offset)
+    active_gates = np.flatnonzero(np.any(mapping, axis=1))
 
     def plan(parameters: np.ndarray, target: ObjectiveSpec) -> GradientPlan:
         theta = target.validate_parameters(parameters)
@@ -176,14 +177,12 @@ def pauli_rotation_gradient(
             raise ValueError("shared parameter schema/direction differs from gradient map")
         angles = mapping @ theta + bias
         requests, columns = [], []
-        for i, row in enumerate(mapping):
-            if not np.any(row):
-                continue
+        for i in active_gates:
             for sign in (1., -1.):
                 shifted = angles.copy()
                 shifted[i] += sign * np.pi / 2
                 requests.append(EvaluationRequest(expanded_objective, shifted, expanded_spec, bound))
-                columns.append(sign * .5 * row)
+                columns.append(sign * .5 * mapping[i])
         return GradientPlan(target, theta, tuple(requests), np.column_stack(columns),
                             {"method": "gatewise_pauli_parameter_shift", "gate_types": list(gates),
                              "parameter_map": mapping.tolist(), "offset": bias.tolist(),
@@ -273,15 +272,13 @@ class _Ledger:
             raise _EvaluationError(entry["reason"])
         entry.update(status="completed", raw_value=evaluation.raw_value, loss=evaluation.loss)
         if self.best is None or evaluation.loss < self.best[1]:
-            self.best = (request.parameters.copy(), evaluation.loss)
+            self.best = (request.parameters, evaluation.loss)
         return evaluation.loss
 
     def gradient(self, plan: GradientPlan) -> np.ndarray:
-        self.reserve(plan.bound)
+        """Execute a gradient after reserving the entire update, including monitoring."""
         losses = [self.evaluate(request, "gradient") for request in plan.requests]
         values = plan.weights @ np.asarray(losses)
-        if not np.isfinite(values).all():
-            raise _EvaluationError("nonfinite_gradient")
         self.complete_gradient(plan.parameters, values)
         return values
 
@@ -319,12 +316,12 @@ def run_optimizer(
     if type(restart_index) is not int or restart_index < 0:
         raise ValueError("restart_index must be a nonnegative integer")
     config = OptimizerConfig(config.method, config.settings, config.seed)
+    method = config.method
     theta = problem.spec.validate_parameters(initial_parameters)
     initial = theta.copy()
-    if config.method == "adam" and problem.gradient_factory is None:
+    if method == "adam" and problem.gradient_factory is None:
         raise ValueError("Adam requires an explicit gradient_factory")
     settings = config.settings
-    rng = np.random.default_rng(config.seed)
     loss, updates = None, 0
     status, termination = "completed", "update_limit_reached"
     backend_result, gradient_plans = None, []
@@ -336,7 +333,7 @@ def run_optimizer(
         return EvaluationRequest(problem.objective, parameters, problem.spec, problem.evaluation_bound)
 
     try:
-        if config.method == "cobyla":
+        if method == "cobyla":
             cobyla_calls = 0
 
             def objective(parameters):
@@ -358,16 +355,20 @@ def run_optimizer(
                               "message": str(backend.message), "nfev": int(backend.nfev)}
             termination = "backend_success" if backend.success else "backend_stopped_without_success"
         else:
-            if config.method == "adam":
+            if method == "spsa":
+                rng = np.random.default_rng(config.seed)
+                pairs = settings["pairs"]
+                update_bound = _times(problem.evaluation_bound, 2 * pairs + 1)
+            else:
                 adam = qml.AdamOptimizer(
                     stepsize=settings["learning_rate"], beta1=settings["beta1"],
                     beta2=settings["beta2"], eps=settings["epsilon"],
                 )
             loss = ledger.evaluate(request(theta), "monitoring")
             for t in range(1, settings["max_updates"] + 1):
-                if config.method == "spsa":
-                    pairs = settings["pairs"]
-                    ledger.reserve(_times(problem.evaluation_bound, 2 * pairs + 1))
+                if method == "spsa":
+                    # Each pair probes both sides of the current angles. Reserve the new cost check too.
+                    ledger.reserve(update_bound)
                     c = settings["c"] / t**settings["gamma"]
                     step_size = settings["a"] / (settings["A"] + t)**settings["alpha"]
                     gradient = np.zeros(len(theta))
@@ -377,29 +378,30 @@ def run_optimizer(
                         minus = ledger.evaluate(request(theta - c * delta), "gradient")
                         gradient += (plus - minus) * delta / (2 * c * pairs)
                     ledger.complete_gradient(theta, gradient)
-                    candidate = problem.spec.validate_parameters(theta - step_size * gradient)
+                    updated = theta - step_size * gradient
                 else:
                     plan = problem.gradient_factory(theta.copy(), problem.spec)
                     if (not isinstance(plan, GradientPlan) or plan.spec.to_dict() != problem.spec.to_dict()
                             or not np.array_equal(plan.parameters, theta)):
                         raise ValueError("gradient plan does not match target parameters/specification")
-                    ledger.reserve(plan.bound + problem.evaluation_bound)
+                    gradient_bound = plan.bound
+                    ledger.reserve(gradient_bound + problem.evaluation_bound)
                     gradient_plans.append({"update": t, **plan.metadata, "weights": plan.weights.tolist(),
-                                           "resource_bound": asdict(plan.bound)})
+                                           "resource_bound": asdict(gradient_bound)})
                     gradient = ledger.gradient(plan)
                     # The gradient is already accounted for. Apply it without evaluating the objective again.
                     trainable = qml.numpy.array(theta, requires_grad=True)
                     (updated,) = adam.apply_grad((gradient,), (trainable,))
-                    candidate = problem.spec.validate_parameters(updated)
                 # Only replace the returned iterate after its matching cost is known.
-                candidate_loss = ledger.evaluate(request(candidate), "monitoring")
-                theta, loss = candidate, candidate_loss
+                candidate = request(updated)
+                loss = ledger.evaluate(candidate, "monitoring")
+                theta = candidate.parameters
                 updates += 1
     except _BudgetStop as exc:
         termination = str(exc)
     except Exception as exc:
         status, termination = "failed", f"{type(exc).__name__}: {exc}"
-    if config.method == "cobyla" and ledger.best is not None:
+    if method == "cobyla" and ledger.best is not None:
         theta, loss = ledger.best
     elapsed = perf_counter() - started
     result = OptimizerResult(problem.spec.parameter_names, theta, loss, status, termination, ledger.usage)
@@ -407,7 +409,7 @@ def run_optimizer(
                 "objective": problem.spec.to_dict(), "problem": _json_copy(problem.metadata),
                 "initial_parameters": initial.tolist(), "restart_index": restart_index,
                 "budget": asdict(budget), "evaluation_bound": asdict(problem.evaluation_bound),
-                "completed_updates": None if config.method == "cobyla" else updates,
+                "completed_updates": None if method == "cobyla" else updates,
                 "backend_result": backend_result,
                 "backend_warnings": [f"{notice.category.__name__}: {notice.message}" for notice in backend_notices],
                 "gradient_plans": gradient_plans,

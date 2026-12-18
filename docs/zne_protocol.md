@@ -33,7 +33,12 @@ The companion JSON records use their own `frozen_qaoa_zne_diagnostic` v1 kind wi
 
 ## Running the notebook
 
-Open [Notebook 21](../notebooks/21_zne_experiments.ipynb) with the project environment and run all cells. The notebook runs the fixture first, then looks for the Notebook 16 evaluation directory used by Issue #49 under `results/optimizer_comparison/`. If your copy of that evaluation is elsewhere, set `QCLUSTER_ZNE_SOURCE_DIR` to its directory. The replay also needs the matching data at `data/raw/wdbc.data`. The notebook saves both protocol snapshots, one JSON record per instance, summary and batch CSVs, circuit-stage CSV, and diagnostic plots under `results/zne_experiments/study-*/`.
+Open [Notebook 21](../notebooks/21_zne_experiments.ipynb) with the project kernel. With `saved_study = None` and no source set, **Run All** executes the four-qubit fixture and records the WDBC case as skipped.
+
+- To also run the eight-sample WDBC diagnostic, set `QCLUSTER_ZNE_SOURCE_DIR` to the matching Notebook 16 evaluation directory before launching the kernel. The directory must contain `attempts.csv` and `runs/`. The notebook also needs the verified `data/raw/wdbc.data` file. WDBC runs only after the fixture completes successfully.
+- To inspect an existing diagnostic, set `saved_study` to its `results/zne_experiments/study-*/` directory. The notebook reads the saved fixture and WDBC records and displays their results without rerunning the simulator or writing to that directory.
+
+A fresh execution writes the protocol snapshots, one JSON record per instance, summary and batch CSVs, circuit-stage CSV, and diagnostic plots to a new `results/zne_experiments/study-*/` directory.
 
 ## Verification run
 

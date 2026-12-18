@@ -57,7 +57,7 @@ class FittedPCA:
         except (KeyError, TypeError, OverflowError) as exc:
             raise ValueError('invalid PCA metadata') from exc
 
-    def _check(self) -> None:
+    def _check(self) -> tuple[np.ndarray, np.ndarray]:
         n, d, k = len(self.fit_sample_ids), len(self.feature_names), self.n_components
         for seq in (self.fit_sample_ids, self.feature_names):
             if any(not isinstance(v, str) or not v for v in seq) or len(set(seq)) != len(seq):
@@ -68,15 +68,17 @@ class FittedPCA:
             a = np.asarray(value)
             if a.shape != shape or a.dtype.kind not in 'iuf' or not np.isfinite(a).all():
                 raise ValueError('invalid PCA numerical metadata')
-            return a.astype(float)
+            return a
+
         m = min(n, d)
-        numeric(self.mean, (d,))
-        comp = numeric(self.components, (k, d))
-        singular = numeric(self.singular_values, (m,))
-        eigen = numeric(self.eigenvalues, (m,))
-        ratio = numeric(self.explained_variance_ratio, (m,))
-        total = numeric(self.total_variance, ())
-        tolerance = numeric(self.rank_tolerance, ())
+        mean = numeric(self.mean, (d,))
+        components = numeric(self.components, (k, d))
+        comp = components.astype(float, copy=False)
+        singular = numeric(self.singular_values, (m,)).astype(float, copy=False)
+        eigen = numeric(self.eigenvalues, (m,)).astype(float, copy=False)
+        ratio = numeric(self.explained_variance_ratio, (m,)).astype(float, copy=False)
+        total = numeric(self.total_variance, ()).astype(float, copy=False)
+        tolerance = numeric(self.rank_tolerance, ()).astype(float, copy=False)
         if (total <= 0 or tolerance < 0 or np.any(singular < 0) or np.any(singular[:-1] < singular[1:]) or
             np.any(eigen < 0) or not np.allclose(comp @ comp.T, np.eye(k), rtol=1e-8, atol=1e-8) or
             not np.allclose(eigen, singular**2 / (n-1), rtol=1e-8, atol=0) or
@@ -87,21 +89,22 @@ class FittedPCA:
         ambiguous = bool(k < m and np.isclose(singular[k-1], singular[k], rtol=_DEGENERACY_RTOL, atol=float(tolerance)))
         if type(self.boundary_ambiguous) is not bool or self.boundary_ambiguous != ambiguous:
             raise ValueError('inconsistent PCA boundary ambiguity')
+        return mean, components
 
     def transform(self, data: FeatureData) -> FeatureData:
-        self._check()
-        x = _validate(data)
+        mean, components = self._check()
+        x = _validate(data, copy=False)
         if tuple(data.feature_names) != self.feature_names:
             raise ValueError('feature schema or order differs from PCA fit')
         with np.errstate(over='ignore', invalid='ignore'):
-            scores = (x - np.asarray(self.mean)) @ np.asarray(self.components).T
+            scores = (x - mean) @ components.T
         if not np.isfinite(scores).all():
             raise ValueError('nonfinite PCA scores')
         return FeatureData(tuple(data.sample_ids), tuple(f'PC{i+1}' for i in range(self.n_components)), scores)
 
 
 def fit_pca(data: FeatureData, n_components: int) -> FittedPCA:
-    x = _validate(data)
+    x = _validate(data, copy=False)
     n, d = x.shape
     if n < 2:
         raise ValueError('PCA requires at least two samples')
@@ -117,6 +120,7 @@ def fit_pca(data: FeatureData, n_components: int) -> FittedPCA:
     except np.linalg.LinAlgError as exc:
         raise ValueError('PCA SVD did not converge') from exc
     with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
+        # Squared singular values of the centered data give the covariance spectrum.
         eigen = singular**2 / (n - 1)
         total = eigen.sum()
         tolerance = singular[0] * max(n, d) * np.finfo(np.float64).eps
@@ -125,11 +129,21 @@ def fit_pca(data: FeatureData, n_components: int) -> FittedPCA:
     rank = int(np.count_nonzero(singular > tolerance))
     if n_components > rank:
         raise ValueError('n_components exceeds numerical rank')
-    ambiguous = bool(n_components < len(singular) and np.isclose(singular[n_components-1], singular[n_components], rtol=_DEGENERACY_RTOL, atol=tolerance))
-    fitted = FittedPCA(tuple(data.sample_ids), tuple(data.feature_names), tuple(mean.tolist()),
-                       tuple(tuple(v) for v in vh[:n_components].tolist()), tuple(singular.tolist()),
-                       tuple(eigen.tolist()), tuple((eigen/total).tolist()), float(total), rank, float(tolerance), ambiguous)
-    fitted._check()
+    ambiguous = bool(n_components < len(singular) and np.isclose(
+        singular[n_components - 1], singular[n_components], rtol=_DEGENERACY_RTOL, atol=tolerance,
+    ))
     if ambiguous:
         warnings.warn('PCA retained boundary intersects a degenerate or unresolved eigenspace', UserWarning, stacklevel=2)
-    return fitted
+    return FittedPCA(
+        fit_sample_ids=tuple(data.sample_ids),
+        feature_names=tuple(data.feature_names),
+        mean=tuple(mean.tolist()),
+        components=tuple(tuple(row) for row in vh[:n_components].tolist()),
+        singular_values=tuple(singular.tolist()),
+        eigenvalues=tuple(eigen.tolist()),
+        explained_variance_ratio=tuple((eigen / total).tolist()),
+        total_variance=float(total),
+        numerical_rank=rank,
+        rank_tolerance=float(tolerance),
+        boundary_ambiguous=ambiguous,
+    )

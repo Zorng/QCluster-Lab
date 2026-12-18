@@ -11,9 +11,10 @@ from uuid import uuid4
 
 import numpy as np
 
-from .data import FEATURE_NAMES, FeatureData, load_wdbc, select_subset
+from .data import FEATURE_NAMES, FeatureData, load_wdbc, select_features, select_subset
 from .evaluation import EvaluationSpace
-from .full_pca_experiment import fit_full_classical_pca, fit_full_quantum_pca, prepare_full_pca
+from .full_pca_experiment import (feature_panel_details, fit_full_classical_pca, fit_full_quantum_pca,
+                                  prepare_full_pca, validate_paired_components)
 from .graphs import GraphConfig, median_pairwise_distance, pairwise_squared_distances
 from .interfaces import OptimizationBudget, WeightedGraph, validate_representation
 from .kmeans import KMeansConfig
@@ -49,9 +50,10 @@ def _validate_plan(protocol):
     dataset = protocol["dataset"]
     graph = protocol["graph"]
     if (protocol["config_version"] != 1 or protocol["scaling"] != "zscore"
-            or protocol["components"] != [2, 4] or dataset["fit_shape"] != [569, 30]
+            or (protocol.get("feature_names") is None and protocol["components"] != [2, 4])
+            or dataset["fit_shape"] != [569, 30]
             or graph != {"kind": "full_rbf", "sigma_policy": "shared_scaled_original_subset_median"}):
-        raise ValueError("configuration must declare the full-feature matched WDBC protocol")
+        raise ValueError("configuration must declare the matched WDBC protocol")
     repeats = protocol["solver_repeats"]
     for seeds in (dataset["subset_seeds"], protocol["quantum_pca"]["seeds"],
                   [row["solver_seed"] for row in repeats], [row["qaoa_sampling_root_seed"] for row in repeats]):
@@ -143,7 +145,7 @@ def _run_row(method, record, fit, context, attempt_id):
 
 def _summarize(pairs):
     summary = []
-    for k in (2, 4):
+    for k in sorted({row["components"] for row in pairs}):
         for method in METHODS:
             matched = [row for row in pairs if row["components"] == k and row["method"] == method]
             counts = {f"{branch}_{status}_pairs": sum(row[f"{branch}_outcome"] == status for row in matched)
@@ -167,9 +169,11 @@ def _plot_pairs(pairs, path):
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharex=True, sharey="row", layout="constrained")
+    components = sorted({pair["components"] for pair in pairs})
+    fig, axes = plt.subplots(2, len(components), figsize=(4.5 * len(components), 6), squeeze=False,
+                             sharex=True, sharey="row", layout="constrained")
     labels = ["K-Means", "Spectral", "QAOA"]
-    for column, k in enumerate((2, 4)):
+    for column, k in enumerate(components):
         for row, (metric, name) in enumerate((("silhouette_delta", "Silhouette"), ("ari_delta", "ARI"))):
             axis = axes[row, column]
             axis.axhline(0, color="#766e67", linewidth=1, linestyle="--")
@@ -253,11 +257,15 @@ def _pair_fits(classical_fit, classical_runs, fit, runs):
                "solver_seconds_delta": right_seconds - left_seconds if comparable else None}
 
 
-def run_full_pca_clustering_study(project_root: str | Path) -> tuple[Path, dict]:
+def run_full_pca_clustering_study(project_root: str | Path, *, feature_names: list[str] | tuple[str, ...] | None = None,
+                                 config: dict | None = None) -> tuple[Path, dict]:
     """Run the configured WDBC study and save a portable manifest and report exports."""
     root = Path(project_root).resolve()
-    config_bytes = (root / CONFIG).read_bytes()
-    config = json.loads(config_bytes)
+    config_bytes = (root / CONFIG).read_bytes() if config is None else None
+    config = json.loads(config_bytes) if config_bytes is not None else dict(config)
+    if feature_names is not None:
+        config["feature_names"] = feature_names
+    feature_names = config.get("feature_names")
     _validate_plan(config)
     dataset = config["dataset"]
     raw = root / dataset["path"]
@@ -266,19 +274,29 @@ def run_full_pca_clustering_study(project_root: str | Path) -> tuple[Path, dict]
     data, labels = load_wdbc(raw)
     if list(data.X.shape) != dataset["fit_shape"] or data.feature_names != FEATURE_NAMES:
         raise ValueError("expected all 569 rows in the original 30-feature schema")
-    scaled, scaler, scaling_seconds = prepare_full_pca(data, config["scaling"])
-    scaled = validate_representation(scaled, expected_ids=data.sample_ids)
-    if scaled.X.shape != data.X.shape or scaled.feature_names != data.feature_names:
+    evaluation_scaled, evaluation_scaler, scaling_seconds = prepare_full_pca(data, config["scaling"])
+    evaluation_scaled = validate_representation(evaluation_scaled, expected_ids=data.sample_ids)
+    if evaluation_scaled.X.shape != data.X.shape or evaluation_scaled.feature_names != data.feature_names:
         raise ValueError("shared scaling changed the configured 30-feature population")
+    selected = select_features(data, feature_names)
+    scaled, scaler = evaluation_scaled, evaluation_scaler
+    if selected is not data:
+        scaled, scaler, fit_scaling_seconds = prepare_full_pca(selected, config["scaling"])
+        scaling_seconds += fit_scaling_seconds
+    validate_paired_components(scaled, config["components"])
+    if feature_names is not None:
+        config["feature_names"] = list(selected.feature_names)
+    if config_bytes is None or feature_names is not None:
+        config_bytes = (json.dumps(config, indent=2, allow_nan=False) + "\n").encode("utf-8")
 
     start = perf_counter()
     subjects = {}
     positions = {sample_id: i for i, sample_id in enumerate(scaled.sample_ids)}
     for seed in dataset["subset_seeds"]:
-        subset = select_subset(scaled, dataset["subset_size"], seed)
+        subset = select_subset(evaluation_scaled, dataset["subset_size"], seed)
         sigma = median_pairwise_distance(pairwise_squared_distances(subset.X))
         graph = GraphConfig(kind=config["graph"]["kind"], sigma=sigma)
-        subjects[seed] = (EvaluationSpace(subset, scaler), [positions[key] for key in subset.sample_ids], graph)
+        subjects[seed] = (EvaluationSpace(subset, evaluation_scaler), [positions[key] for key in subset.sample_ids], graph)
     subset_seconds = perf_counter() - start
 
     qaoa = config["qaoa"]
@@ -289,14 +307,19 @@ def run_full_pca_clustering_study(project_root: str | Path) -> tuple[Path, dict]
     study_id = f"study-{uuid4().hex}"
     code = code_provenance(root)
     versions = software_versions()
-    output = root / "results" / "full_feature_pca_clustering" / study_id
-    (output / "fits").mkdir(parents=True)
+    folder = "selected_feature_pca_clustering" if feature_names is not None else "full_feature_pca_clustering"
+    output = root / "results" / folder / study_id
+    (output / "fits").mkdir(parents=True, exist_ok=False)
     (output / "config.json").write_bytes(config_bytes)
-    scaled_identity = feature_identity(scaled)
+    evaluation_identity = feature_identity(evaluation_scaled)
+    scaled_identity = evaluation_identity if scaled is evaluation_scaled else feature_identity(scaled)
     provenance = {"study_id": study_id, "configuration_sha256": sha256(config_bytes).hexdigest(),
                   "scaled_input_sha256": scaled_identity["input_sha256"]}
+    if feature_names is not None:
+        provenance.update(feature_panel=feature_panel_details(scaler, config["quantum_pca"]), fit_input=scaled_identity,
+                          evaluation_input_sha256=evaluation_identity["input_sha256"])
     context = {"dataset": {"id": dataset["id"], "sha256": dataset["sha256"]}, "subjects": subjects, "labels": labels,
-               "scaler": scaler, "options": solver_options, "config": config, "root": root, "output": output,
+              "scaler": evaluation_scaler, "options": solver_options, "config": config, "root": root, "output": output,
                "provenance": provenance}
 
     fits, attempts, pairs = [], [], []
@@ -322,13 +345,14 @@ def run_full_pca_clustering_study(project_root: str | Path) -> tuple[Path, dict]
             else:
                 pairs.extend(_pair_fits(classical_fit, classical_runs, fit, runs))
 
-    manifest = _export_study(output, provenance, config, dataset, data, scaled_identity, scaler, subjects,
-                             scaling_seconds, subset_seconds, fits, attempts, pairs, code, versions)
+    manifest = _export_study(output, provenance, config, dataset, data, evaluation_identity, evaluation_scaler, subjects,
+                             scaling_seconds, subset_seconds, fits, attempts, pairs, code, versions,
+                             fit_scaler=scaler if feature_names is not None else None)
     return output, manifest
 
 
 def _export_study(output, provenance, config, dataset, data, scaled_identity, scaler, subjects,
-                  scaling_seconds, subset_seconds, fits, attempts, pairs, code, versions):
+                  scaling_seconds, subset_seconds, fits, attempts, pairs, code, versions, *, fit_scaler=None):
     fit_rows = [{key: value for key, value in fit.items() if key != "rotation_checks"} for fit in fits]
     rotations = [{"representation_id": fit["representation_id"], "components": fit["components"], **row}
                  for fit in fits for row in fit["rotation_checks"]]
@@ -336,7 +360,8 @@ def _export_study(output, provenance, config, dataset, data, scaled_identity, sc
     for name, rows in zip(tables, (attempts, pairs, _summarize(pairs), fit_rows, rotations), strict=True):
         _csv(output / tables[name], rows, fields=ROTATION_FIELDS if name == "rotation_checks" else None)
     _plot_pairs(pairs, output / "paired_quality.png")
-    manifest = {**provenance, "schema_version": 1, "kind": "full_feature_pca_clustering", "status": "completed",
+    kind = "selected_feature_pca_clustering" if "feature_panel" in provenance else "full_feature_pca_clustering"
+    manifest = {**provenance, "schema_version": 1, "kind": kind, "status": "completed",
                 "config_path": "config.json", "code": code, "versions": versions,
                 "dataset": {"id": dataset["id"], "sha256": dataset["sha256"], "raw": feature_identity(data),
                             "scaled": scaled_identity}, "scaler": scaler.to_dict(), "seeds": {
@@ -356,5 +381,7 @@ def _export_study(output, provenance, config, dataset, data, scaled_identity, sc
                                "downstream_metrics_seconds": sum(row["metrics_seconds"] or 0 for row in attempts),
                                "downstream_shots": sum(row["shots"] or 0 for row in attempts)},
                 "tables": tables, "figures": {"paired_quality": "paired_quality.png"}}
+    if fit_scaler is not None:
+        manifest["fit_scaler"] = fit_scaler.to_dict()
     _json(output / "study.json", manifest)
     return manifest

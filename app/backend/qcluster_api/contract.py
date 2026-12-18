@@ -41,6 +41,9 @@ def noise_settings(project_root: Path) -> dict[str, Any]:
 QUANTUM_PCA_PRESET = "wdbc_full_feature_v1"
 
 
+QUANTUM_PCA_SELECTED_PRESET = "wdbc_selected_features_v1"
+
+
 def quantum_pca_preset(project_root: Path) -> dict[str, Any]:
     """The one live quantum-assisted PCA preset (#71). Budgets come from the team's config, never the client."""
     config = json.loads((project_root / "configs/full_feature_pca.json").read_text(encoding="utf-8"))
@@ -86,6 +89,12 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
                         f"{qpca['tomography_shots_per_basis']:,} shots × {qpca['tomography_settings']} tomography settings."),
              "preset": qpca,
              "limits": {"pca_components": {"allowed": qpca["components"]}, "features": {"all": len(FEATURE_NAMES)}}},
+            {"area": "preprocessing", "id": "quantum_pca_selected", "status": "supported",
+             "reason": "Fits selected WDBC columns on all rows. Silhouette uses all 30 scaled original features.",
+             "preset": {**qpca, "preset": QUANTUM_PCA_SELECTED_PRESET, "components": list(range(1, max(qpca["components"]) + 1)),
+                        "tomography_settings": None, "fit_population": "all_rows_selected_features"},
+             "limits": {"features": {"min": 2, "max": len(FEATURE_NAMES)},
+                        "pca_components": {"min": 1, "max": max(qpca["components"])}}},
             {"area": "method", "id": "kmeans", "status": "supported"},
             {"area": "method", "id": "spectral", "status": "supported"},
             {"area": "method", "id": "qaoa", "status": "supported",
@@ -118,6 +127,12 @@ def capabilities(project_root: Path, *, max_samples: int = 569) -> dict[str, Any
     }
 
 
+def constant_feature_names(features: FeatureData) -> list[str]:
+    x = features.X
+    return [name for name, low, high in zip(features.feature_names, x.min(axis=0), x.max(axis=0), strict=True)
+            if low == high]
+
+
 def validation_from_data(dataset_id: str, features: FeatureData, labels: EvaluationLabels, *,
                          name: str, license_: str, checksum: str | None, documented: str | None) -> dict[str, Any]:
     """A passed validation: schema, reference column (evaluation only) and data checks."""
@@ -134,7 +149,7 @@ def validation_from_data(dataset_id: str, features: FeatureData, labels: Evaluat
         "checks": {"unique_ids": len(set(features.sample_ids)) == len(features.sample_ids),
                    "missing_values": int(np.isnan(x).sum()), "nonfinite_values": int((~np.isfinite(x)).sum()),
                    "duplicate_feature_rows": int(len(x) - len(np.unique(x, axis=0))),
-                   "zero_variance_features": [n for n, s in zip(features.feature_names, x.std(axis=0)) if s == 0]},
+                   "zero_variance_features": constant_feature_names(features)},
         "problems": [],
     }
 
@@ -233,6 +248,7 @@ def fit_summary(fit: dict[str, Any] | None, source: str) -> dict[str, Any]:
             "fit_population": {"n_samples": population.get("n_samples"), "n_features": len(population.get("feature_names") or []),
                                "scaling": population.get("scaling"), "labels_used": population.get("labels_used")},
             "feature_order": population.get("feature_names"), "settings": fit.get("settings"),
+            **({"feature_panel": fit["feature_panel"]} if "feature_panel" in fit else {}),
             "resources": fit.get("resources"), "timing": fit.get("timing"),
             "fit_input_sha256": (fit.get("fit_input") or {}).get("input_sha256"), "created_at": fit.get("created_at"),
             "captured_variance": fit.get("captured_variance"), "paired": bool(fit.get("paired"))}

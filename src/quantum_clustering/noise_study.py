@@ -6,9 +6,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 
 from .data import FeatureData, load_wdbc, select_subset
 from .experiments import prepare_representation
@@ -16,6 +14,8 @@ from .graphs import GraphConfig, build_similarity_graph
 from .noise import GateNoise, QAOANoise, ReadoutError
 from .qaoa import QAOAConfig, run_qaoa_experiment
 from .run_records import feature_identity, load_run
+
+_SOURCE_FIELDS = ("phase", "condition", "subset_seed", "repeat", "optimizer")
 
 
 def _run_condition_batches(root, output, settings, protocol_digest, case,
@@ -32,12 +32,13 @@ def _run_condition_batches(root, output, settings, protocol_digest, case,
         "Readout only": QAOANoise(readout=readout[:n], readout_source=settings["readout_noise"]["source"]),
     }
     seeds = settings["measurement_root_seeds"]
+    parameters = np.asarray(parameters, dtype=float)
     rows = []
     for condition, noise in conditions.items():
         for seed in seeds:
             record = run_qaoa_experiment(
                 features, dataset=dataset, config=QAOAConfig(p=p, penalty=penalty, final_shots=shots, seed=seed),
-                graph_config=graph_config, parameters=np.asarray(parameters, dtype=float),
+                graph_config=graph_config, parameters=parameters,
                 scaling=scaling, pca_components=pca_components,
                 representation_metadata={"study": settings["name"], "case": case, "protocol_sha256": protocol_digest},
                 noise=noise, parameter_source_run_id=parameter_source_run_id,
@@ -73,6 +74,8 @@ def _run_condition_batches(root, output, settings, protocol_digest, case,
 
 
 def _summarize_batches(rows, conditions, output, case, tolerance):
+    import pandas as pd
+
     rows = pd.DataFrame(rows)
     for column in ("exact_expectation", "sampled_mean_cost", "final_sampling_seconds"):
         rows[column] = pd.to_numeric(rows[column])
@@ -105,6 +108,8 @@ def _summarize_batches(rows, conditions, output, case, tolerance):
 
 
 def _plot_expectations(rows, summary, ideal_exact, conditions, output, case, n, shots):
+    import matplotlib.pyplot as plt
+
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.scatter([], [], marker="D", color="#956310", label="Exact expectation")
     ax.scatter([], [], color="#276f8f", label="Finite-shot estimate")
@@ -127,14 +132,41 @@ def _plot_expectations(rows, summary, ideal_exact, conditions, output, case, n, 
     plt.close(fig)
 
 
+def _find_frozen_record(source_dir, target, *, mismatch):
+    """Locate the single optimizer attempt named in the frozen replay protocol."""
+    with (source_dir / "attempts.csv").open(encoding="utf-8", newline="") as handle:
+        matches = [row for row in csv.DictReader(handle)
+                   if all(row[field] == str(target[field]) for field in _SOURCE_FIELDS)]
+    if len(matches) != 1:
+        raise ValueError(mismatch)
+    path = source_dir / "runs" / matches[0]["run_id"] / "record.json"
+    return path, load_run(path)
+
+
+def _rebuild_wdbc_inputs(path, source, *, mismatch):
+    """Replay the saved sample order and feature transform, then rebuild the graph."""
+    dataset = source["dataset"]
+    selection = dataset["selection"]
+    features, _ = load_wdbc(path)
+    subset = select_subset(features, selection["n_samples"], selection["seed"])
+    if (list(subset.sample_ids) != source["sample_ids"]
+            or feature_identity(subset)["input_sha256"] != dataset["input_sha256"]):
+        raise ValueError(mismatch)
+    configuration = source["configuration"]
+    preprocessing = configuration["representation"]
+    graph_config = GraphConfig(**configuration["graph"])
+    representation, fit = prepare_representation(
+        subset, scaling=preprocessing["scaling"], pca_components=preprocessing["pca_components"],
+        input_metadata=preprocessing["input_metadata"],
+    )
+    graph = build_similarity_graph(representation, graph_config, representation_metadata=fit)
+    return subset, graph_config, graph
+
+
 def _wdbc_case(source_dir, root, settings):
     target = settings["wdbc_source"]
-    fields = ("phase", "condition", "subset_seed", "repeat", "optimizer")
-    with (source_dir / "attempts.csv").open(encoding="utf-8", newline="") as handle:
-        matches = [row for row in csv.DictReader(handle) if all(row[field] == str(target[field]) for field in fields)]
-    if len(matches) != 1:
-        raise ValueError("Expected exactly one #48 attempt matching the configured source")
-    source = load_run(source_dir / "runs" / matches[0]["run_id"] / "record.json")
+    _, source = _find_frozen_record(source_dir, target,
+                                    mismatch="Expected exactly one #48 attempt matching the configured source")
     configuration = source["configuration"]
     source_qaoa = configuration["qaoa"]
     dataset = source["dataset"]
@@ -147,19 +179,8 @@ def _wdbc_case(source_dir, root, settings):
     path = root / target["path"]
     if sha256(path.read_bytes()).hexdigest() != target["sha256"] or dataset["sha256"] != target["sha256"]:
         raise ValueError("WDBC checksum differs from the planned source")
-    features, _ = load_wdbc(path)
-    subset = select_subset(features, selection["n_samples"], selection["seed"])
-    if (list(subset.sample_ids) != source["sample_ids"]
-            or feature_identity(subset)["input_sha256"] != dataset["input_sha256"]):
-        raise ValueError("The replay inputs differ from the #48 source")
-
+    subset, graph_config, graph = _rebuild_wdbc_inputs(path, source, mismatch="The replay inputs differ from the #48 source")
     preprocessing = configuration["representation"]
-    graph_config = GraphConfig(**configuration["graph"])
-    representation, fit = prepare_representation(
-        subset, scaling=preprocessing["scaling"], pca_components=preprocessing["pca_components"],
-        input_metadata=preprocessing["input_metadata"],
-    )
-    graph = build_similarity_graph(representation, graph_config, representation_metadata=fit)
     np.testing.assert_allclose(graph.weights, source["outputs"]["graph"]["weights"], rtol=0, atol=settings["probability_absolute_tolerance"])
     print(f"Replaying frozen angles from {source['run_id']} with subset seed {selection['seed']}.")
     return dict(

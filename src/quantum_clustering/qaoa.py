@@ -1,30 +1,13 @@
-"""QAOA circuit, expected-cost callback, and measured-assignment decoding (Issue #16).
+"""Prepare, train, and sample QAOA for the similarity-cut objective.
 
-The cost is Issue #15's ``IsingHamiltonian`` ``H_C`` for the similarity-cut objective.
-For ``p`` layers and shared parameters ``(gamma_0, beta_0, ..., gamma_{p-1}, beta_{p-1})``::
+Start with Hadamards on all wires. Each layer uses its gamma for the cost step
+(``RZ(2 gamma h_i)`` and ``IsingZZ(2 gamma J_ij)``), then its beta for the mixer
+(``RX(2 beta)`` on every wire). The commuting cost terms implement
+``exp(-i gamma H_C)`` up to the global phase from the constant offset.
 
-    |psi(theta)> = U_B(beta_{p-1}) U_C(gamma_{p-1}) ... U_B(beta_0) U_C(gamma_0) |+>^n
-    U_C(gamma) = exp(-i gamma H_C)          U_B(beta) = exp(-i beta sum_i X_i)
-
-Because every term of ``H_C`` is diagonal and they commute, ``U_C`` is exactly a product
-of standard rotations, with the constant dropped as a global phase:
-
-* ``h_i Z_i``          -> ``RZ(2 gamma h_i)`` on wire ``i``  (``RZ(t) = exp(-i t Z / 2)``)
-* ``J_ij Z_i Z_j``     -> ``IsingZZ(2 gamma J_ij)`` on ``(i, j)``  (``exp(-i t ZZ / 2)``)
-* mixer               -> ``RX(2 beta)`` on every wire  (``RX(t) = exp(-i t X / 2)``)
-
-The minimized quantity is ``<psi|H_C|psi>`` **with** the constant, so it equals the
-expected original cost ``E[C(x)]`` over measured assignments.
-
-Conventions (shared with Issue #15):
-
-* Wire ``i`` is graph vertex ``i`` and ``sample_ids[i]``. PennyLane's probability vector
-  index ``k`` lists wire 0 as the most significant bit, which is the display convention:
-  ``format(k, f"0{n}b")`` is the assignment string. A test checks this.
-* Finite-shot estimates draw computational-basis outcomes from the simulator's
-  distribution with a seeded NumPy generator, after any configured readout errors.
-* An assignment's reported cost is recomputed from the original definition, separately
-  from the expected cost. See ``decode_counts`` for the selection policy.
+Training minimizes the expectation of the full cost, including that offset.
+Final sampling uses a separate seed and scores the sampled partitions against
+the original cut-plus-balance objective. Wire 0 is the leftmost measured bit.
 """
 
 from __future__ import annotations
@@ -40,7 +23,7 @@ import pennylane as qml
 from numpy.typing import NDArray
 
 from .data import EvaluationLabels, FeatureData
-from .experiments import RunTracker, prepare_representation, run_experiment
+from .experiments import RunTracker, _experiment_runner, _representation_config, prepare_representation
 from .graphs import GraphConfig, build_similarity_graph
 from .interfaces import (
     ObjectiveEvaluation, ObjectiveFailure, ObjectiveSpec, OptimizationBudget, ResourceUsage, RunRecord, SolverResult,
@@ -48,7 +31,7 @@ from .interfaces import (
 )
 from .noise import GATE_NOISE_BASIS, ZNE_SCALES, GateNoise, QAOANoise, queue_executed_gate
 from .objective import (
-    EXACT_MAX_VERTICES, TIE_TOLERANCE, IsingHamiltonian, is_valid_partition, objective_configuration,
+    EXACT_MAX_VERTICES, TIE_TOLERANCE, IsingHamiltonian, objective_configuration,
     original_cost, to_ising,
 )
 from .optimizers import OptimizationProblem, OptimizerConfig, OptimizerRun, pauli_rotation_gradient, run_optimizer
@@ -58,6 +41,7 @@ if TYPE_CHECKING:
 
 QAOA_VERSION = 1
 SELECTION_POLICY = "lowest_cost_two_group_sampled_partition"
+_FLIP_BITS = str.maketrans("01", "10")
 
 
 def _int(value: Any, name: str, minimum: int) -> int:
@@ -100,21 +84,17 @@ class QAOACircuit:
         if not isinstance(self.hamiltonian, IsingHamiltonian):
             raise TypeError("hamiltonian must be an IsingHamiltonian")
         p = _int(self.p, "p", 1)
-        terms = self.hamiltonian.terms()
+        cost_gates = [("RZ" if len(wires) == 1 else "RZZ", wires, 0, 2 * coefficient)
+                      for wires, coefficient in self.hamiltonian.terms()]
+        mixer_gates = [("RX", (wire,), 1, 2.0) for wire in range(self.hamiltonian.n)]
+        layer_gates = cost_gates + mixer_gates
         types, wires, layers, rows = [], [], [], []
         for layer in range(p):
-            for term_wires, coefficient in terms:
+            for gate_type, gate_wires, parameter, scale in layer_gates:
                 row = np.zeros(2 * p)
-                row[2 * layer] = 2 * coefficient
-                types.append("RZ" if len(term_wires) == 1 else "RZZ")
-                wires.append(term_wires)
-                layers.append(layer)
-                rows.append(row)
-            for wire in range(self.hamiltonian.n):
-                row = np.zeros(2 * p)
-                row[2 * layer + 1] = 2.0
-                types.append("RX")
-                wires.append((wire,))
+                row[2 * layer + parameter] = scale
+                types.append(gate_type)
+                wires.append(gate_wires)
                 layers.append(layer)
                 rows.append(row)
         mapping = np.array(rows, dtype=np.float64)
@@ -311,7 +291,8 @@ class QAOAObjective:
         return probs / probs.sum()
 
     def probabilities(self, theta: NDArray[Any]) -> NDArray[np.float64]:
-        return self.probabilities_at(self.circuit.gate_angles(self.spec.validate_parameters(theta)))
+        shared_angles = self.spec.validate_parameters(theta)
+        return self.probabilities_at(self.circuit.parameter_map @ shared_angles)
 
     def exact_expectation(self, theta: NDArray[Any]) -> float:
         """Calculate the exact simulator expectation. This call executes a circuit."""
@@ -352,13 +333,9 @@ class QAOAObjective:
 
 # --------------------------------------------------------------------------- decoding
 
-def _complement(bits: str) -> str:
-    return bits.translate(str.maketrans("01", "10"))
-
-
 def canonical_partition(bits: str) -> str:
     """Label-swap representative: the string and its complement name the same partition."""
-    return min(bits, _complement(bits))
+    return min(bits, bits.translate(_FLIP_BITS))
 
 
 @dataclass(frozen=True)
@@ -440,9 +417,10 @@ def decode_counts(counts: Mapping[str, int], graph: WeightedGraph, penalty: floa
     if shots == 0:
         raise ValueError("no samples to decode")
     keys = sorted(merged)
-    costs = np.atleast_1d(original_cost(graph, np.array([[int(b) for b in k] for k in keys]), penalty))
-    parts = tuple(SampledPartition(k, merged[k], float(c), is_valid_partition(np.array([int(b) for b in k])))
-                  for k, c in zip(keys, costs))
+    assignments = np.array([[int(bit) for bit in key] for key in keys])
+    costs = original_cost(graph, assignments, penalty)
+    parts = tuple(SampledPartition(key, merged[key], float(cost), "0" in key and "1" in key)
+                  for key, cost in zip(keys, costs))
     valid = [s for s in parts if s.valid]
     selected, tied = None, ()
     if valid:
@@ -535,6 +513,9 @@ def train_qaoa(trainer: QAOAObjective, *, parameters: NDArray[Any] | None = None
     _check_parameter_source(parameters, optimizer, budget, initial_parameters)
     if optimizer is None:
         return trainer.spec.validate_parameters(parameters), None, None
+    return _optimize_angles(trainer, optimizer, budget, initial_parameters)
+
+def _optimize_angles(trainer, optimizer, budget, initial_parameters):
     if trainer.noise is not None and trainer.noise.gate is not None:
         raise ValueError("gate-noise experiments require fixed parameters")
     run = run_optimizer(trainer.problem(), initial_parameters, config=optimizer, budget=budget)
@@ -580,8 +561,10 @@ def run_qaoa(graph: WeightedGraph, config: QAOAConfig = QAOAConfig(), *,
     circuit = trainer.circuit.to_dict()
     if noise is not None:
         circuit["execution"] = _execution_metadata(trainer.n, noise)
-    theta, run, failure = train_qaoa(trainer, parameters=parameters, optimizer=optimizer, budget=budget,
-                                     initial_parameters=initial_parameters)
+    if optimizer is None:
+        theta, run, failure = trainer.spec.validate_parameters(parameters), None, None
+    else:
+        theta, run, failure = _optimize_angles(trainer, optimizer, budget, initial_parameters)
     if failure is not None:
         failed = SolverResult(graph.sample_ids, None, "failed", reason=failure)
         return QAOARun(config, None, run, None, ResourceUsage(), None, circuit, failed)
@@ -644,41 +627,28 @@ def run_qaoa_experiment(
         parameters is None or not isinstance(parameter_source_run_id, str) or not parameter_source_run_id.strip()
     ):
         raise ValueError("parameter_source_run_id needs fixed parameters and a nonempty run ID")
-    names = parameter_names(config.p)
-    fixed = None if parameters is None else ObjectiveSpec("qaoa", names).validate_parameters(parameters)
-    initial = None if initial_parameters is None else ObjectiveSpec("qaoa", names).validate_parameters(initial_parameters)
+    parameter_spec = ObjectiveSpec("qaoa", parameter_names(config.p))
+    fixed = None if parameters is None else parameter_spec.validate_parameters(parameters)
+    initial = None if initial_parameters is None else parameter_spec.validate_parameters(initial_parameters)
     n = len(validate_representation(features).sample_ids)
     if n > EXACT_MAX_VERTICES:
         raise ValueError(f"QAOA uses one qubit per sample: at most {EXACT_MAX_VERTICES} samples, got {n}")
     _check_noise(noise, n)
     if optimizer is not None and noise is not None and noise.gate is not None:
         raise ValueError("gate-noise experiments require fixed parameters")
-    if scaling not in (None, "zscore", "range"):
-        raise ValueError("scaling must be None, zscore, or range")
-    if pca_components is not None and (type(pca_components) is not int or pca_components < 1):
-        raise ValueError("pca_components must be a positive integer or None")
-    runner = run_experiment
-    evaluation_options = {}
-    if evaluation_space is not None:
-        from .evaluation import run_evaluated_experiment
-
-        runner = run_evaluated_experiment
-        evaluation_options = {"evaluation_space": evaluation_space, "evaluation_labels": evaluation_labels}
-    elif evaluation_labels is not None:
-        raise ValueError("evaluation_labels require a shared evaluation_space")
+    representation_config = _representation_config(scaling, pca_components, None)
+    runner, evaluation_options = _experiment_runner(evaluation_space, evaluation_labels)
     metadata = None if representation_metadata is None else _json_copy(representation_metadata)
+    representation_config["input_metadata"] = metadata
     seeds = config.seeds()
     configuration = {
         "method": "qaoa_similarity_cut",
         "solver": {"name": "qaoa", "n_clusters": 2, "selection_policy": SELECTION_POLICY},
         "qaoa": config.to_dict(),
-        "representation": {"scaling": scaling, "pca_components": pca_components,
-                           "fit_population": ("selected_unlabeled_rows" if scaling is not None or pca_components is not None
-                                              else "no_new_fit"),
-                           "input_metadata": metadata},
+        "representation": representation_config,
         "graph": graph_config.to_dict(),
         "objective": {**objective_configuration(config.penalty), "optimizes_qaoa_objective": True},
-        "parameters": {"names": list(names), "mode": "fixed" if fixed is not None else "optimized",
+        "parameters": {"names": list(parameter_spec.parameter_names), "mode": "fixed" if fixed is not None else "optimized",
                        "fixed": None if fixed is None else fixed.tolist(),
                        "initial": None if initial is None else initial.tolist(),
                        "source_run_id": parameter_source_run_id},
@@ -702,11 +672,11 @@ def run_qaoa_experiment(
                                     statevector_backend=statevector_backend)
             details: dict[str, Any] = {"circuit": trainer.circuit.to_dict()}
             tracker.outputs["qaoa"] = details
-            theta, run, failure = train_qaoa(trainer, parameters=fixed, optimizer=optimizer, budget=budget,
-                                             initial_parameters=initial)
-            if run is None:
+            theta, run, failure = fixed, None, None
+            if optimizer is None:
                 tracker.record_usage("training", ResourceUsage())
             else:
+                theta, run, failure = _optimize_angles(trainer, optimizer, budget, initial)
                 details["optimizer_run"] = run.to_dict()
                 if run.accounting_complete:
                     tracker.record_optimizer(run.result)

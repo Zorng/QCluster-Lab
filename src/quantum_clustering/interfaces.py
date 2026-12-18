@@ -109,7 +109,12 @@ class ResourceUsage:
     def __add__(self, other: ResourceUsage) -> ResourceUsage:
         if not isinstance(other, ResourceUsage):
             return NotImplemented
-        return ResourceUsage(**{name: value + getattr(other, name) for name, value in asdict(self).items()})
+        return ResourceUsage(
+            objective_evaluations=self.objective_evaluations + other.objective_evaluations,
+            circuit_executions=self.circuit_executions + other.circuit_executions,
+            shots=self.shots + other.shots,
+            gradient_evaluations=self.gradient_evaluations + other.gradient_evaluations,
+        )
 
 
 @dataclass(frozen=True)
@@ -258,7 +263,7 @@ class SolverResult:
             object.__setattr__(self, "objective_value", _finite(self.objective_value, "objective_value"))
         object.__setattr__(self, "sample_ids", ids)
         object.__setattr__(self, "n_clusters", k)
-        if not self.valid and (not isinstance(self.reason, str) or not self.reason):
+        if not self.valid and self.reason is None:
             raise ValueError("invalid or failed solver output needs an explicit reason")
 
     @property

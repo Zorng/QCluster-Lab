@@ -52,7 +52,7 @@ def load_wdbc(path: str | Path) -> tuple[FeatureData, EvaluationLabels]:
             if len(row) != 32:
                 raise ValueError(f"Row {line}: expected 32 fields, got {len(row)}")
             sample_id, label = row[:2]
-            if not sample_id or sample_id != sample_id.strip() or not sample_id.isascii() or not sample_id.isdigit():
+            if not sample_id.isascii() or not sample_id.isdigit():
                 raise ValueError(f"Row {line}: invalid sample ID")
             if sample_id in seen:
                 raise ValueError(f"Row {line}: duplicate sample ID {sample_id}")
@@ -81,4 +81,27 @@ def select_subset(data: FeatureData, n_samples: int, seed: int) -> FeatureData:
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be an integer")
     indices = sorted(random.Random(seed).sample(range(len(data.sample_ids)), n_samples))
-    return FeatureData(tuple(data.sample_ids[i] for i in indices), data.feature_names, data.X[indices].copy())
+    sample_ids = tuple(data.sample_ids[i] for i in indices)
+    # Selecting rows with a list of indices already creates a separate NumPy array.
+    return FeatureData(sample_ids, data.feature_names, data.X[indices])
+
+
+def select_features(data: FeatureData, feature_names: list[str] | tuple[str, ...] | None = None) -> FeatureData:
+    """Select named columns in source order, keeping every sample and its ID."""
+    if feature_names is None:
+        return data
+    if not isinstance(feature_names, (list, tuple)) or not feature_names:
+        raise ValueError("select at least one feature by name")
+    if any(not isinstance(name, str) for name in feature_names):
+        raise ValueError("feature names must be strings")
+    requested = set(feature_names)
+    if len(requested) != len(feature_names):
+        raise ValueError("duplicate feature names are not allowed")
+    unknown = requested.difference(data.feature_names)
+    if unknown:
+        raise ValueError(f"unknown feature names: {', '.join(sorted(unknown))}")
+    if len(requested) == len(data.feature_names):
+        return data
+    columns = [index for index, name in enumerate(data.feature_names) if name in requested]
+    names = tuple(data.feature_names[index] for index in columns)
+    return FeatureData(data.sample_ids, names, data.X[:, columns])

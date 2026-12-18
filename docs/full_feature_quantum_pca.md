@@ -8,4 +8,20 @@ For each of 243 tensor-product Pauli settings, fresh measurements are drawn and 
 
 `configs/full_feature_pca.json` fixes 12 phase bits, 1,048,576 discovery shots and 8,192 shots per tomography basis, with seeds 7, 42 and 101. Each successful fit uses 243 tomography settings plus discovery; shots rejected by postselection are counted. The mixture probabilities are evaluated exactly in the structured simulator and then sampled: these are simulated measurement settings, not Qiskit hardware executions. The QPE operator-array byte count is not peak process memory; memory is otherwise unmeasured. Wall-clock timing is simulator time. Classical data preparation, operator construction, postselection, reconstruction, and score projection must not be omitted from efficiency claims.
 
-With the dataset downloaded and notebook dependencies installed, execute `notebooks/20_full_feature_pca_comparison.ipynb` from the repository root. It writes ignored artifacts under `results/full_feature_pca/` and records run IDs, dataset hash, configuration, source hashes, Git status, seeds, fit parameters, readout counts, failures and numerical metrics. The code is an ideal simulation of one fixed input, not a noise or scaling experiment and not evidence of quantum advantage.
+## Run or replay the notebook
+
+Open [Notebook 20](../notebooks/20_full_feature_pca_comparison.ipynb) from the repository root or `notebooks/` with the project kernel. Preview and fresh execution use the local `data/raw/wdbc.data` file. The notebook keeps all 30 original features by default. To try a named panel, use these settings in the configuration cell.
+
+```python
+feature_names = ["mean_radius", "mean_texture", "mean_smoothness", "mean_symmetry"]
+retained_components = [2]
+mode = "preview"
+```
+
+Both PCA branches fit the same selected columns and the same 569 rows. The measured fitter requires at least two effective features after scaling and a retained count smaller than the effective feature count. For example, two input features allow one retained component. Captured variance is relative to the total variance of the selected panel, so percentages from different panels refer to different totals.
+
+- **Preview** shows the covariance and padded shapes, feature and phase qubits, and planned measurement work. These are estimates for the configured panel before sampling.
+- **Fresh** runs the configured comparison and writes a new `results/selected_feature_pca/study-*/comparison.json` with fit results, measured resources, failures, and provenance. This is the notebook’s fresh output location even when all 30 features are used.
+- **Saved** reads the `comparison.json` file set in `saved_result`. The default path is the historical `results/full_feature_pca/comparison.json`. Replay uses the recorded settings and results and requires no new simulation or raw WDBC file.
+
+The protocol measures representation agreement in ideal simulation. It provides no evidence of hardware performance or quantum speedup.

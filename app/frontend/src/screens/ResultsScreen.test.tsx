@@ -36,4 +36,23 @@ describe("noise comparison (#26: never a shift between different angles)", () =>
     expect(screen.queryByText(/only the noise differs/)).not.toBeInTheDocument();
     expect(screen.getByText(/Each run trained its own angles/)).toBeInTheDocument();
   });
+
+  it("refuses a noise-only shift when the same angles were run on different graphs", async () => {
+    const row = await showComparison((run) => {
+      const graph = run.record.outputs.graph as { weights: number[][] };
+      graph.weights[0][1] += 0.1;
+      graph.weights[1][0] += 0.1;
+    });
+    expect(row.getByText("not comparable: different or missing graph data")).toBeInTheDocument();
+    expect(screen.queryByText(/only the noise differs/)).not.toBeInTheDocument();
+  });
+
+  it("uses the same setup-inclusive runtime in the chart and table", async () => {
+    await showComparison((run) => {
+      Object.assign(run.record.timing, { end_to_end_seconds: 4, measured_pipeline_seconds: 1 });
+    });
+    expect(screen.getByRole("img", { name: /Time, QAOA.*Readout noise.*4\.00 s/ })).toBeInTheDocument();
+    const row = screen.getByRole("rowheader", { name: "Time" }).closest("tr")!;
+    expect(within(row).getByText("4.00 s")).toBeInTheDocument();
+  });
 });

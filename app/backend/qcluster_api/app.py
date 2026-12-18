@@ -268,12 +268,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         refuse_study_only(body)                      # a capability answer comes before any data question
         dataset_source(body.dataset_id)
         try:
-            features, _, _ = datasets.load(body.dataset_id)
+            features, _, checksum = datasets.load(body.dataset_id)
         except (OSError, ValueError) as exc:
             raise ApiError(422, "dataset_invalid", f"Dataset {body.dataset_id} cannot be loaded: {exc}",
                            field="dataset_id") from exc
+        qpca = body.preprocessing.quantum_pca
+        constant = contract.constant_feature_names(features) if qpca and qpca.preset == contract.QUANTUM_PCA_SELECTED_PRESET else []
         plan = plan_runs(body, dataset_features=list(features.feature_names), n_rows=len(features.sample_ids),
-                         noise_models=noise_models, quantum_pca_preset=quantum_preset)
+                         noise_models=noise_models, quantum_pca_preset=quantum_preset, constant_features=constant)
+        plan.shared["dataset_sha256"] = checksum
         response = store.reserve(idempotency_key, body_hash, plan)
         worker.submit(plan)
         # The token is derived, never stored: a retry with the same key gets the same one back.

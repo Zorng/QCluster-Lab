@@ -161,8 +161,8 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         {r.failure_reason && <p role="alert" className="reason text-sm text-destructive">Failure: {r.failure_reason}</p>}
         <p className="text-sm">{executionLabel(run)}</p>
         {run.representation_fit && (
-          <p className="text-sm">Representation: quantum-assisted PCA, simulated measurement on the full dataset; its cost is
-            charged once to fit <code className={mono}>{run.representation_fit.representation_id}</code>, not to this run.</p>
+          <p className="text-sm">{run.representation_fit.branch === "classical" ? "Classical PCA" : "Quantum-assisted PCA"} fit{" "}
+            <code className={mono}>{run.representation_fit.representation_id}</code> has separate timing.</p>
         )}
         <p className={`text-sm ${muted}`}>
           Run <code className={mono}>{r.run_id}</code>
@@ -245,13 +245,13 @@ function RunDetail({ api, run, onOpen }: { api: ApiClient; run: RunEnvelope; onO
         {noise && (
           <TabsContent value="noise" forceMount className={tabContent}>
             <Section title="Noise model" id="noise-title"
-              description="Simulated noise at frozen angles: differences come from noise alone.">
+              description={parameters?.mode === "fixed" ? "Noise applied at frozen angles." : "Noise applies during training and final sampling."}>
               <div className="space-y-5 text-sm">
                 {parameters?.source_run_id && (
                   <p>Angles copied from{" "}
                     <button type="button" className="press font-mono text-xs text-primary underline underline-offset-2" onClick={() => onOpen([parameters.source_run_id!])}>
                       {shortId(parameters.source_run_id)}
-                    </button>{" "}<span className={muted}>(optimized under ideal simulation)</span></p>
+                    </button></p>
                 )}
                 <div>
                   <h3 className="font-medium">Gate noise</h3>
@@ -386,6 +386,9 @@ function RepresentationView({ fit }: { fit: RepresentationFit }) {
           <p className="mt-2 font-mono text-xs">{fit.feature_order.join(", ")}</p>
         </details>
       )}
+      {fit.feature_panel && <p className="mt-3 text-sm text-muted-foreground">
+        Planned fit: {fit.feature_panel.feature_register_qubits} feature qubits · {fit.feature_panel.phase_estimation_qubits} phase qubits ·{" "}
+        {fit.feature_panel.planned_total_shots.toLocaleString("en-US")} shots.</p>}
     </Section>
   );
 }
@@ -440,33 +443,51 @@ const COMPARISON_ROWS: Row[] = [
 
 const exactOf = (run: RunEnvelope) => run.record.outputs.qaoa?.exact_probability_expectation?.value ?? null;
 
-/** Extra rows when the set is a paired noise study: each condition against the ideal run at the same angles. */
 /** The angles a QAOA run actually sampled with (frozen, or what its optimizer ended on). */
 const anglesOf = (run: RunEnvelope) => run.record.outputs.qaoa?.parameters
   ?? (run.record.configuration.parameters?.mode === "fixed" ? run.record.configuration.parameters.fixed : null);
-const sameAngles = (a: RunEnvelope, b: RunEnvelope) => {
-  const [x, y] = [anglesOf(a), anglesOf(b)];
-  return !!x && !!y && x.length === y.length && x.every((v, i) => v === y[i]);
-};
 
-/** Paired: every QAOA run used frozen angles, and the same ones, so only the noise differs. */
-function isPaired(runs: RunEnvelope[]): boolean {
-  const qaoa = runs.filter((r) => r.method === "qaoa");
-  return qaoa.length > 1 && qaoa.every((r) => r.record.configuration.parameters?.mode === "fixed" && sameAngles(r, qaoa[0]));
+function noisePairReason(noisy: RunEnvelope, ideal: RunEnvelope): string | null {
+  const [left, right] = [noisy.record, ideal.record];
+  const [angles, reference] = [anglesOf(noisy), anglesOf(ideal)];
+  if (!angles?.length || !reference || angles.length !== reference.length || angles.some((value, i) => value !== reference[i])) {
+    return "different angles";
+  }
+  const source = left.configuration.parameters?.source_run_id ?? null;
+  const idealSource = right.configuration.parameters?.source_run_id ?? null;
+  if (left.configuration.parameters?.mode !== "fixed"
+      || (right.configuration.parameters?.mode !== "fixed" && source !== ideal.run_id)
+      || (source !== ideal.run_id && source !== idealSource)) return "different angle sources";
+
+  const sameArray = (a: unknown, b: unknown) => Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b);
+  const shape = (run: RunEnvelope) => run.record.configuration.qaoa as { p?: number; penalty?: number; final_shots?: number } | undefined;
+  const objective = (run: RunEnvelope) => run.record.configuration.objective as Record<string, unknown> | undefined;
+  const graph = (run: RunEnvelope) => run.record.outputs.graph as { sample_ids?: string[]; weights?: number[][] } | undefined;
+  const a = shape(noisy), b = shape(ideal);
+  if (!a?.p || a.penalty == null || a.p !== b?.p || a.penalty !== b.penalty
+      || !objective(noisy)?.name || ["name", "version", "direction", "formula", "constants"].some(
+        (key) => objective(noisy)?.[key] !== objective(ideal)?.[key])) return "different objectives or circuit depths";
+  if (left.dataset.id !== right.dataset.id || left.dataset.sha256 !== right.dataset.sha256
+      || !sameArray(left.sample_ids, right.sample_ids)
+      || !sameArray(graph(noisy)?.sample_ids, left.sample_ids)
+      || !sameArray(graph(ideal)?.sample_ids, right.sample_ids)
+      || !sameArray(graph(noisy)?.weights, graph(ideal)?.weights)) return "different or missing graph data";
+  if (left.dataset.selection?.seed !== right.dataset.selection?.seed || left.seeds.final_sampling !== right.seeds.final_sampling
+      || a.final_shots !== b.final_shots) return "different sampling settings";
+  return null;
 }
 
 /** Extra rows when QAOA runs differ in noise. A shift from ideal is shown only between runs at the same angles. */
-function noiseRows(runs: RunEnvelope[]): Row[] {
-  const qaoa = runs.filter((r) => r.method === "qaoa");
-  if (!qaoa.some((r) => noiseOf(r) !== "ideal")) return [];
-  const idealAt = (run: RunEnvelope) => qaoa.find((r) => noiseOf(r) === "ideal" && sameAngles(r, run));
+function noiseRows(pairs: Map<string, { ideal?: RunEnvelope; reason: string }>): Row[] {
+  if (!pairs.size) return [];
   return [
     { label: "Angles", render: (run) => run.method !== "qaoa" ? "—" : run.record.configuration.parameters?.mode === "fixed" ? "frozen" : "optimized" },
     { label: "Exact expected cost (under its own noise)", emphasis: true, render: (run) => <CounterValue value={exactOf(run)} emptyText="—" /> },
     { label: "Shift from ideal at the same angles", emphasis: true, render: (run) => {
       if (run.method !== "qaoa" || noiseOf(run) === "ideal") return "—";
-      const ideal = idealAt(run);
-      if (!ideal) return <span className="text-muted-foreground">not comparable: different angles</span>;
+      const pair = pairs.get(run.run_id);
+      const ideal = pair?.ideal;
+      if (!ideal) return <span className="text-muted-foreground">not comparable: {pair?.reason}</span>;
       const [a, b] = [exactOf(run), exactOf(ideal)];
       if (a === null || b === null) return "—";
       const d = a - b;
@@ -497,7 +518,6 @@ function runLabel(run: RunEnvelope): { label: string; sublabel?: string } {
 export function RunCharts({ runs, series, legend }: { runs: RunEnvelope[]; series?: (run: RunEnvelope) => number; legend?: string[] }) {
   const bar = (run: RunEnvelope, value: number | null | undefined, reason?: string | null): Bar => ({
     key: run.run_id, ...runLabel(run), value: value ?? null, reason: reason ?? (value == null ? "not reported" : null), series: series?.(run) });
-  const seconds = (run: RunEnvelope) => (run.record.timing as { measured_pipeline_seconds?: number | null }).measured_pipeline_seconds ?? run.record.timing.end_to_end_seconds;
   return (
     <Section title="At a glance" id="charts-title" description="Each chart has its own scale. Exact values are in the table below; hover or focus a bar for its value.">
       {legend && <div className="mb-3"><SeriesLegend names={legend} /></div>}
@@ -506,8 +526,8 @@ export function RunCharts({ runs, series, legend }: { runs: RunEnvelope[]; serie
           bars={runs.map((r) => bar(r, r.record.metrics.silhouette?.value, r.record.metrics.silhouette?.reason))} />
         <MetricChart title="ARI" note="Agreement with the diagnoses, scored after clustering (1 = perfect, 0 = chance)" kind="score"
           bars={runs.map((r) => bar(r, r.record.metrics.ari?.value, r.record.metrics.ari?.reason))} />
-        <MetricChart title="Time" note="Preprocessing to partition (simulator time for QAOA)" kind="seconds"
-          bars={runs.map((r) => bar(r, seconds(r)))} />
+        <MetricChart title="Time" note="Time to partition, including setup attributed to the run" kind="seconds"
+          bars={runs.map((r) => bar(r, r.record.timing.end_to_end_seconds))} />
         <MetricChart title="Shots" note="Quantum measurements; classical methods use none" kind="count"
           bars={runs.map((r) => bar(r, r.record.resources.total.shots ?? (r.method === "qaoa" ? null : 0)))} />
       </div>
@@ -518,8 +538,23 @@ export function RunCharts({ runs, series, legend }: { runs: RunEnvelope[]; serie
 function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen: (ids: string[]) => void }) {
   // K-Means, then spectral clustering, then QAOA (stable within a method).
   const runs = [...given].sort((a, b) => rank(a.method) - rank(b.method));
-  const extra = noiseRows(runs);
-  const paired = extra.length > 0 && isPaired(runs);
+  const ideals = runs.filter((run) => noiseOf(run) === "ideal" && run.state === "completed");
+  const pairs = new Map<string, { ideal?: RunEnvelope; reason: string }>();
+  for (const run of runs) {
+    if (!noiseOf(run) || noiseOf(run) === "ideal") continue;
+    let reason = "no ideal reference in this comparison";
+    for (const ideal of ideals) {
+      const mismatch = noisePairReason(run, ideal);
+      if (mismatch === null) {
+        pairs.set(run.run_id, { ideal, reason: "" });
+        break;
+      }
+      reason = mismatch;
+    }
+    if (!pairs.has(run.run_id)) pairs.set(run.run_id, { reason });
+  }
+  const extra = noiseRows(pairs);
+  const paired = pairs.size > 0 && [...pairs.values()].every((pair) => pair.ideal);
   // When runs differ in noise, what noise changes comes first; the clustering rows follow.
   const rows = extra.length
     ? [COMPARISON_ROWS[0], ...extra.filter((r) => r.emphasis), ...COMPARISON_ROWS.slice(1), ...extra.filter((r) => !r.emphasis)]
@@ -529,9 +564,11 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
     <RunCharts runs={runs} />
     <Section title="Comparison" id="comparison-title"
       description={paired
-        ? "Same subset, seed and frozen angles: only the noise differs."
+        ? "For each matched ideal reference, only the noise differs."
         : extra.length
-          ? "Each run trained its own angles, so differences mix noise with training."
+          ? runs.some((run) => noiseOf(run) && noiseOf(run) !== "ideal" && run.record.configuration.parameters?.mode === "optimized")
+            ? "Each run trained its own angles where optimization was enabled. A noise-only shift requires a matched ideal reference."
+            : "A noise-only shift requires a matched ideal reference."
           : "One column per run, same subset. Never averaged."}>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">

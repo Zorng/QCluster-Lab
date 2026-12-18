@@ -12,12 +12,12 @@ from uuid import uuid4
 
 import numpy as np
 
-from .data import FeatureData, load_wdbc, select_subset
-from .experiments import prepare_representation
+from .data import FeatureData
 from .graphs import GraphConfig, build_similarity_graph
 from .interfaces import ResourceUsage
 from .noise import GateNoise, QAOANoise
-from .run_records import code_provenance, feature_identity, load_run, software_versions
+from .noise_study import _SOURCE_FIELDS, _find_frozen_record, _rebuild_wdbc_inputs
+from .run_records import code_provenance, feature_identity, software_versions
 from .zne import ZNEConfig, run_zne_diagnostic
 
 
@@ -32,13 +32,7 @@ def _fixture(protocol):
 
 def _wdbc(root, source_dir, protocol):
     target = protocol["wdbc_source"]
-    fields = ("phase", "condition", "subset_seed", "repeat", "optimizer")
-    with (source_dir / "attempts.csv").open(encoding="utf-8", newline="") as handle:
-        matching = [row for row in csv.DictReader(handle) if all(row[field] == str(target[field]) for field in fields)]
-    if len(matching) != 1:
-        raise ValueError("expected exactly one matching #48 source attempt")
-    source_file = source_dir / "runs" / matching[0]["run_id"] / "record.json"
-    source = load_run(source_file)
+    source_file, source = _find_frozen_record(source_dir, target, mismatch="expected exactly one matching #48 source attempt")
     config = source["configuration"]
     qaoa = config["qaoa"]
     source_dataset = source["dataset"]
@@ -50,21 +44,12 @@ def _wdbc(root, source_dir, protocol):
     path = root / target["path"]
     if target["sha256"] != source_dataset["sha256"] or sha256(path.read_bytes()).hexdigest() != target["sha256"]:
         raise ValueError("WDBC checksum differs from the frozen source")
-    features, _ = load_wdbc(path)
-    subset = select_subset(features, selection["n_samples"], selection["seed"])
-    if list(subset.sample_ids) != source["sample_ids"] or feature_identity(subset)["input_sha256"] != source_dataset["input_sha256"]:
-        raise ValueError("the replay IDs or feature values differ from the #48 source")
-    preprocessing = config["representation"]
-    representation, fit = prepare_representation(
-        subset, scaling=preprocessing["scaling"], pca_components=preprocessing["pca_components"],
-        input_metadata=preprocessing["input_metadata"],
-    )
-    graph = build_similarity_graph(representation, GraphConfig(**config["graph"]), representation_metadata=fit)
+    _, _, graph = _rebuild_wdbc_inputs(path, source, mismatch="the replay IDs or feature values differ from the #48 source")
     if not np.allclose(graph.weights, source["outputs"]["graph"]["weights"], rtol=0,
                        atol=protocol["probability_absolute_tolerance"]):
         raise ValueError("the reconstructed graph differs from the #48 source")
     provenance = {"kind": "issue_48_run", "run_id": source["run_id"], "record_sha256": sha256(source_file.read_bytes()).hexdigest(),
-                  "code": source["code"], **{field: target[field] for field in fields}}
+                  "code": source["code"], **{field: target[field] for field in _SOURCE_FIELDS}}
     return {"graph": graph, "parameters": source["outputs"]["qaoa"]["parameters"], "p": qaoa["p"],
             "penalty": qaoa["penalty"], "dataset": {**source_dataset, "sample_ids": source["sample_ids"]},
             "parameter_source": provenance}
