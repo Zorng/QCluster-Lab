@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.git/
+frontend-src/node_modules/
+frontend-src/dist/

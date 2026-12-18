@@ -41,6 +41,12 @@ Settings (environment variables, all optional):
 | `QCLUSTER_WDBC_PATH` | the path in `configs/end_to_end_comparison.json` | The prepared WDBC file |
 | `QCLUSTER_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Origins allowed to call the API (the Vite dev server) |
 | `QCLUSTER_PROJECT_ROOT` | the repository | Where `configs/` is read from |
+| `QCLUSTER_JOB_SECRET` | a file in the results folder | Secret the job tokens are derived from; set it where instances share no disk |
+
+The frontend is hosted on a Hugging Face Space (see [deploy/huggingface/README.md](../../deploy/huggingface/README.md)).
+When the API runs elsewhere (currently a teammate's machine, exposed through a tunnel), build the frontend
+with `VITE_API_BASE` set to the tunnel's HTTPS address plus `/api/v1`, and add the Space's origin to
+`QCLUSTER_CORS_ORIGINS`. If the tunnel address changes, rebuild the frontend.
 
 ## Saved notebook studies (#65)
 
