@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Atom, Gauge, Network, Sparkles } from "lucide-react";
+import { Gauge, Sparkles } from "lucide-react";
 import { NOISE_CONDITIONS, type ApiClient, type Capabilities, type MethodId, type NoiseCondition, type RunEnvelope } from "../api/types";
-import { FieldError, NumberField, Section, inputClass } from "../components/common";
+import { FieldError, NumberField, Section, choiceClass, inputClass } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { METHOD_LABELS, describeError } from "../state/format";
@@ -18,14 +18,12 @@ interface Props {
 }
 
 type Group = "graph" | "kmeans" | "qaoa";
-const PRESET_ICONS: Record<PresetId, typeof Atom> = { classical: Network, small_qaoa: Atom, noise_study: Gauge };
 const NOISE_HELP: Record<NoiseCondition, string> = {
   ideal: "Statevector simulation, no noise",
   gate: "Depolarization after every executed gate",
   readout: "Measurement errors from IBM ibm_boston calibration",
   gate_and_readout: "Both models together",
 };
-const checkRow = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
 
 export function ExperimentScreen({ api, capabilities, form, errors, onChange }: Props) {
   const methodOption = (id: MethodId) => capabilities?.options.find((o) => o.area === "method" && o.id === id);
@@ -92,19 +90,16 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
   };
 
   return (
-    <div className="space-y-5">
-      <Section title="Preset" id="preset-title" description="Start from a prepared setup, then adjust anything below.">
+    <div>
+      <Section title="Preset" id="preset-title">
         <div className="grid gap-3 md:grid-cols-3">
-          {(Object.keys(PRESETS) as PresetId[]).map((id) => {
-            const Icon = PRESET_ICONS[id];
-            return (
-              <button key={id} type="button" onClick={() => onChange(applyPreset(form, id, capabilities))}
-                className="press flex items-start gap-3 rounded-lg border p-4 text-left hover:border-primary/50 hover:bg-muted/50">
-                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary text-secondary-foreground"><Icon className="size-4" aria-hidden="true" /></span>
-                <span><strong className="block text-sm">{PRESETS[id].label}</strong><span className="text-sm text-muted-foreground">{PRESETS[id].description}</span></span>
-              </button>
-            );
-          })}
+          {(Object.keys(PRESETS) as PresetId[]).map((id) => (
+            <div key={id} className="min-w-0">
+              <Button type="button" variant="outline" onClick={() => onChange(applyPreset(form, id, capabilities))}
+                className="w-full">{PRESETS[id].label}</Button>
+              <p className="mt-1 text-xs text-muted-foreground">{PRESETS[id].description}</p>
+            </div>
+          ))}
         </div>
       </Section>
 
@@ -132,7 +127,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
               const supported = option?.status === "supported";
               const checked = form.methods[id];
               return (
-                <label key={id} className={checkRow}>
+                <label key={id} className={choiceClass}>
                   {/* An unsupported method can always be unticked, never ticked. */}
                   <input type="checkbox" className="mt-1 size-4 accent-primary" checked={checked} disabled={!supported && !checked}
                     onChange={(e) => set("methods", { ...form.methods, [id]: e.target.checked })} />
@@ -170,13 +165,13 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
       </Section>
 
       {form.methods.qaoa && (
-        <Section title="QAOA condition" id="qaoa-title" description="Choose one. To compare against noise-free results, use the ZNE tab of a finished run.">
+        <Section title="QAOA condition" id="qaoa-title" description="Choose one execution condition. Eligible completed QAOA runs also support ZNE diagnostics.">
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="sr-only">Noise condition</legend>
             {NOISE_CONDITIONS.map((c) => {
               const supported = noiseSupported(capabilities, c);
               return (
-                <label key={c} className={checkRow}>
+                <label key={c} className={choiceClass}>
                   <input type="radio" name="qaoa-condition" className="mt-1 size-4 accent-primary" checked={q.conditions[c]} disabled={!supported && !q.conditions[c]}
                     onChange={() => setIn("qaoa", "conditions")({ ideal: false, gate: false, readout: false, gate_and_readout: false, [c]: true })} />
                   <span className="text-sm"><span className="block font-medium">{NOISE_LABELS[c]}</span>
@@ -191,7 +186,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
             <legend className="mb-1 text-sm font-medium">Angles</legend>
             <div className="flex flex-wrap gap-2">
               {([["optimize", "Optimize"], ["frozen", "Frozen angles"]] as const).map(([value, label]) => (
-                <label key={value} className={cn(checkRow, "py-2")}>
+                <label key={value} className={choiceClass}>
                   <input type="radio" name="angles" className="mt-0.5 size-4 accent-primary" checked={q.angles === value} onChange={() => setIn("qaoa", "angles")(value)} />
                   <span className="text-sm font-medium">{label}</span>
                 </label>
@@ -199,12 +194,12 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
             </div>
             <FieldError id="angles-error" message={errors.qaoaAngles} />
             {q.angles === "optimize" && (
-              <fieldset className="space-y-2 rounded-lg bg-muted/50 p-3">
+              <fieldset className="space-y-2 border-t pt-3">
                 <legend className="sr-only">Optimizers</legend>
                 <p className="text-sm font-medium">Optimizers <span className="font-normal text-muted-foreground">(one run each, compared side by side)</span></p>
                 <div className="flex flex-wrap gap-2">
                   {(methodOption("qaoa")?.optimizers ?? ["cobyla"]).map((o) => (
-                    <label key={o} className={cn(checkRow, "py-2")}>
+                    <label key={o} className={choiceClass}>
                       <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={q.optimizers.includes(o as Optimizer)}
                         onChange={(e) => setIn("qaoa", "optimizers")(e.target.checked
                           ? [...q.optimizers, o as Optimizer] : q.optimizers.filter((x) => x !== o))} />
@@ -216,7 +211,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
               </fieldset>
             )}
             {q.angles === "frozen" && (
-              <div className="space-y-3 rounded-lg bg-muted/50 p-3">
+              <div className="space-y-3 border-t pt-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <Button type="button" variant="outline" size="sm" className="press h-auto min-h-8 whitespace-normal py-1.5 text-left" onClick={() => void useLatestAngles()}>
                     <Sparkles className="size-4" aria-hidden="true" />Use angles from the latest optimized QAOA run
@@ -244,7 +239,7 @@ export function ExperimentScreen({ api, capabilities, form, errors, onChange }: 
         </Section>
       )}
 
-      <details className="group rounded-xl border bg-card p-5 shadow-xs">
+      <details className="group border-t p-4 md:p-5">
         <summary className="cursor-pointer text-base font-semibold tracking-tight">Advanced settings</summary>
         <div className="mt-4 space-y-5">
           {usesGraph && (
@@ -329,7 +324,7 @@ export function RunBar({ form, errors, capabilities, submitting, submitError, on
   const blockers = [...new Set(Object.values(errors).filter(Boolean) as string[])];
   const noiseLimitBlocks = /noise supports up to/i.test(errors.nSamples ?? "");
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card p-3 shadow-sm">
+    <div className="flex flex-wrap items-center justify-end gap-3 border-t p-4">
       {submitError && <p role="alert" className="reason mr-auto text-sm text-destructive">Submission failed: {submitError}</p>}
       {!valid && (
         <div id="run-blocked" className="mr-auto min-w-0 space-y-1 text-sm">

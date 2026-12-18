@@ -21,7 +21,7 @@ function Indicator({ label, icon, tone, children }: { label: string; icon: React
   return (
     <div ref={ref} className="relative">
       <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}
-        className={cn("press inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium", tone)}>
+        className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-muted", tone)}>
         {icon}{label}<Info className={cn("size-3.5 opacity-60 transition-opacity", open && "opacity-100")} aria-hidden="true" />
       </button>
       {open && (
@@ -35,12 +35,12 @@ function Indicator({ label, icon, tone, children }: { label: string; icon: React
 
 export function ModeIndicator({ mode }: { mode: "fixture" | "live" }) {
   return mode === "live" ? (
-    <Indicator label="Live" tone="border-success/40 bg-success/10 text-success" icon={<Server className="size-3.5" aria-hidden="true" />}>
+    <Indicator label="Live" tone="text-success" icon={<Server className="size-3.5" aria-hidden="true" />}>
       <p><strong>Runs execute on the backend.</strong> Each run goes through the Python package on the server and is
         saved there as a run record you can download.</p>
     </Indicator>
   ) : (
-    <Indicator label="Fixture" tone="border-highlight/40 bg-accent text-accent-foreground" icon={<Database className="size-3.5" aria-hidden="true" />}>
+    <Indicator label="Fixture" tone="text-warning" icon={<Database className="size-3.5" aria-hidden="true" />}>
       <p><strong>Nothing is executed.</strong> Submissions are checked and serialized, then saved example records from
         the real pipeline are replayed (WDBC subsets, ideal and noisy simulation). Each results page shows the settings
         the record was really produced with.</p>
@@ -50,7 +50,7 @@ export function ModeIndicator({ mode }: { mode: "fixture" | "live" }) {
 
 export function SimulationIndicator() {
   return (
-    <Indicator label="Simulation" tone="border-border bg-secondary text-secondary-foreground" icon={<Cpu className="size-3.5" aria-hidden="true" />}>
+    <Indicator label="Simulation" tone="text-muted-foreground" icon={<Cpu className="size-3.5" aria-hidden="true" />}>
       <p><strong>No quantum hardware.</strong> QAOA circuits and quantum-assisted PCA run on a simulator, ideal or with the
         declared noise model. Times are simulator times, not hardware times.</p>
     </Indicator>

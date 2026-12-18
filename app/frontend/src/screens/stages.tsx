@@ -1,7 +1,7 @@
 // The configurable stages of the experiment pipeline that were the Features screen: feature choice
 // (Data), scaling (Preprocessing) and reduction (Representation). Navigation lives in the wizard.
 import type { Capabilities, DatasetValidation } from "../api/types";
-import { FieldError, NumberField, Section, inputClass } from "../components/common";
+import { FieldError, NumberField, Section, choiceClass, inputClass } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { humanReason } from "../state/format";
@@ -16,7 +16,6 @@ interface StageProps {
 }
 
 const GROUP_NAMES: Record<string, string> = { mean: "Mean", se: "Standard error", worst: "Worst" };
-const radioRow = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60";
 
 export function FeatureSelection({ validation, form, errors, onChange }: StageProps) {
   const all = validation.features.map((f) => f.name);
@@ -25,7 +24,6 @@ export function FeatureSelection({ validation, form, errors, onChange }: StagePr
     onChange({ ...form, features: on ? all.filter((f) => f === name || form.features.includes(f)) : form.features.filter((f) => f !== name) });
   return (
     <Section title={`Features (${form.features.length} of ${all.length} selected)`} id="features-title"
-      description="The diagnosis is not offered: it is the answer key, used only to score results afterwards."
       actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="press" onClick={() => onChange({ ...form, features: [...all] })}>Select all</Button>
@@ -34,11 +32,11 @@ export function FeatureSelection({ validation, form, errors, onChange }: StagePr
       }>
       <div className="grid gap-4 lg:grid-cols-3">
         {groups.map((group) => (
-          <fieldset key={group} className="rounded-lg border p-3">
-            <legend className="px-1 text-sm font-medium">{GROUP_NAMES[group] ?? group}</legend>
+          <fieldset key={group} className="min-w-0">
+            <legend className="mb-2 text-sm font-medium">{GROUP_NAMES[group] ?? group}</legend>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 lg:grid-cols-1 xl:grid-cols-2">
               {validation.features.filter((f) => f.group === group).map((f) => (
-                <label key={f.name} className="flex cursor-pointer items-center gap-2 text-sm">
+                <label key={f.name} className="flex cursor-pointer items-center gap-2 py-0.5 text-sm">
                   <input type="checkbox" className="size-4 accent-primary" checked={form.features.includes(f.name)}
                     onChange={(e) => toggle(f.name, e.target.checked)} />
                   {humanReason(f.name.replace(`${group}_`, ""))}
@@ -59,7 +57,7 @@ export function ScalingStage({ form, onChange }: StageProps) {
       <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="sr-only">Scaling</legend>
         {(["zscore", "range"] as const).map((s) => (
-          <label key={s} className={radioRow}>
+          <label key={s} className={choiceClass}>
             <input type="radio" name="scaling" className="mt-1 size-4 accent-primary" checked={form.scaling === s} onChange={() => onChange({ ...form, scaling: s })} />
             <span className="text-sm">{s === "zscore" ? "z-score (mean 0, standard deviation 1)" : "range (centered, divided by max − min)"}</span>
           </label>
@@ -81,14 +79,14 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
   const featureQubits = effective >= 2 ? Math.ceil(Math.log2(effective)) : null;
   const tomography = named ? (featureQubits === null ? null : 3 ** featureQubits) : preset?.tomography_settings;
   return (
-    <Section title="Representation" id="representation-title">
+    <Section title="Method" id="representation-title">
       <fieldset className="space-y-2">
         <legend className="sr-only">Reduction</legend>
-        <label className={radioRow}>
+        <label className={choiceClass}>
           <input type="radio" name="reduction" className="mt-1 size-4 accent-primary" checked={form.reduction === "none"} onChange={() => onChange({ ...form, reduction: "none" })} />
           <span className="text-sm font-medium">Scaled features</span>
         </label>
-        <label className={radioRow}>
+        <label className={choiceClass}>
           <input type="radio" name="reduction" className="mt-1 size-4 accent-primary" checked={form.reduction === "pca"} onChange={() => onChange({ ...form, reduction: "pca" })} />
           <span className="text-sm"><span className="block font-medium">Classical PCA</span>
             <span className="text-muted-foreground">Fits the selected columns on the clustered subset.</span></span>
@@ -101,7 +99,7 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
           ["quantum_pca", "Quantum-assisted PCA"],
           ["compare_pca", "Compare classical and quantum-assisted PCA"],
         ] as const).map(([reduction, label]) => (reduction === "quantum_pca" || supported) && (
-          <label key={reduction} className={cn(radioRow, !supported && "cursor-not-allowed opacity-60")}>
+          <label key={reduction} className={cn(choiceClass, !supported && "cursor-not-allowed opacity-60")}>
             <input type="radio" name="reduction" className="mt-1 size-4 accent-primary" checked={form.reduction === reduction}
               disabled={!supported} aria-describedby={!supported ? "qpca-reason" : undefined}
               onChange={() => onChange({ ...form, reduction,
@@ -111,7 +109,7 @@ export function RepresentationStage({ validation, capabilities, form, errors, on
         ))}
         {!supported && <p className="text-sm text-muted-foreground" id="qpca-reason">{option?.reason ?? "Quantum-assisted PCA is unavailable."}</p>}
         {usesQuantumPreset(form) && (
-          <div className="space-y-3 rounded-lg bg-muted/50 p-3 text-sm">
+          <div className="space-y-3 border-t pt-3 text-sm">
             <div className="flex flex-wrap gap-3">
               <label className="flex min-w-36 flex-col gap-1.5 font-medium">Retained dimensions
                 <select className={inputClass} value={components.includes(form.pcaComponents) ? form.pcaComponents : ""}

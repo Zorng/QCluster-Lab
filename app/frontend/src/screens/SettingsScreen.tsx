@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NumberField, Section, inputClass } from "../components/common";
+import { NumberField, Section, choiceClass, inputClass } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DEFAULT_SETTINGS, runDefaultErrors, type DisplaySettings, type RunDefaults, type Settings } from "../state/settings";
@@ -9,8 +9,6 @@ interface Props {
   onChange: (next: Settings) => void;
 }
 
-const radioRow = "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors has-[:checked]:border-primary has-[:checked]:bg-secondary/60 hover:bg-muted/60";
-
 function Choice<T extends string | number>({ legend, name, value, options, onChange }: {
   legend: string; name: string; value: T; options: [T, string][]; onChange: (v: T) => void;
 }) {
@@ -19,7 +17,7 @@ function Choice<T extends string | number>({ legend, name, value, options, onCha
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map(([v, label]) => (
-          <label key={String(v)} className={radioRow}>
+          <label key={String(v)} className={cn(choiceClass, "items-center text-sm")}>
             <input type="radio" name={name} className="size-4 accent-primary" checked={value === v} onChange={() => onChange(v)} />
             {label}
           </label>

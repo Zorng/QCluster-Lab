@@ -340,7 +340,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
       <nav aria-label="Main" className="space-y-0.5 p-2">
         {NAV.map((item) => (
           <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => goNav(item.id)}
-            className={cn("press flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm",
+            className={cn("press flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm",
               view === item.id ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
             <item.icon className="size-4" aria-hidden="true" /><span>{item.label}</span>
           </button>
@@ -348,7 +348,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
       </nav>
       {experiments.length > 0 && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <div className="px-3 pb-1.5 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent experiments</div>
+          <div className="px-3 pb-1.5 pt-3 text-xs font-medium text-muted-foreground">Recent experiments</div>
           <ul className="space-y-0.5" aria-label="Recent experiments">
             {experiments.slice(0, 6).map((entry) => (
               <li key={entry.comparison_id}>
@@ -366,8 +366,8 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
   );
 
   const brand = (
-    <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-      <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground"><Atom className="size-4" aria-hidden="true" /></span>
+    <div className="flex h-14 shrink-0 items-center gap-2 px-4">
+      <Atom className="size-5 text-primary" aria-hidden="true" />
       <span className="font-semibold">QCluster Lab</span>
     </div>
   );
@@ -383,13 +383,13 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
     <DiagnosticsContext.Provider value={diagnostics}>
     <div className="flex min-h-dvh">
       <a href="#main" className="absolute -top-12 left-2 z-50 rounded-md bg-card px-3 py-2 shadow focus:top-2">Skip to main content</a>
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-card md:flex" aria-label="Sidebar">
+      <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col border-r bg-card md:flex" aria-label="Sidebar">
         {brand}
         {sidebar}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card px-4 md:px-6">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
               <button type="button" className="press -ml-1 grid size-9 place-items-center rounded-md hover:bg-muted md:hidden" aria-label="Open menu">
@@ -414,7 +414,7 @@ export function App({ api: injected, pollIntervalMs = 800 }: { api?: ApiClient; 
           {view === "pipeline" && (
             <>
               <Stepper form={form} errors={errors} wizard={wizard} finished={wizard.submitted !== null} onOpen={openStage} />
-              <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_17rem]">
+              <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_15rem]">
                 <div className="min-w-0 space-y-5">
                   {stage === "data" && (
                     form && validated ? (

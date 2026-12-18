@@ -519,7 +519,7 @@ export function RunCharts({ runs, series, legend }: { runs: RunEnvelope[]; serie
   const bar = (run: RunEnvelope, value: number | null | undefined, reason?: string | null): Bar => ({
     key: run.run_id, ...runLabel(run), value: value ?? null, reason: reason ?? (value == null ? "not reported" : null), series: series?.(run) });
   return (
-    <Section title="At a glance" id="charts-title" description="Each chart has its own scale. Exact values are in the table below; hover or focus a bar for its value.">
+    <Section title="At a glance" id="charts-title">
       {legend && <div className="mb-3"><SeriesLegend names={legend} /></div>}
       <div className="grid gap-3 md:grid-cols-2">
         <MetricChart title="Silhouette" note="Separation in the shared scaled feature space (−1 to 1, higher is better)" kind="score"
@@ -561,7 +561,6 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
     : COMPARISON_ROWS;
   return (
     <>
-    <RunCharts runs={runs} />
     <Section title="Comparison" id="comparison-title"
       description={paired
         ? "For each matched ideal reference, only the noise differs."
@@ -569,12 +568,12 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
           ? runs.some((run) => noiseOf(run) && noiseOf(run) !== "ideal" && run.record.configuration.parameters?.mode === "optimized")
             ? "Each run trained its own angles where optimization was enabled. A noise-only shift requires a matched ideal reference."
             : "A noise-only shift requires a matched ideal reference."
-          : "One column per run, same subset. Never averaged."}>
-      <div className="overflow-x-auto">
+          : "Same subset. One column per run. Never averaged."}>
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm">
-          <thead>
+          <thead className="bg-muted/60">
             <tr className="border-b">
-              <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">Measure</th>
+              <th scope="col" className="px-3 py-3 text-left text-sm font-medium">Measure</th>
               {runs.map((run) => {
                 const condition = noiseOf(run);
                 return (
@@ -593,7 +592,7 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.label} className={`border-b last:border-0 ${row.emphasis ? "bg-accent/60" : ""}`}>
+              <tr key={row.label} className={`border-b last:border-0 ${row.emphasis ? "bg-accent/30" : ""}`}>
                 <th scope="row" className={`px-3 py-2 text-left ${row.emphasis ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}>{row.label}</th>
                 {runs.map((run) => <td key={run.run_id} className="tabular px-3 py-2">{row.render(run)}</td>)}
               </tr>
@@ -611,6 +610,7 @@ function ComparisonTable({ runs: given, onOpen }: { runs: RunEnvelope[]; onOpen:
         </p>
       )}
     </Section>
+    <RunCharts runs={runs} />
     </>
   );
 }
