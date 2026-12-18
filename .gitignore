@@ -42,3 +42,6 @@ Thumbs.db
 
 # Notebook checkpoints
 .ipynb_checkpoints/
+
+# Vercel CLI project links
+.vercel/

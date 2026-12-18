@@ -63,6 +63,12 @@ class Settings:
     cleanup_interval_seconds: float = field(default_factory=lambda: float(os.environ.get("QCLUSTER_CLEANUP_INTERVAL_SECONDS", "300")))
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     start_janitor: bool = True
+    # Hosting hooks: a deployment can keep the job table elsewhere and run jobs out of process.
+    # The defaults are the local JSON file and worker thread.
+    store_factory: Callable[[Path], JobStore] = JobStore
+    worker_factory: Callable[..., Worker] = Worker
+    # Job tokens are derived from this secret; several server instances must share it.
+    job_secret: str | None = field(default_factory=lambda: os.environ.get("QCLUSTER_JOB_SECRET") or None)
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
@@ -86,12 +92,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     results_dir = Path(settings.results_dir)
     datasets = Datasets(settings.datasets)
-    store = JobStore(results_dir / "_api" / "jobs.json")
-    worker = Worker(store, datasets, project_root=settings.project_root, results_dir=results_dir)
+    store = settings.store_factory(results_dir / "_api" / "jobs.json")
+    worker = settings.worker_factory(store, datasets, project_root=settings.project_root, results_dir=results_dir)
     noise_models = contract.noise_settings(settings.project_root)
     studies = Studies(Path(settings.studies_dir))
     quantum_preset = contract.quantum_pca_preset(settings.project_root)
-    credentials = Credentials(results_dir / "_api" / "job_secret")
+    credentials = Credentials(results_dir / "_api" / "job_secret", secret=settings.job_secret)
     retention = Retention(store, results_dir, retention=timedelta(hours=settings.retention_hours),
                           tombstone=timedelta(days=settings.tombstone_days), enabled=settings.cleanup_enabled,
                           clock=settings.clock)

@@ -51,11 +51,14 @@ def stamp(value: datetime) -> str:
 
 
 class Credentials:
-    """Job tokens derived from one server secret (created on first use, readable by the owner only)."""
+    """Job tokens derived from one server secret (created on first use, readable by the owner only).
 
-    def __init__(self, path: Path) -> None:
+    ``secret`` (QCLUSTER_JOB_SECRET) replaces the file where instances share no disk.
+    """
+
+    def __init__(self, path: Path, secret: str | None = None) -> None:
         self.path = path
-        self._secret: bytes | None = None
+        self._secret: bytes | None = hashlib.sha256(secret.encode()).digest() if secret else None
         self._lock = threading.Lock()
 
     def _key(self) -> bytes:
