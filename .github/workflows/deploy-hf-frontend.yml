@@ -1,0 +1,75 @@
+# Build the frontend in live mode and publish it to the static Hugging Face Space on every push to main
+# that changes it. Needs the repository secret HF_TOKEN (a Hugging Face token with write access to the
+# Space). Optional repository variables: HF_SPACE (default nakehh/qcluster-lab) and QCLUSTER_API_BASE
+# (the backend URL baked into the build).
+name: Deploy frontend to Hugging Face
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/frontend/**
+      - deploy/huggingface-static/**
+      - .github/workflows/deploy-hf-frontend.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hf-frontend
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HF_SPACE: ${{ vars.HF_SPACE || 'nakehh/qcluster-lab' }}
+  VITE_API_BASE: ${{ vars.QCLUSTER_API_BASE || 'https://zorngs-macbook-pro.tail24d1e0.ts.net/api/v1' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+
+      - name: Install, test and build
+        working-directory: app/frontend
+        run: |
+          npm ci
+          npx vitest run
+          npx tsc --noEmit
+          npx vite build --base ./ --assetsDir . --mode live
+
+      - name: Assemble the Space folder
+        run: |
+          mkdir space
+          cp -R app/frontend/dist/. space/
+          cp deploy/huggingface-static/SPACE_README.md space/README.md
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Publish to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "::error::Repository secret HF_TOKEN is not set."; exit 1; fi
+          pip install --quiet "huggingface_hub>=0.25"
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          # Old hashed bundles are removed in the same commit; .gitattributes is left alone.
+          HfApi(token=os.environ["HF_TOKEN"]).upload_folder(
+              repo_id=os.environ["HF_SPACE"],
+              repo_type="space",
+              folder_path="space",
+              commit_message=f"Deploy frontend from {os.environ['GITHUB_SHA'][:7]}",
+              delete_patterns=["*.js", "*.css", "*.html", "*.woff", "*.woff2", "*.svg", "*.png"],
+          )
+          PY
